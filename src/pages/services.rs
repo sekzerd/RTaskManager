@@ -27,7 +27,10 @@ impl TaskManager {
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
         let services = self.services.clone();
-        let selected_ix = self.selected_service.filter(|ix| *ix < services.len());
+        let selected_key = self.selected_service.clone();
+        let selected_service = selected_key
+            .as_deref()
+            .and_then(|key| services.iter().find(|service| service.name == key));
         let header = crate::app::list_header(
             &theme,
             [
@@ -42,7 +45,8 @@ impl TaskManager {
         let rows: Vec<AnyElement> = services.iter().enumerate().map(|(ix, service)| {
             let running = service.running;
             let name = service.name.clone();
-            let selected = selected_ix == Some(ix);
+            let select_key = name.clone();
+            let selected = selected_key.as_deref() == Some(name.as_str());
             h_flex()
                 .id(SharedString::from(format!("service-row-{ix}")))
                 .h(px(42.))
@@ -63,7 +67,7 @@ impl TaskManager {
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
-                        this.selected_service = Some(ix);
+                        this.selected_service = Some(select_key.clone());
                         cx.notify();
                     }),
                 )
@@ -165,9 +169,8 @@ impl TaskManager {
         .map(|el| el.into_any_element())
         .collect();
 
-        let body = match selected_ix {
-            Some(ix) => {
-                let service = &services[ix];
+        let body = match selected_service {
+            Some(service) => {
                 let running = service.running;
                 let name = service.name.clone();
                 card::card_frame(&theme)

@@ -12,6 +12,10 @@ use crate::i18n;
 use crate::pages::card;
 use crate::win::StartupItem;
 
+fn startup_key(item: &StartupItem) -> String {
+    format!("{}|{}", item.location, item.name)
+}
+
 impl TaskManager {
     pub(crate) fn reload_startup(&mut self, cx: &mut Context<Self>) {
         self.startup = crate::win::list_startup();
@@ -25,7 +29,10 @@ impl TaskManager {
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
         let items = self.startup.clone();
-        let selected_ix = self.selected_startup.filter(|ix| *ix < items.len());
+        let selected_key = self.selected_startup.clone();
+        let selected_item = selected_key
+            .as_deref()
+            .and_then(|key| items.iter().find(|item| startup_key(item) == key));
         let header = crate::app::list_header(
             &theme,
             [
@@ -45,7 +52,8 @@ impl TaskManager {
                 enabled,
                 ..
             } = item.clone();
-            let selected = selected_ix == Some(ix);
+            let row_key = startup_key(&item);
+            let selected = selected_key.as_deref() == Some(row_key.as_str());
             h_flex()
                 .id(SharedString::from(format!("startup-row-{ix}")))
                 .h(px(40.))
@@ -66,7 +74,7 @@ impl TaskManager {
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
-                        this.selected_startup = Some(ix);
+                        this.selected_startup = Some(row_key.clone());
                         cx.notify();
                     }),
                 )
@@ -143,8 +151,8 @@ impl TaskManager {
         .map(|el| el.into_any_element())
         .collect();
 
-        let body = match selected_ix {
-            Some(ix) => self.startup_card(&items[ix], &theme).into_any_element(),
+        let body = match selected_item {
+            Some(item) => self.startup_card(item, &theme).into_any_element(),
             None => card::empty_panel(&theme).into_any_element(),
         };
 

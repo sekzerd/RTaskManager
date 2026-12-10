@@ -150,12 +150,14 @@ pub struct TaskManager {
     pub sessions: Vec<crate::win::SessionInfo>,
     pub users_collapsed: std::collections::HashSet<String>,
     pub app_history: Vec<crate::srum::AppEntry>,
-    /// Row selected on each list page, so its detail card keeps showing the
-    /// same item while the sampler refreshes the rows underneath.
-    pub selected_startup: Option<usize>,
-    pub selected_service: Option<usize>,
-    pub selected_connection: Option<usize>,
-    pub selected_history: Option<usize>,
+    /// Item selected on each list page. Stored as a key rather than a row
+    /// index where the list reorders on its own (connections refresh every
+    /// snapshot, startup and service rows sort by state), so the detail card
+    /// keeps describing the same item.
+    pub selected_startup: Option<String>,
+    pub selected_service: Option<String>,
+    pub selected_connection: Option<String>,
+    pub selected_history: Option<String>,
     pub selected_user: Option<String>,
     pub history_range: crate::srum::HistoryRange,
     pub history_loading: bool,

@@ -85,7 +85,10 @@ impl TaskManager {
         let entries = self.app_history.clone();
         let loading = self.history_loading;
         let range = self.history_range;
-        let selected_ix = self.selected_history.filter(|ix| *ix < entries.len());
+        let selected_key = self.selected_history.clone();
+        let selected_entry = selected_key
+            .as_deref()
+            .and_then(|key| entries.iter().find(|entry| entry.name == key));
         let header = crate::app::list_header(
             &theme,
             [
@@ -99,7 +102,8 @@ impl TaskManager {
 
         let rows: Vec<AnyElement> = entries.iter().enumerate().map(|(ix, entry)| {
             let tile = app_tile(&entry.name, &theme);
-            let selected = selected_ix == Some(ix);
+            let row_key = entry.name.clone();
+            let selected = selected_key.as_deref() == Some(row_key.as_str());
             h_flex()
                 .id(SharedString::from(format!("history-row-{ix}")))
                 .h(px(40.))
@@ -120,7 +124,7 @@ impl TaskManager {
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
-                        this.selected_history = Some(ix);
+                        this.selected_history = Some(row_key.clone());
                         cx.notify();
                     }),
                 )
@@ -154,9 +158,8 @@ impl TaskManager {
         .map(|el| el.into_any_element())
         .collect();
 
-        let body = match selected_ix {
-            Some(ix) => {
-                let entry = &entries[ix];
+        let body = match selected_entry {
+            Some(entry) => {
                 card::card_frame(&theme)
                     .child(card::card_header(
                         &theme,

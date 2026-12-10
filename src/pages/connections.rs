@@ -10,6 +10,13 @@ use crate::app::{row_bg, row_hover, TaskManager};
 use crate::i18n;
 use crate::pages::card;
 
+fn conn_key(conn: &crate::win::ConnInfo) -> String {
+    format!(
+        "{}|{}|{}|{}",
+        conn.pid, conn.protocol, conn.local, conn.remote
+    )
+}
+
 impl TaskManager {
     pub(crate) fn reload_connections(&mut self, cx: &mut Context<Self>) {
         self.connections = crate::win::list_connections();
@@ -34,7 +41,10 @@ impl TaskManager {
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
         let conns = self.connections.clone();
-        let selected_ix = self.selected_connection.filter(|ix| *ix < conns.len());
+        let selected_key = self.selected_connection.clone();
+        let selected_conn = selected_key
+            .as_deref()
+            .and_then(|key| conns.iter().find(|conn| conn_key(conn) == key));
         let header = crate::app::list_header(
             &theme,
             [
@@ -52,7 +62,8 @@ impl TaskManager {
         let rows: Vec<AnyElement> = conns.iter().enumerate().map(|(ix, conn)| {
             let (local_addr, local_port) = split_addr(&conn.local);
             let (remote_addr, remote_port) = split_addr(&conn.remote);
-            let selected = selected_ix == Some(ix);
+            let row_key = conn_key(conn);
+            let selected = selected_key.as_deref() == Some(row_key.as_str());
             h_flex()
                 .id(SharedString::from(format!("conn-row-{ix}")))
                 .h(px(38.))
@@ -73,7 +84,7 @@ impl TaskManager {
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
-                        this.selected_connection = Some(ix);
+                        this.selected_connection = Some(row_key.clone());
                         cx.notify();
                     }),
                 )
@@ -120,9 +131,8 @@ impl TaskManager {
         .map(|el| el.into_any_element())
         .collect();
 
-        let body = match selected_ix {
-            Some(ix) => {
-                let conn = &conns[ix];
+        let body = match selected_conn {
+            Some(conn) => {
                 card::card_frame(&theme)
                     .child(card::card_header(
                         &theme,
