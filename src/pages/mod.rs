@@ -1,4 +1,5 @@
 pub mod app_history;
+pub mod card;
 pub mod connections;
 pub mod details;
 pub mod performance;

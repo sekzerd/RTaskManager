@@ -1,5 +1,6 @@
 //! Application history: cumulative CPU time and network use per app, read from
 //! SRUM — the same store Windows Task Manager's "App history" page reads.
+//! Rows are zebra-striped and the selected app has a detail card.
 
 use std::time::Duration;
 
@@ -8,9 +9,10 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::app::TaskManager;
+use crate::app::{row_bg, row_hover, TaskManager};
 use crate::format;
 use crate::i18n;
+use crate::pages::card;
 use crate::srum::HistoryRange;
 
 impl TaskManager {
@@ -70,6 +72,7 @@ impl TaskManager {
         self.app_history.clear();
         self.history_loading = false;
         self.history_rx = None;
+        self.selected_history = None;
         self.load_app_history(cx);
     }
 
@@ -82,129 +85,207 @@ impl TaskManager {
         let entries = self.app_history.clone();
         let loading = self.history_loading;
         let range = self.history_range;
+        let selected_ix = self.selected_history.filter(|ix| *ix < entries.len());
         let header = crate::app::list_header(
             &theme,
             [
-                (i18n::tr("Name"), 430.),
-                (i18n::tr("CPU time"), 150.),
-                (i18n::tr("Network"), 150.),
-                (i18n::tr("Metered network"), 170.),
-                (i18n::tr("Tile updates"), 140.),
+                (i18n::tr("Name"), 0.),
+                (i18n::tr("CPU time"), 120.),
+                (i18n::tr("Network"), 105.),
+                (i18n::tr("Metered network"), 110.),
+                (i18n::tr("Tile updates"), 105.),
             ],
         );
 
-        v_flex()
+        let rows: Vec<AnyElement> = entries.iter().enumerate().map(|(ix, entry)| {
+            let tile = app_tile(&entry.name, &theme);
+            let selected = selected_ix == Some(ix);
+            h_flex()
+                .id(SharedString::from(format!("history-row-{ix}")))
+                .h(px(40.))
+                .flex_shrink_0()
+                .items_center()
+                .gap_2()
+                .cursor_pointer()
+                .bg(row_bg(&theme, ix, selected))
+                .border_b_1()
+                .border_color(theme.border.opacity(0.4))
+                .hover(|this| {
+                    if selected {
+                        this
+                    } else {
+                        this.bg(row_hover(&theme))
+                    }
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.selected_history = Some(ix);
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_3()
+                        .items_center()
+                        .child(tile)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(12.5))
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(entry.name.clone()),
+                        ),
+                )
+                .child(cell(
+                    format::cpu_time(entry.cpu_seconds as u64),
+                    120.,
+                    false,
+                    &theme,
+                ))
+                .child(cell(format::bytes(entry.network_bytes), 105., true, &theme))
+                .child(cell(format::bytes(entry.metered_bytes), 110., true, &theme))
+                .child(cell(format::bytes(entry.tile_updates), 105., true, &theme))
+        })
+        .map(|el| el.into_any_element())
+        .collect();
+
+        let body = match selected_ix {
+            Some(ix) => {
+                let entry = &entries[ix];
+                card::card_frame(&theme)
+                    .child(card::card_header(
+                        &theme,
+                        Some(IconName::Calendar),
+                        entry.name.clone(),
+                        i18n::tr(range.label_key()).to_string(),
+                    ))
+                    .child(card::field_row(
+                        &theme,
+                        i18n::tr("CPU time"),
+                        format::cpu_time(entry.cpu_seconds as u64),
+                    ))
+                    .child(card::field_row(
+                        &theme,
+                        i18n::tr("Network"),
+                        format::bytes(entry.network_bytes),
+                    ))
+                    .child(card::field_row(
+                        &theme,
+                        i18n::tr("Metered network"),
+                        format::bytes(entry.metered_bytes),
+                    ))
+                    .child(card::field_row(
+                        &theme,
+                        i18n::tr("Tile updates"),
+                        format::bytes(entry.tile_updates),
+                    ))
+                    .into_any_element()
+            }
+            None => card::empty_panel(&theme).into_any_element(),
+        };
+
+        h_flex()
             .size_full()
+            .min_w_0()
             .min_h_0()
+            .overflow_hidden()
+            // `h_flex()` centres its children vertically; the table column and
+            // the detail panel must stretch to the full height instead.
+            .items_stretch()
             .child(
-                h_flex()
-                    .px_6()
-                    .pt_5()
-                    .pb_3()
-                    .gap_3()
-                    .items_center()
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
                     .child(
-                        div()
-                            .text_size(px(22.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(i18n::tr("App history")),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(theme.muted_foreground)
-                            .child(if loading {
-                                i18n::tr("Loading...").to_string()
-                            } else {
-                                i18n::tr_args(
-                                    "{} apps",
-                                    &[&entries.len().to_string()],
-                                )
-                            }),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .id("history-range")
-                            .h(px(32.))
-                            .px_3()
-                            .gap_2()
-                            .flex()
+                        h_flex()
+                            .px_6()
+                            .pt_5()
+                            .pb_3()
+                            .gap_3()
                             .items_center()
-                            .rounded(px(5.))
-                            .border_1()
-                            .border_color(theme.border)
-                            .cursor_pointer()
-                            .hover(|d| d.bg(theme.foreground.opacity(0.05)))
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                let next = match this.history_range {
-                                    HistoryRange::Day => HistoryRange::Week,
-                                    HistoryRange::Week => HistoryRange::Month,
-                                    HistoryRange::Month => HistoryRange::Day,
-                                };
-                                this.set_history_range(next, cx);
-                            }))
+                            .child(
+                                div()
+                                    .text_size(px(22.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(i18n::tr("App history")),
+                            )
                             .child(
                                 div()
                                     .text_size(px(12.))
-                                    .child(i18n::tr(range.label_key())),
+                                    .text_color(theme.muted_foreground)
+                                    .child(if loading {
+                                        i18n::tr("Loading...").to_string()
+                                    } else {
+                                        i18n::tr_args(
+                                            "{} apps",
+                                            &[&entries.len().to_string()],
+                                        )
+                                    }),
                             )
+                            .child(div().flex_1())
                             .child(
-                                Icon::new(IconName::ChevronDown)
-                                    .size(px(12.))
-                                    .text_color(theme.muted_foreground),
-                            ),
-                    ),
-            )
-            .child(header)
-            .child(
-                v_flex()
-                    .id("app-history-list")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px_3()
-                    .when(!loading && entries.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .p_6()
-                                .text_color(theme.muted_foreground)
-                                .child(i18n::tr(
-                                    "No application history is available for this period",
-                                )),
-                        )
-                    })
-                    .children(entries.into_iter().map(|entry| {
-                        let tile = app_tile(&entry.name, &theme);
-                        h_flex()
-                            .h(px(40.))
-                            .items_center()
-                            .gap_2()
-                            .border_b_1()
-                            .border_color(theme.border.opacity(0.5))
-                            .child(
-                                h_flex()
-                                    .w(px(430.))
-                                    .flex_shrink_0()
-                                    .gap_3()
+                                div()
+                                    .id("history-range")
+                                    .h(px(32.))
+                                    .px_3()
+                                    .gap_2()
+                                    .flex()
                                     .items_center()
-                                    .child(tile)
+                                    .rounded(px(5.))
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .cursor_pointer()
+                                    .hover(|d| d.bg(theme.foreground.opacity(0.05)))
+                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                        let next = match this.history_range {
+                                            HistoryRange::Day => HistoryRange::Week,
+                                            HistoryRange::Week => HistoryRange::Month,
+                                            HistoryRange::Month => HistoryRange::Day,
+                                        };
+                                        this.set_history_range(next, cx);
+                                    }))
                                     .child(
                                         div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .text_size(px(12.5))
-                                            .overflow_hidden()
-                                            .text_ellipsis()
-                                            .child(entry.name.clone()),
+                                            .text_size(px(12.))
+                                            .child(i18n::tr(range.label_key())),
+                                    )
+                                    .child(
+                                        Icon::new(IconName::ChevronDown)
+                                            .size(px(12.))
+                                            .text_color(theme.muted_foreground),
                                     ),
-                            )
-                            .child(cell(format::cpu_time(entry.cpu_seconds as u64), 150., false, &theme))
-                            .child(cell(format::bytes(entry.network_bytes), 150., true, &theme))
-                            .child(cell(format::bytes(entry.metered_bytes), 170., true, &theme))
-                            .child(cell(format::bytes(entry.tile_updates), 140., true, &theme))
-                    })),
+                            ),
+                    )
+                    .child(header)
+                    .child(
+                        v_flex()
+                            .id("app-history-list")
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .bg(theme.tokens.table)
+                            .px_3()
+                            .when(!loading && entries.is_empty(), |this| {
+                                this.child(
+                                    div()
+                                        .p_6()
+                                        .text_color(theme.muted_foreground)
+                                        .child(i18n::tr(
+                                            "No application history is available for this period",
+                                        )),
+                                )
+                            })
+                            .children(rows),
+                    ),
             )
+            .child(card::side_panel(&theme, body))
     }
 }
 

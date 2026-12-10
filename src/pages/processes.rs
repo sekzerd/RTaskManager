@@ -298,6 +298,15 @@ impl ProcTable {
         }
     }
 
+    /// The process of a plain process row; group and section rows return `None`
+    /// so the detail card is only shown for a single process.
+    pub fn proc_row_at(&self, row: usize) -> Option<&ProcRow> {
+        match self.rows.get(row)? {
+            RowKind::Proc { row, .. } => Some(row),
+            _ => None,
+        }
+    }
+
     /// Toggle a section or group row; returns true when the row was toggled.
     pub fn toggle_row(&mut self, row: usize) -> bool {
         let target = match self.rows.get(row) {
@@ -791,19 +800,83 @@ impl TaskManager {
     pub(crate) fn render_processes(
         &mut self,
         _window: &mut Window,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let theme = cx.theme().clone();
         let table = self.proc_table.clone();
+        let selected = {
+            let table = self.proc_table.read(cx);
+            table
+                .selected_row()
+                .and_then(|ix| table.delegate().proc_row_at(ix).cloned())
+        };
         v_flex()
             .size_full()
+            .min_w_0()
             .min_h_0()
             .child(
-                div().flex_1().min_h_0().child(
+                div().flex_1().min_w_0().min_h_0().child(
+                    // Striped like the Details table so both list pages share
+                    // the same row rhythm; the memory and disk heat cells paint
+                    // over the stripe where they apply.
                     gpui_kit::component::table::DataTable::new(&table)
                         .with_size(px(44.))
-                        .header_row_height(px(64.)),
+                        .header_row_height(px(64.))
+                        .stripe(true),
                 ),
             )
+            .when_some(selected, |this, p| {
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .px_3()
+                        .pb_3()
+                        .child(self.process_card(&p, &theme)),
+                )
+            })
+    }
+
+    /// Compact version of the Details card for the selected process row.
+    fn process_card(
+        &self,
+        p: &ProcRow,
+        theme: &gpui_kit::component::Theme,
+    ) -> impl IntoElement {
+        use crate::pages::card;
+        card::card_frame(theme)
+            .child(card::card_header(
+                theme,
+                Some(IconName::FileText),
+                display_name(p),
+                format!("PID {}", p.pid),
+            ))
+            .child(card::field_grid(
+                theme,
+                vec![
+                    vec![
+                        (i18n::tr("Command line").to_string(), p.cmd.clone()),
+                        (
+                            i18n::tr("Start time").to_string(),
+                            crate::format::start_time(p.start_time),
+                        ),
+                        (
+                            i18n::tr("Uptime").to_string(),
+                            crate::format::duration(p.run_secs),
+                        ),
+                    ],
+                    vec![
+                        (
+                            i18n::tr("Memory").to_string(),
+                            crate::format::bytes(p.mem),
+                        ),
+                        (
+                            i18n::tr("Disk").to_string(),
+                            crate::format::rate_or_zero(p.disk_total()),
+                        ),
+                        (i18n::tr("Threads").to_string(), p.threads.to_string()),
+                    ],
+                ],
+            ))
     }
 
     pub(crate) fn sync_proc_rows(&mut self, cx: &mut Context<Self>) {

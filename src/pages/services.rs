@@ -1,16 +1,18 @@
-//! Services page — KTaskManager-style table: name / PID / description / status,
-//! with a start or stop action per row.
+//! Services page — name / PID / description / status, zebra-striped rows and a
+//! detail card for the selected service with its start or stop action.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     h_flex, v_flex, ActiveTheme as _, Icon,
     button::{Button, ButtonVariants as _},
 };
-use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::app::TaskManager;
+use crate::app::{row_bg, row_hover, TaskManager};
 use crate::i18n;
+use crate::pages::card;
+
 
 impl TaskManager {
     pub(crate) fn reload_services(&mut self, cx: &mut Context<Self>) {
@@ -25,143 +27,248 @@ impl TaskManager {
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
         let services = self.services.clone();
+        let selected_ix = self.selected_service.filter(|ix| *ix < services.len());
         let header = crate::app::list_header(
             &theme,
             [
-                (i18n::tr("Name"), 240.),
-                (i18n::tr("PID"), 70.),
-                (i18n::tr("Description"), 360.),
-                (i18n::tr("Status"), 140.),
-                (i18n::tr("Group"), 130.),
+                (i18n::tr("Name"), 175.),
+                (i18n::tr("PID"), 50.),
+                (i18n::tr("Description"), 0.),
+                (i18n::tr("Status"), 105.),
+                (i18n::tr("Group"), 78.),
             ],
         );
 
-        v_flex()
+        let rows: Vec<AnyElement> = services.iter().enumerate().map(|(ix, service)| {
+            let running = service.running;
+            let name = service.name.clone();
+            let selected = selected_ix == Some(ix);
+            h_flex()
+                .id(SharedString::from(format!("service-row-{ix}")))
+                .h(px(42.))
+                .flex_shrink_0()
+                .items_center()
+                .gap_2()
+                .cursor_pointer()
+                .bg(row_bg(&theme, ix, selected))
+                .border_b_1()
+                .border_color(theme.border.opacity(0.4))
+                .hover(|this| {
+                    if selected {
+                        this
+                    } else {
+                        this.bg(row_hover(&theme))
+                    }
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.selected_service = Some(ix);
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    h_flex()
+                        .w(px(175.))
+                        .flex_shrink_0()
+                        .gap_3()
+                        .items_center()
+                        .child(
+                            Icon::new(IconName::Settings2)
+                                .size(px(15.))
+                                .text_color(if running {
+                                    theme.green
+                                } else {
+                                    theme.muted_foreground
+                                }),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(name.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(50.))
+                        .flex_shrink_0()
+                        .text_size(px(12.))
+                        .text_color(theme.muted_foreground)
+                        .child(if service.pid > 0 {
+                            service.pid.to_string()
+                        } else {
+                            "-".to_string()
+                        }),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(12.))
+                        .text_color(theme.muted_foreground)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(if service.description.is_empty() {
+                            service.display.clone()
+                        } else {
+                            service.description.clone()
+                        }),
+                )
+                .child(
+                    v_flex()
+                        .w(px(105.))
+                        .flex_shrink_0()
+                        .gap_0()
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(if running {
+                                    theme.green
+                                } else {
+                                    theme.muted_foreground
+                                })
+                                .child(i18n::tr_owned(&service.status)),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(theme.muted_foreground)
+                                .child(i18n::tr_owned(&service.start_type)),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(78.))
+                        .flex_shrink_0()
+                        .text_size(px(11.))
+                        .text_color(theme.muted_foreground)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(service.group.clone()),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("svc-{name}")))
+                        .ghost()
+                        .compact()
+                        .label(if running {
+                            i18n::tr("Stop")
+                        } else {
+                            i18n::tr("Start")
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.control_service(name.clone(), running, cx)
+                        })),
+                )
+        })
+        .map(|el| el.into_any_element())
+        .collect();
+
+        let body = match selected_ix {
+            Some(ix) => {
+                let service = &services[ix];
+                let running = service.running;
+                let name = service.name.clone();
+                card::card_frame(&theme)
+                    .child(card::card_header(
+                        &theme,
+                        Some(IconName::Settings2),
+                        if service.display.is_empty() {
+                            service.name.clone()
+                        } else {
+                            service.display.clone()
+                        },
+                        service.name.clone(),
+                    ))
+                    .child(card::field_row(
+                        &theme,
+                        i18n::tr("Status"),
+                        i18n::tr_owned(&service.status),
+                    ))
+                    .child(card::field_row(
+                        &theme,
+                        i18n::tr("Startup type"),
+                        i18n::tr_owned(&service.start_type),
+                    ))
+                    .child(card::field_row(
+                        &theme,
+                        i18n::tr("PID"),
+                        if service.pid > 0 {
+                            service.pid.to_string()
+                        } else {
+                            "-".to_string()
+                        },
+                    ))
+                    .child(card::field_row(
+                        &theme,
+                        i18n::tr("Group"),
+                        if service.group.is_empty() {
+                            "-".to_string()
+                        } else {
+                            service.group.clone()
+                        },
+                    ))
+                    .when(!service.description.is_empty(), |this| {
+                        this.child(card::field_block(
+                            &theme,
+                            i18n::tr("Description"),
+                            service.description.clone(),
+                        ))
+                    })
+                    .child(
+                        Button::new(SharedString::from(format!("svc-card-{name}")))
+                            .label(if running {
+                                i18n::tr("Stop")
+                            } else {
+                                i18n::tr("Start")
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.control_service(name.clone(), running, cx)
+                            })),
+                    )
+                    .into_any_element()
+            }
+            None => card::empty_panel(&theme).into_any_element(),
+        };
+
+        h_flex()
             .size_full()
+            .min_w_0()
             .min_h_0()
-            .child(header)
+            .overflow_hidden()
+            // `h_flex()` centres its children vertically; the table column and
+            // the detail panel must stretch to the full height instead.
+            .items_stretch()
             .child(
                 v_flex()
-                    .id("services-list")
                     .flex_1()
+                    .min_w_0()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .px_3()
-                    .when(services.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .p_6()
-                                .text_color(theme.muted_foreground)
-                                .child(i18n::tr(
-                                    "Unable to enumerate services (administrator rights may be required)",
-                                )),
-                        )
-                    })
-                    .children(services.into_iter().map(|service| {
-                        let running = service.running;
-                        let name = service.name.clone();
-                        h_flex()
-                            .h(px(44.))
-                            .items_center()
-                            .gap_2()
-                            .border_b_1()
-                            .border_color(theme.border.opacity(0.5))
-                            .child(
-                                h_flex()
-                                    .w(px(240.))
-                                    .flex_shrink_0()
-                                    .gap_3()
-                                    .items_center()
-                                    .child(
-                                        Icon::new(IconName::Settings2)
-                                            .size(px(15.))
-                                            .text_color(if running {
-                                                theme.green
-                                            } else {
-                                                theme.muted_foreground
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.5))
-                                            .overflow_hidden()
-                                            .text_ellipsis()
-                                            .child(name.clone()),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .w(px(70.))
-                                    .flex_shrink_0()
-                                    .text_size(px(12.))
-                                    .text_color(theme.muted_foreground)
-                                    .child(if service.pid > 0 {
-                                        service.pid.to_string()
-                                    } else {
-                                        "-".to_string()
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .w(px(360.))
-                                    .flex_shrink_0()
-                                    .text_size(px(12.))
-                                    .text_color(theme.muted_foreground)
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .child(if service.description.is_empty() {
-                                        service.display.clone()
-                                    } else {
-                                        service.description.clone()
-                                    }),
-                            )
-                            .child(
-                                v_flex()
-                                    .w(px(140.))
-                                    .flex_shrink_0()
-                                    .gap_0()
-                                    .child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .text_color(if running {
-                                                theme.green
-                                            } else {
-                                                theme.muted_foreground
-                                            })
-                                            .child(i18n::tr_owned(&service.status)),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(10.5))
-                                            .text_color(theme.muted_foreground)
-                                            .child(i18n::tr_owned(&service.start_type)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .w(px(130.))
-                                    .flex_shrink_0()
-                                    .text_size(px(11.))
-                                    .text_color(theme.muted_foreground)
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .child(service.group.clone()),
-                            )
-                            .child(
-                                Button::new(SharedString::from(format!("svc-{name}")))
-                                    .ghost()
-                                    .compact()
-                                    .label(if running {
-                                        i18n::tr("Stop")
-                                    } else {
-                                        i18n::tr("Start")
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.control_service(name.clone(), running, cx)
-                                    })),
-                            )
-                    })),
+                    .child(header)
+                    .child(
+                        v_flex()
+                            .id("services-list")
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .bg(theme.tokens.table)
+                            .px_3()
+                            .when(services.is_empty(), |this| {
+                                this.child(
+                                    div()
+                                        .p_6()
+                                        .text_color(theme.muted_foreground)
+                                        .child(i18n::tr(
+                                            "Unable to enumerate services (administrator rights may be required)",
+                                        )),
+                                )
+                            })
+                            .children(rows),
+                    ),
             )
+            .child(card::side_panel(&theme, body))
     }
 
     fn control_service(&mut self, name: String, running: bool, cx: &mut Context<Self>) {

@@ -42,7 +42,7 @@ root (relative, bg = background)
 └─ overlays: toast / run-new-task / about
 ```
 
-Pages draw no page title (App history and Users do draw a heading); they lay a table straight into the content area. The process page uses `DataTable` (`with_size(44)`, `header_row_height(64)`); other pages draw rows themselves and share `list_header()`. Rail order: Processes, Performance, App history, Startup apps, Services, Users, Connections, Details; Settings sits at the bottom.
+Pages draw no page title (App history and Users do draw a heading); they lay a table straight into the content area. The process page uses `DataTable` (`with_size(44)`, `header_row_height(64)`); other pages draw rows themselves and share `list_header()`. Both tables are striped (`DataTable::stripe(true)`); the hand-drawn lists use `row_bg` / `row_hover` from `app.rs` for the same alternating tint. Startup, Services, Users, Connections and App history put a 288px detail panel (`pages/card.rs`, `side_panel`) to the right of the table; Processes and Details show the same card under the table for the selected row. Rail order: Processes, Performance, App history, Startup apps, Services, Users, Connections, Details; Settings sits at the bottom.
 
 ## 4. Traps you must know
 
@@ -60,6 +60,8 @@ Pages draw no page title (App history and Users do draw a heading); they lay a t
 12. **`when()`** needs `use gpui_kit::prelude::FluentBuilder as _;`; use `.font_weight(FontWeight::SEMIBOLD)` (there is no `font_semibold()`).
 13. **Scroll containers** need `.id("x").overflow_y_scroll()`; a bare `Div` has no scroll method.
 14. **Column widths must sum to the content width.** Fixed-width rows and `DataTable` columns do not shrink; a sum wider than the page pushes the rightmost column (and the window buttons) out of view. Check every header/row pair after widening a column.
+15. **`h_flex()` centres its children vertically.** A page wrapped as `h_flex().child(table_column).child(side_panel)` vertically centres the column: the heading, the header row and the first rows vanish and the list looks scrolled mid-way. Add `.items_stretch()` to the wrapper. `v_flex()` does not do this.
+16. **Screenshots on a scaled display need a DPI-aware capture process.** At 125 % a DPI-unaware script gets virtualised `GetWindowRect` values and `PrintWindow` then renders only the left ~80 % of the window: titlebar buttons and the rightmost columns look missing. Call `SetProcessDpiAwareness(2)` before `GetWindowRect`/`PrintWindow` and check that the bitmap is physical size (1280×840 logical → 1618×1059 here).
 
 ## 5. Data and grouping semantics
 

@@ -1,15 +1,14 @@
-//! Connections page — process / PID / protocol / local address / local port /
-//! remote address / remote port.
+//! Connections page — process / PID / protocol / local and remote endpoints,
+//! zebra-striped rows and a detail card for the selected connection.
 
-use gpui_kit::component::{
-    h_flex, v_flex, ActiveTheme as _, Icon,
-};
 use gpui_kit::assets::IconName;
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::app::TaskManager;
+use crate::app::{row_bg, row_hover, TaskManager};
 use crate::i18n;
+use crate::pages::card;
 
 impl TaskManager {
     pub(crate) fn reload_connections(&mut self, cx: &mut Context<Self>) {
@@ -35,87 +34,176 @@ impl TaskManager {
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
         let conns = self.connections.clone();
+        let selected_ix = self.selected_connection.filter(|ix| *ix < conns.len());
         let header = crate::app::list_header(
             &theme,
             [
-                (i18n::tr("Process"), 220.),
-                (i18n::tr("PID"), 80.),
-                (i18n::tr("Protocol"), 70.),
-                (i18n::tr("Local address"), 150.),
-                (i18n::tr("Local port"), 100.),
-                (i18n::tr("Remote address"), 160.),
-                (i18n::tr("Remote port"), 100.),
+                (i18n::tr("Process"), 130.),
+                (i18n::tr("PID"), 50.),
+                (i18n::tr("Protocol"), 50.),
+                (i18n::tr("Local address"), 95.),
+                (i18n::tr("Local port"), 56.),
+                (i18n::tr("Remote address"), 100.),
+                (i18n::tr("Remote port"), 56.),
+                (i18n::tr("Status"), 0.),
             ],
         );
 
-        v_flex()
+        let rows: Vec<AnyElement> = conns.iter().enumerate().map(|(ix, conn)| {
+            let (local_addr, local_port) = split_addr(&conn.local);
+            let (remote_addr, remote_port) = split_addr(&conn.remote);
+            let selected = selected_ix == Some(ix);
+            h_flex()
+                .id(SharedString::from(format!("conn-row-{ix}")))
+                .h(px(38.))
+                .flex_shrink_0()
+                .items_center()
+                .gap_2()
+                .cursor_pointer()
+                .bg(row_bg(&theme, ix, selected))
+                .border_b_1()
+                .border_color(theme.border.opacity(0.4))
+                .hover(|this| {
+                    if selected {
+                        this
+                    } else {
+                        this.bg(row_hover(&theme))
+                    }
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.selected_connection = Some(ix);
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    h_flex()
+                        .w(px(130.))
+                        .flex_shrink_0()
+                        .gap_3()
+                        .items_center()
+                        .child(
+                            Icon::new(IconName::Globe)
+                                .size(px(14.))
+                                .text_color(theme.blue),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(conn.process.clone()),
+                        ),
+                )
+                .child(cell(format!("{}", conn.pid), 50.))
+                .child(cell(i18n::tr_owned(&conn.protocol), 50.))
+                .child(cell(local_addr, 95.))
+                .child(cell(local_port, 56.))
+                .child(cell(remote_addr, 100.))
+                .child(cell(remote_port, 56.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(11.))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .text_color(if conn.state == i18n::tr("Established") {
+                            theme.green
+                        } else {
+                            theme.muted_foreground
+                        })
+                        .child(i18n::tr_owned(&conn.state)),
+                )
+        })
+        .map(|el| el.into_any_element())
+        .collect();
+
+        let body = match selected_ix {
+            Some(ix) => {
+                let conn = &conns[ix];
+                card::card_frame(&theme)
+                    .child(card::card_header(
+                        &theme,
+                        Some(IconName::Globe),
+                        if conn.process.is_empty() {
+                            i18n::tr("Unknown").to_string()
+                        } else {
+                            conn.process.clone()
+                        },
+                        format!(
+                            "{} · {}",
+                            i18n::tr_owned(&conn.protocol),
+                            i18n::tr_owned(&conn.state)
+                        ),
+                    ))
+                    .child(card::field_row(
+                        &theme,
+                        i18n::tr("PID"),
+                        conn.pid.to_string(),
+                    ))
+                    .child(card::field_row(
+                        &theme,
+                        i18n::tr("Local address"),
+                        conn.local.clone(),
+                    ))
+                    .child(card::field_row(
+                        &theme,
+                        i18n::tr("Remote address"),
+                        if conn.remote.is_empty() {
+                            "-".to_string()
+                        } else {
+                            conn.remote.clone()
+                        },
+                    ))
+                    .child(card::field_row(
+                        &theme,
+                        i18n::tr("Status"),
+                        i18n::tr_owned(&conn.state),
+                    ))
+                    .into_any_element()
+            }
+            None => card::empty_panel(&theme).into_any_element(),
+        };
+
+        h_flex()
             .size_full()
+            .min_w_0()
             .min_h_0()
-            .child(header)
+            .overflow_hidden()
+            // `h_flex()` centres its children vertically; the table column and
+            // the detail panel must stretch to the full height instead.
+            .items_stretch()
             .child(
                 v_flex()
-                    .id("connections-list")
                     .flex_1()
+                    .min_w_0()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .px_3()
-                    .when(conns.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .p_6()
-                                .text_color(theme.muted_foreground)
-                                .child(i18n::tr(
-                                    "No connections to display (reading them may require administrator rights)",
-                                )),
-                        )
-                    })
-                    .children(conns.into_iter().map(|conn| {
-                        let (local_addr, local_port) = split_addr(&conn.local);
-                        let (remote_addr, remote_port) = split_addr(&conn.remote);
-                        h_flex()
-                            .h(px(40.))
-                            .items_center()
-                            .gap_2()
-                            .border_b_1()
-                            .border_color(theme.border.opacity(0.5))
-                            .child(
-                                h_flex()
-                                    .w(px(220.))
-                                    .flex_shrink_0()
-                                    .gap_3()
-                                    .items_center()
-                                    .child(
-                                        Icon::new(IconName::Globe)
-                                            .size(px(14.))
-                                            .text_color(theme.blue),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .overflow_hidden()
-                                            .text_ellipsis()
-                                            .child(conn.process.clone()),
-                                    ),
-                            )
-                            .child(cell(format!("{}", conn.pid), 80.))
-                            .child(cell(i18n::tr_owned(&conn.protocol), 70.))
-                            .child(cell(local_addr, 150.))
-                            .child(cell(local_port, 100.))
-                            .child(cell(remote_addr, 160.))
-                            .child(cell(remote_port, 100.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_size(px(11.))
-                                    .text_color(if conn.state == i18n::tr("Established") {
-                                        theme.green
-                                    } else {
-                                        theme.muted_foreground
-                                    })
-                                    .child(i18n::tr_owned(&conn.state)),
-                            )
-                    })),
+                    .child(header)
+                    .child(
+                        v_flex()
+                            .id("connections-list")
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .bg(theme.tokens.table)
+                            .px_3()
+                            .when(conns.is_empty(), |this| {
+                                this.child(
+                                    div()
+                                        .p_6()
+                                        .text_color(theme.muted_foreground)
+                                        .child(i18n::tr(
+                                            "No connections to display (reading them may require administrator rights)",
+                                        )),
+                                )
+                            })
+                            .children(rows),
+                    ),
             )
+            .child(card::side_panel(&theme, body))
     }
 }
 
@@ -125,6 +213,8 @@ fn cell(text: String, width: f32) -> impl IntoElement {
         .flex_shrink_0()
         .text_size(px(12.))
         .text_color(gpui_kit::hsla(0.0, 0.0, 0.45, 1.0))
+        .overflow_hidden()
+        .text_ellipsis()
         .child(text)
 }
 

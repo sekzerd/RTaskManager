@@ -150,6 +150,13 @@ pub struct TaskManager {
     pub sessions: Vec<crate::win::SessionInfo>,
     pub users_collapsed: std::collections::HashSet<String>,
     pub app_history: Vec<crate::srum::AppEntry>,
+    /// Row selected on each list page, so its detail card keeps showing the
+    /// same item while the sampler refreshes the rows underneath.
+    pub selected_startup: Option<usize>,
+    pub selected_service: Option<usize>,
+    pub selected_connection: Option<usize>,
+    pub selected_history: Option<usize>,
+    pub selected_user: Option<String>,
     pub history_range: crate::srum::HistoryRange,
     pub history_loading: bool,
     pub history_rx: Option<Receiver<Vec<crate::srum::AppEntry>>>,
@@ -264,6 +271,11 @@ impl TaskManager {
             sessions: Vec::new(),
             users_collapsed: std::collections::HashSet::new(),
             app_history: Vec::new(),
+            selected_startup: None,
+            selected_service: None,
+            selected_connection: None,
+            selected_history: None,
+            selected_user: None,
             history_range: crate::srum::HistoryRange::Month,
             history_loading: false,
             history_rx: None,
@@ -567,11 +579,16 @@ impl TaskManager {
             }));
 
         div()
+            .id("titlebar")
             .relative()
             .h(px(52.))
             .flex_shrink_0()
             .w_full()
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
+            // Windows resolves the bar as the window caption, so the OS itself
+            // drags the window, snaps it (Aero Snap) and maximises it on a
+            // double click. Starting the move manually in `on_mouse_down` only
+            // worked while the div happened to be hit-testable.
+            .window_control_area(WindowControlArea::Drag)
             .child(
                 h_flex()
                     .h_full()
@@ -958,25 +975,53 @@ fn window_button(
 
     /// A simple column header band shared by the list pages, matching the
     /// task-manager table look: left-aligned labels, thin bottom border.
+    ///
+    /// A width of `0.0` lets that column absorb the remaining space, so a page
+    /// with a detail panel beside it never pushes the window buttons out of
+    /// view (trap 5 in AGENTS.md).
 pub(crate) fn list_header(
-        theme: &Theme,
-        cols: impl IntoIterator<Item = (&'static str, f32)>,
-    ) -> impl IntoElement {
+    theme: &Theme,
+    cols: impl IntoIterator<Item = (&'static str, f32)>,
+) -> impl IntoElement {
         h_flex()
             .w_full()
+            .min_w_0()
             .h(px(38.))
+            .flex_shrink_0()
             .px_3()
             .items_center()
             .border_b_1()
             .border_color(theme.border)
             .children(cols.into_iter().map(|(label, w)| {
-                div()
-                    .w(px(w))
+                let column = div()
                     .flex_shrink_0()
                     .text_size(px(11.))
                     .text_color(theme.muted_foreground)
-                    .child(label.to_string())
+                    .child(label.to_string());
+                if w <= 0.0 {
+                    column.flex_1().min_w_0()
+                } else {
+                    column.w(px(w))
+                }
             }))
+    }
+
+    /// Background of one list row: the same alternating tint the Details table
+    /// gets from `DataTable::stripe(true)`, with a blue wash for the selected
+    /// row.
+pub(crate) fn row_bg(theme: &Theme, row_ix: usize, selected: bool) -> Hsla {
+        if selected {
+            theme.blue.opacity(0.10)
+        } else if row_ix % 2 == 1 {
+            theme.tokens.table_even.color
+        } else {
+            gpui_kit::transparent_white()
+        }
+    }
+
+    /// Hover tint for a list row that is not selected.
+pub(crate) fn row_hover(theme: &Theme) -> Hsla {
+        theme.tokens.table_hover.color
     }
 
 

@@ -63,7 +63,7 @@ impl DetailTable {
                 .text_right()
                 .sortable(),
             Column::new("mem", i18n::tr("Memory"))
-                .width(px(110.))
+                .width(px(105.))
                 .text_right()
                 .sortable(),
             Column::new("disk", i18n::tr("Disk"))
@@ -71,23 +71,23 @@ impl DetailTable {
                 .text_right()
                 .sortable(),
             Column::new("net", i18n::tr("Network"))
-                .width(px(65.))
+                .width(px(60.))
                 .text_right(),
             Column::new("gpu", i18n::tr("GPU"))
-                .width(px(60.))
+                .width(px(55.))
                 .text_right()
                 .sortable(),
             Column::new("threads", i18n::tr("Threads"))
-                .width(px(65.))
+                .width(px(60.))
                 .text_right()
                 .sortable(),
             Column::new("handles", i18n::tr("Handles"))
-                .width(px(65.))
+                .width(px(60.))
                 .text_right()
                 .sortable(),
             Column::new("path", i18n::tr("Command line"))
-                .width(px(260.))
-                .min_width(px(160.)),
+                .width(px(230.))
+                .min_width(px(140.)),
         ];
         Self {
             rows: Vec::new(),
@@ -263,6 +263,8 @@ impl TaskManager {
 
         v_flex()
             .size_full()
+            .min_w_0()
+            .min_h_0()
             .gap_3()
             .child(
                 h_flex()
@@ -302,7 +304,7 @@ impl TaskManager {
                     ),
             )
             .child(
-                div().flex_1().min_h_0().child(
+                div().flex_1().min_w_0().min_h_0().child(
                     gpui_kit::component::table::DataTable::new(&table)
                         .with_size(px(34.))
                         .stripe(true),
@@ -314,74 +316,41 @@ impl TaskManager {
     }
 
     fn detail_card(&self, p: &ProcRow, theme: &gpui_kit::component::Theme) -> impl IntoElement {
-        let muted = theme.muted_foreground;
-        let field = move |label: &str, value: String| {
-            v_flex()
-                .gap_1()
-                .flex_basis(px(0.))
-                .flex_1()
-                .min_w(px(120.))
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(muted)
-                        .child(label.to_string()),
-                )
-                .child(div().text_size(px(13.)).overflow_hidden().text_ellipsis().child(value))
-        };
-
-        v_flex()
-            .gap_3()
-            .p_4()
-            .rounded(px(10.))
-            .bg(theme.muted)
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_size(px(15.))
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .child(p.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(muted)
-                            .child(format!("PID {}", p.pid)),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .gap_4()
-                    .items_start()
-                    .flex_wrap()
-                    .child(field(i18n::tr("Command line"), p.cmd.clone()))
-                    .child(field(
-                        i18n::tr("Start time"),
-                        crate::format::start_time(p.start_time),
-                    ))
-                    .child(field(
-                        i18n::tr("Uptime"),
-                        crate::format::duration(p.run_secs),
-                    )),
-            )
-            .child(
-                h_flex()
-                    .gap_4()
-                    .items_start()
-                    .flex_wrap()
-                    .child(field(
-                        i18n::tr("Virtual memory"),
-                        crate::format::bytes(p.virt),
-                    ))
-                    .child(field(i18n::tr("Threads"), p.threads.to_string()))
-                    .child(field(
-                        i18n::tr("Parent PID"),
-                        p.parent.map(|x| x.to_string()).unwrap_or_else(|| "-".into()),
-                    )),
-            )
+        use crate::pages::card;
+        card::card_frame(theme)
+            .child(card::card_header(
+                theme,
+                Some(IconName::FileText),
+                p.name.clone(),
+                format!("PID {}", p.pid),
+            ))
+            .child(card::field_grid(
+                theme,
+                vec![
+                    vec![
+                        (i18n::tr("Command line").to_string(), p.cmd.clone()),
+                        (
+                            i18n::tr("Start time").to_string(),
+                            crate::format::start_time(p.start_time),
+                        ),
+                        (
+                            i18n::tr("Uptime").to_string(),
+                            crate::format::duration(p.run_secs),
+                        ),
+                    ],
+                    vec![
+                        (
+                            i18n::tr("Virtual memory").to_string(),
+                            crate::format::bytes(p.virt),
+                        ),
+                        (i18n::tr("Threads").to_string(), p.threads.to_string()),
+                        (
+                            i18n::tr("Parent PID").to_string(),
+                            p.parent.map(|x| x.to_string()).unwrap_or_else(|| "-".into()),
+                        ),
+                    ],
+                ],
+            ))
     }
 
     pub(crate) fn selected_detail_proc(&self, cx: &Context<Self>) -> Option<ProcRow> {
