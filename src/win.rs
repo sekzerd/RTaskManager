@@ -1257,6 +1257,9 @@ pub fn expand_env(input: &str) -> String {
 pub const LATEST_YML_URL: &str =
     "https://github.com/sekzerd/RTaskManager/releases/latest/download/latest.yml";
 pub const RELEASES_URL: &str = "https://github.com/sekzerd/RTaskManager/releases";
+/// Fallback when the release predates the generated manifest.
+pub const LATEST_RELEASE_API_URL: &str =
+    "https://api.github.com/repos/sekzerd/RTaskManager/releases/latest";
 
 /// Open something with the shell (URL, folder, executable).
 pub fn open_url(target: &str) -> Result<(), String> {
@@ -1281,6 +1284,35 @@ pub fn open_url(target: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The per-user WinINET proxy (`ProxyEnable` / `ProxyServer`), normalised to a
+/// URL curl accepts. Many machines need it to reach github.com at all.
+fn system_proxy() -> Option<String> {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+    let key = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        .ok()?;
+    let enabled: u32 = key.get_value("ProxyEnable").unwrap_or(0);
+    if enabled == 0 {
+        return None;
+    }
+    let server: String = key.get_value("ProxyServer").ok()?;
+    let server = server.trim();
+    if server.is_empty() {
+        return None;
+    }
+    let entry = server
+        .split(';')
+        .find_map(|part| part.trim().strip_prefix("https="))
+        .or_else(|| server.split(';').find_map(|part| part.trim().strip_prefix("http=")))
+        .unwrap_or(server);
+    Some(if entry.contains("://") {
+        entry.to_string()
+    } else {
+        format!("http://{entry}")
+    })
+}
+
 /// Download a small text file (the release manifest). `curl.exe` ships with
 /// Windows 11 and keeps us free of a TLS stack just for one GET.
 pub fn fetch_text(url: &str) -> Result<String, String> {
@@ -1288,8 +1320,16 @@ pub fn fetch_text(url: &str) -> Result<String, String> {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let output = std::process::Command::new("curl.exe")
-            .args(["-fsSL", "--max-time", "15", url])
+        let proxy = system_proxy();
+        let mut command = std::process::Command::new("curl.exe");
+        command.args(["-fsSL", "--max-time", "20"]);
+        if let Some(proxy) = proxy {
+            // curl ignores the WinINET proxy by itself; without this the check
+            // fails on machines that only reach GitHub through a local proxy.
+            command.args(["--proxy", &proxy]);
+        }
+        let output = command
+            .arg(url)
             .creation_flags(CREATE_NO_WINDOW)
             .output()
             .map_err(|e| {
@@ -1328,6 +1368,39 @@ pub fn parse_latest_version(text: &str) -> Result<String, String> {
         "Update check failed: {}",
         &["latest.yml: missing version"],
     ))
+}
+
+/// Read `"tag_name": "v0.1.0"` out of the GitHub release JSON.
+pub fn parse_tag_name(json: &str) -> Result<String, String> {
+    let Some(start) = json.find("\"tag_name\"") else {
+        return Err(crate::i18n::tr_args(
+            "Update check failed: {}",
+            &["release response has no tag_name"],
+        ));
+    };
+    let rest = &json[start + "\"tag_name\"".len()..];
+    let Some(colon) = rest.find(':') else {
+        return Err("missing ':'".to_string());
+    };
+    let rest = rest[colon + 1..].trim_start();
+    let rest = rest.strip_prefix('"').ok_or("tag_name is not a string")?;
+    let end = rest.find('"').ok_or("unterminated tag_name")?;
+    let tag = rest[..end].trim();
+    if tag.is_empty() {
+        return Err("empty tag_name".to_string());
+    }
+    Ok(tag.trim_start_matches(['v', 'V']).to_string())
+}
+
+/// Version advertised by the latest release: `latest.yml` first, the release
+/// API as a fallback for releases published before the manifest existed.
+pub fn fetch_latest_version() -> Result<String, String> {
+    match fetch_text(LATEST_YML_URL).and_then(|text| parse_latest_version(&text)) {
+        Ok(version) => Ok(version),
+        Err(manifest_error) => fetch_text(LATEST_RELEASE_API_URL)
+            .and_then(|json| parse_tag_name(&json))
+            .map_err(|_| manifest_error),
+    }
 }
 
 /// Whether `remote` is a newer dotted version than `current`.
@@ -1427,6 +1500,25 @@ mod update_tests {
             "1.4.2"
         );
         assert!(parse_latest_version("no version here").is_err());
+    }
+
+    #[test]
+    fn release_tag_is_read() {
+        let json = r#"{"url":"x","tag_name": "v0.3.1","name":"v0.3.1"}"#;
+        assert_eq!(super::parse_tag_name(json).unwrap(), "0.3.1");
+        assert!(super::parse_tag_name(r#"{"tag_name": 3}"#).is_err());
+        assert!(super::parse_tag_name("{}").is_err());
+    }
+
+    #[test]
+    fn proxy_is_normalised() {
+        if let Some(proxy) = super::system_proxy() {
+            assert!(
+                proxy.starts_with("http://") || proxy.starts_with("https://"),
+                "{proxy}"
+            );
+            assert!(!proxy.contains(';'), "{proxy}");
+        }
     }
 
     #[test]

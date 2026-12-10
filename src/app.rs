@@ -632,8 +632,7 @@ impl TaskManager {
 
         let (tx, rx) = std::sync::mpsc::channel::<Result<String, String>>();
         std::thread::spawn(move || {
-            let result = crate::win::fetch_text(crate::win::LATEST_YML_URL)
-                .and_then(|text| crate::win::parse_latest_version(&text));
+            let result = crate::win::fetch_latest_version();
             let _ = tx.send(result);
         });
 
