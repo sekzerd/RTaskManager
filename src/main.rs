@@ -15,7 +15,7 @@ mod win;
 
 use gpui_kit::*;
 
-actions!(rtaskmanager, [Refresh, FocusSearch, NewTask]);
+actions!(rtaskmanager, [Refresh, FocusSearch, NewTask, EndTask]);
 
 fn main() {
     application().with_assets(assets::AllAssets).run(|cx| {
@@ -24,6 +24,7 @@ fn main() {
             KeyBinding::new("f5", Refresh, Some("TaskManager")),
             KeyBinding::new("ctrl-f", FocusSearch, Some("TaskManager")),
             KeyBinding::new("alt-n", NewTask, Some("TaskManager")),
+            KeyBinding::new("delete", EndTask, Some("TaskManager")),
         ]);
 
         let options = WindowOptions {

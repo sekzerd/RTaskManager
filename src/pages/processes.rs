@@ -8,13 +8,14 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _,
+    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
     table::{Column, ColumnSort, TableDelegate, TableState},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use gpui_kit::{ImageSource, RenderImage};
 
-use crate::app::TaskManager;
+use crate::app::{Page, TaskManager};
 use crate::format;
 use crate::i18n::{self, Language};
 use crate::sampler::{ProcRow, Snapshot};
@@ -62,6 +63,35 @@ pub struct ProcTable {
     pub icons: HashMap<String, Arc<RenderImage>>,
     /// Language the column labels were last built for.
     pub labels_language: Option<Language>,
+    /// The owning app, so the row context menu can act on it. Set right after
+    /// the table is created; `None` in unit tests and previews.
+    pub app: Option<WeakEntity<TaskManager>>,
+}
+
+/// What a row's context menu acts on, snapshotted at render time so the menu
+/// keeps working even after the table rebuilds underneath it.
+#[derive(Clone)]
+pub struct MenuTarget {
+    pub row_ix: usize,
+    pub label: String,
+    pub exe: String,
+    pub pid: u32,
+    pub pids: Vec<u32>,
+    pub efficiency: bool,
+    pub expandable: bool,
+    pub expanded: bool,
+}
+
+/// A context-menu command, dispatched on the owning `TaskManager`.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum RowAction {
+    ToggleExpand,
+    EndTask,
+    Efficiency(bool),
+    GoToDetails,
+    OpenLocation,
+    SearchOnline,
+    Properties,
 }
 
 /// Column labels in column order, as English source keys.
@@ -114,6 +144,7 @@ impl ProcTable {
             query: String::new(),
             icons: HashMap::new(),
             labels_language: Some(i18n::language()),
+            app: None,
         }
     }
 
@@ -298,6 +329,50 @@ impl ProcTable {
         true
     }
 
+    /// Snapshot the row a context menu was opened on, so the menu keeps
+    /// pointing at the same process even if the table rebuilds underneath it.
+    pub fn menu_target(&self, row_ix: usize) -> Option<MenuTarget> {
+        match self.rows.get(row_ix)? {
+            RowKind::Section {
+                title, expanded, ..
+            } => Some(MenuTarget {
+                row_ix,
+                label: i18n::tr(title).to_string(),
+                exe: String::new(),
+                pid: 0,
+                pids: Vec::new(),
+                efficiency: false,
+                expandable: true,
+                expanded: *expanded,
+            }),
+            RowKind::Group {
+                name,
+                procs,
+                expanded,
+                ..
+            } => Some(MenuTarget {
+                row_ix,
+                label: name.clone(),
+                exe: procs.first().map(|p| p.exe.clone()).unwrap_or_default(),
+                pid: procs.first().map(|p| p.pid).unwrap_or(0),
+                pids: procs.iter().map(|p| p.pid).collect(),
+                efficiency: procs.iter().any(|p| p.efficiency),
+                expandable: procs.len() > 1,
+                expanded: *expanded,
+            }),
+            RowKind::Proc { row, .. } => Some(MenuTarget {
+                row_ix,
+                label: display_name(row),
+                exe: row.exe.clone(),
+                pid: row.pid,
+                pids: vec![row.pid],
+                efficiency: row.efficiency,
+                expandable: false,
+                expanded: false,
+            }),
+        }
+    }
+
     fn max_mem(&self) -> u64 {
         self.rows
             .iter()
@@ -477,7 +552,7 @@ impl TableDelegate for ProcTable {
             return div().into_any_element();
         };
 
-        match row {
+        let cell: AnyElement = match row {
             RowKind::Section {
                 title,
                 count,
@@ -614,8 +689,53 @@ impl TableDelegate for ProcTable {
                 }
                 _ => div().into_any_element(),
             },
-        }
+        };
+
+        let Some(target) = self.menu_target(row_ix) else {
+            return cell;
+        };
+        let app = self.app.clone();
+        div()
+            .id(SharedString::from(format!("proc-cell-{row_ix}-{col_ix}")))
+            .size_full()
+            .context_menu(move |menu, _, _| row_menu(menu, target.clone(), app.clone()))
+            .child(cell)
+            .into_any_element()
     }
+}
+
+/// Build the right-click menu for one process row, mirroring the Windows 11
+/// Task Manager entries (expand/collapse, end task, efficiency mode, and the
+/// shell actions).
+fn row_menu(menu: PopupMenu, target: MenuTarget, app: Option<WeakEntity<TaskManager>>) -> PopupMenu {
+    let item = |key: &'static str, action: RowAction| {
+        let target = target.clone();
+        let app = app.clone();
+        PopupMenuItem::new(i18n::tr(key)).on_click(move |_, _, cx: &mut App| {
+            if let Some(app) = app.as_ref().and_then(|weak| weak.upgrade()) {
+                app.update(cx, |this, cx| this.proc_menu_action(action, target.clone(), cx));
+            }
+        })
+    };
+
+    let mut menu = menu;
+    if target.expandable {
+        menu = menu.item(item(
+            if target.expanded { "Collapse" } else { "Expand" },
+            RowAction::ToggleExpand,
+        ));
+        menu = menu.separator();
+    }
+    menu = menu.item(item("End task", RowAction::EndTask).danger());
+    menu = menu.item(
+        item("Efficiency mode", RowAction::Efficiency(!target.efficiency)).checked(target.efficiency),
+    );
+    menu = menu.separator();
+    menu = menu.item(item("Go to details", RowAction::GoToDetails));
+    menu = menu.item(item("Open file location", RowAction::OpenLocation));
+    menu = menu.item(item("Search online", RowAction::SearchOnline));
+    menu = menu.item(item("Properties", RowAction::Properties));
+    menu
 }
 
 fn metric_cell(text: String, color: Hsla, bg: Option<Hsla>) -> impl IntoElement {
@@ -739,18 +859,25 @@ impl TaskManager {
     }
 
     pub(crate) fn end_task(&mut self, cx: &mut Context<Self>) {
-        let table = self.proc_table.read(cx);
-        let Some(ix) = table.selected_row() else {
+        let Some(ix) = self.proc_table.read(cx).selected_row() else {
             return;
         };
-        let d = table.delegate();
-        let pids = d.pids_at(ix);
-        let name = d
-            .row_at(ix)
-            .map(|p| p.name.clone())
-            .unwrap_or_default();
-        drop(table);
+        let (pids, name) = {
+            let table = self.proc_table.read(cx);
+            let delegate = table.delegate();
+            (
+                delegate.pids_at(ix),
+                delegate
+                    .row_at(ix)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default(),
+            )
+        };
+        self.end_pids(&pids, &name, cx);
+    }
 
+    /// Terminate every pid of one row; a group ends all of its processes.
+    fn end_pids(&mut self, pids: &[u32], name: &str, cx: &mut Context<Self>) {
         if pids.is_empty() {
             return;
         }
@@ -759,23 +886,108 @@ impl TaskManager {
             return;
         }
         let mut failed = 0;
-        for pid in &pids {
+        for pid in pids {
             if crate::win::terminate_process(*pid).is_err() {
                 failed += 1;
             }
         }
         if failed == 0 {
-            self.toast(i18n::tr_args("Ended {}", &[&name]), false, cx);
+            self.toast(i18n::tr_args("Ended {}", &[name]), false, cx);
         } else {
             self.toast(
                 i18n::tr_args(
                     "{}: {} process(es) could not be ended (access denied)",
-                    &[&name, &failed.to_string()],
+                    &[name, &failed.to_string()],
                 ),
                 true,
                 cx,
             );
         }
         self.refresh_now(cx);
+    }
+
+    /// Run one item of a row's context menu.
+    pub(crate) fn proc_menu_action(
+        &mut self,
+        action: RowAction,
+        target: MenuTarget,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            RowAction::ToggleExpand => {
+                let toggled = self
+                    .proc_table
+                    .update(cx, |table, _| table.delegate_mut().toggle_row(target.row_ix));
+                if toggled {
+                    self.sync_proc_rows(cx);
+                }
+            }
+            RowAction::EndTask => self.end_pids(&target.pids, &target.label, cx),
+            RowAction::Efficiency(on) => {
+                let mut failed = 0;
+                let mut first_error = String::new();
+                for pid in &target.pids {
+                    if let Err(error) = crate::win::set_efficiency(*pid, on) {
+                        if failed == 0 {
+                            first_error = error;
+                        }
+                        failed += 1;
+                    }
+                }
+                if failed == 0 {
+                    let key = if on {
+                        "{}: efficiency mode on"
+                    } else {
+                        "{}: efficiency mode off"
+                    };
+                    self.toast(i18n::tr_args(key, &[&target.label]), false, cx);
+                } else if target.pids.len() == 1 {
+                    self.toast(first_error, true, cx);
+                } else {
+                    self.toast(
+                        i18n::tr_args(
+                            "{}: {} process(es) could not be changed",
+                            &[&target.label, &failed.to_string()],
+                        ),
+                        true,
+                        cx,
+                    );
+                }
+                self.refresh_now(cx);
+            }
+            RowAction::GoToDetails => {
+                self.selected_pid = Some(target.pid);
+                self.select_page(Page::Details, cx);
+                let index = self
+                    .detail_table
+                    .read(cx)
+                    .delegate()
+                    .rows
+                    .iter()
+                    .position(|p| p.pid == target.pid);
+                if let Some(index) = index {
+                    self.detail_table.update(cx, |table, cx| {
+                        table.set_selected_row(index, cx);
+                        table.scroll_to_row(index, cx);
+                    });
+                }
+                cx.notify();
+            }
+            RowAction::OpenLocation => {
+                if let Err(error) = crate::win::open_file_location(&target.exe) {
+                    self.toast(error, true, cx);
+                }
+            }
+            RowAction::SearchOnline => {
+                if let Err(error) = crate::win::search_online(&target.label) {
+                    self.toast(error, true, cx);
+                }
+            }
+            RowAction::Properties => {
+                if let Err(error) = crate::win::show_properties(&target.exe) {
+                    self.toast(error, true, cx);
+                }
+            }
+        }
     }
 }

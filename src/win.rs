@@ -622,6 +622,114 @@ pub fn efficiency_mode(pid: u32) -> bool {
 #[cfg(windows)]
 const PROCESS_POWER_THROTTLING_CURRENT_VERSION: u32 = 1;
 
+/// Turn Windows' efficiency mode (EcoQoS execution speed) on or off for a
+/// process. Only processes owned by the same user can be changed without
+/// elevation; anything else comes back as an access-denied error.
+#[cfg(windows)]
+pub fn set_efficiency(pid: u32, on: bool) -> Result<(), String> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, ProcessPowerThrottling, SetProcessInformation,
+        PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION,
+    };
+    unsafe {
+        let handle = OpenProcess(
+            PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION,
+            false,
+            pid,
+        )
+        .map_err(|e| {
+            crate::i18n::tr_args(
+                "Cannot open process (PID {}): {}",
+                &[&pid.to_string(), &e.to_string()],
+            )
+        })?;
+        let state = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: if on {
+                PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+            } else {
+                0
+            },
+        };
+        let res = SetProcessInformation(
+            handle,
+            ProcessPowerThrottling,
+            &state as *const _ as *const core::ffi::c_void,
+            std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        )
+        .map_err(|e| {
+            crate::i18n::tr_args(
+                "Efficiency mode is not supported for this process: {}",
+                &[&e.to_string()],
+            )
+        });
+        let _ = CloseHandle(handle);
+        res
+    }
+}
+
+/// Open the default browser on a web search for the process name, matching
+/// Task Manager's "Search online".
+#[cfg(windows)]
+pub fn search_online(name: &str) -> Result<(), String> {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let mut encoded = String::with_capacity(name.len());
+    for byte in name.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                encoded.push(byte as char)
+            }
+            b' ' => encoded.push('+'),
+            _ => encoded.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    let url = HSTRING::from(format!("https://www.bing.com/search?q={encoded}"));
+    let verb = HSTRING::from("open");
+    unsafe {
+        let result = ShellExecuteW(None, &verb, &url, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+        if result.0 as usize <= 32 {
+            return Err(crate::i18n::tr("Cannot open the browser").to_owned());
+        }
+    }
+    Ok(())
+}
+
+/// Show the Explorer "Properties" sheet for an executable.
+#[cfg(windows)]
+pub fn show_properties(path: &str) -> Result<(), String> {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::UI::Shell::{
+        ShellExecuteExW, SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    if path.is_empty() {
+        return Err(crate::i18n::tr("This process has no executable path").to_owned());
+    }
+    let file = HSTRING::from(path);
+    let verb = HSTRING::from("properties");
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_INVOKEIDLIST,
+        lpVerb: PCWSTR(verb.as_ptr()),
+        lpFile: PCWSTR(file.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe {
+        ShellExecuteExW(&mut info)
+            .map_err(|e| crate::i18n::tr_args("Cannot show properties: {}", &[&e.to_string()]))?;
+    }
+    Ok(())
+}
+
+
 /// Extract the shell icon of an executable as RGBA pixels.
 #[cfg(windows)]
 pub fn icon_rgba(exe: &str) -> Option<(u32, u32, Vec<u8>)> {
@@ -865,7 +973,7 @@ pub fn list_sessions() -> Vec<SessionInfo> {
             let mut state = 0u32;
             let mut bytes = 0u32;
             let mut buffer = windows::core::PWSTR::null();
-            let mut query_string = |class| -> String {
+            let query_string = |class| -> String {
                 let mut ptr = windows::core::PWSTR::null();
                 let mut len = 0u32;
                 if WTSQuerySessionInformationW(

@@ -156,7 +156,6 @@ pub struct Sampler {
     networks: Networks,
     users: Users,
     user_names: HashMap<String, String>,
-    efficiency: HashMap<u32, bool>,
     pdh: Option<crate::pdh::PerfCounters>,
     gpu: crate::win::GpuAdapter,
 }
@@ -171,7 +170,6 @@ impl Sampler {
             networks: Networks::new_with_refreshed_list().expect("sysinfo: networks"),
             users: Users::new_with_refreshed_list().expect("sysinfo: users"),
             user_names: HashMap::new(),
-            efficiency: HashMap::new(),
             pdh: crate::pdh::PerfCounters::new(),
             gpu: crate::win::gpu_adapters().into_iter().next().unwrap_or_default(),
         }
@@ -250,10 +248,9 @@ impl Sampler {
                 gpu: pdh.gpu_by_pid.get(&pid.as_u32()).copied().unwrap_or(0.0),
                 has_window: windows.contains(&pid.as_u32())
                     && !crate::win::is_host_process(&process.name().to_string_lossy()),
-                efficiency: *self
-                    .efficiency
-                    .entry(pid.as_u32())
-                    .or_insert_with(|| crate::win::efficiency_mode(pid.as_u32())),
+                // Read fresh every sample: a cached value would hide the
+                // context menu's efficiency-mode toggle for minutes.
+                efficiency: crate::win::efficiency_mode(pid.as_u32()),
             });
         }
         procs.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));

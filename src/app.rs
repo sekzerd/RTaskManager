@@ -121,6 +121,9 @@ pub struct ChartPoint {
 pub struct TaskManager {
     pub snap: Snapshot,
     pub page: Page,
+    /// Focus target for the window root, so `TaskManager` key bindings fire
+    /// without a click first.
+    pub focus: FocusHandle,
     pub group_mode: bool,
     pub paused: bool,
     pub dark: bool,
@@ -220,6 +223,7 @@ impl TaskManager {
 
         let mut this = Self {
             snap: Snapshot::default(),
+            focus: cx.focus_handle(),
             page: match std::env::var("RTM_PAGE").ok().as_deref() {
                 Some("performance") => Page::Performance,
                     Some("apphistory") => Page::AppHistory,
@@ -235,7 +239,9 @@ impl TaskManager {
             group_mode: true,
             paused: false,
             dark: loaded_dark,
-            search_query: String::new(),
+            // RTM_FILTER preloads the table filter; a screenshot can then be
+            // taken of one deterministic row without driving the search box.
+            search_query: std::env::var("RTM_FILTER").unwrap_or_default(),
             search,
             proc_table,
             detail_table,
@@ -272,6 +278,12 @@ impl TaskManager {
         };
 
         this.start_sampler(cx);
+        let app = cx.entity().downgrade();
+        this.proc_table
+            .update(cx, |table, _| table.delegate_mut().app = Some(app));
+        // Own the keyboard from the start so F5 / Ctrl-F / Alt-N / Delete work
+        // before the user clicks into the window.
+        window.focus(&this.focus, cx);
         this.reload_startup(cx);
         this.reload_services(cx);
         this.reload_connections(cx);
@@ -518,7 +530,7 @@ impl TaskManager {
         }
     }
 
-    fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
+    pub(crate) fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
         match page {
             Page::Startup => self.reload_startup(cx),
@@ -898,20 +910,6 @@ impl TaskManager {
     }
 }
 
-fn rail_button(theme: &Theme, icon: IconName, active: bool) -> Button {
-    Button::new(SharedString::from(format!("rail-{icon:?}")))
-        .ghost()
-        .compact()
-        .icon(
-            Icon::new(icon)
-                .size(px(18.))
-                .text_color(if active { theme.blue } else { theme.muted_foreground }),
-        )
-        .when(active, |this| this.bg(theme.blue.opacity(0.14)))
-        .w(px(40.))
-        .h(px(40.))
-}
-
 pub(crate) const FONTS: [&str; 4] = [
     "Microsoft YaHei UI",
     "Segoe UI",
@@ -1148,6 +1146,26 @@ impl Render for TaskManager {
 
         let root = div()
             .id("root")
+            .key_context("TaskManager")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &crate::Refresh, _, cx| this.refresh_now(cx)))
+            .on_action(cx.listener(|this, _: &crate::FocusSearch, window, cx| {
+                let handle = this.search.read(cx).focus_handle(cx);
+                window.focus(&handle, cx);
+                cx.notify();
+            }))
+            .on_action(
+                cx.listener(|this, _: &crate::NewTask, window, cx| this.open_run_dialog(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &crate::EndTask, window, cx| {
+                eprintln!("[rtm] EndTask action fired");
+                // Delete belongs to the search box while it has focus.
+                if !this.search.read(cx).focus_handle(cx).is_focused(window) {
+                    this.end_task(cx);
+                } else {
+                    eprintln!("[rtm] EndTask suppressed: search focused");
+                }
+            }))
             .size_full()
             .relative()
             .flex()
