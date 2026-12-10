@@ -1,6 +1,6 @@
 # AGENTS.md — RTaskManager developer guide
 
-For anyone (human or AI) picking this project up: this file records **how to build it, how the UI is structured, which traps already cost hours, and how to verify a change**. Read sections 3 and 4 before touching code.
+For anyone (human or AI) picking this project up: this file records **how to build it, how the UI is structured, which traps already cost hours, how to verify a change, and how to commit**. Read sections 3 and 4 before touching code.
 
 ## 1. What this project is
 
@@ -90,7 +90,26 @@ The UI is translated at runtime; nothing in `src/` may contain non-English text.
 3. Compare row height, column widths, header structure, section bands and empty states against the reference capture.
 4. To capture the reference app: KTaskManager runs at **high integrity**, so UIPI blocks injected mouse/keyboard — do not script clicks. Start it with `--smoke-pages` (it walks every page itself) and grab frames with `PrintWindow(hwnd, hdc, 2)`.
 
-## 8. TODO
+## 8. Commits
+
+[Conventional Commits](https://www.conventionalcommits.org), English only:
+
+```
+<type>(<scope>): <subject>
+
+<body>
+
+<footer>
+```
+
+- **type**: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci` `chore` `revert`; **scope** = module, lowercase (`ui`, `sampler`, `srum`, `i18n`, `win`, `pdh`).
+- **subject**: imperative, lowercase, ≤50 chars, no trailing period. **body**: wrap at 72, explain *why*, not the diff. **footer**: `Closes #123`, `Co-authored-by: Name <email>`.
+- Breaking change: `!` after type/scope plus a `BREAKING CHANGE:` footer.
+- One commit = one logical change. Never mix formatting, renames or dep bumps with behavior changes.
+- Before committing: `git status` → `git add <path>` (never `git add -A`) → review `git diff --staged`. No secrets, no `target/`, no files >10 MB. Never `--no-verify`.
+- Ask before `push`, `reset --hard`, `rebase` or deleting branches.
+
+## 9. TODO
 
 - Per-process network (ETW) — the Network column is currently a dash; file/disk and GPU are real.
 - Startup impact: Windows keeps the measured value in a private boot-performance store; the Startup page shows name/publisher/state/location only.
