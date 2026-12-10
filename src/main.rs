@@ -11,6 +11,7 @@ mod pdh;
 mod sampler;
 mod settings;
 mod srum;
+mod tray;
 mod win;
 
 use gpui_kit::*;

@@ -12,9 +12,11 @@ a Rust + [GPUI Kit](https://gpui-kit.com/) 0.13 desktop app that reproduces the 
 ## 2. Build and run
 
 ```bash
-# The project pins rustc in .cargo/config.toml: the rustup cargo otherwise
-# resolves an old 1.83 shim and fails with "compiled by an incompatible
-# version of rustc".
+# Local builds keep an UNTRACKED .cargo/config.toml that pins rustc to this
+# machine's stable toolchain (the rustup shim otherwise resolves an old 1.83
+# and fails with "compiled by an incompatible version of rustc"). The file is
+# gitignored on purpose: CI must use its own toolchain, and a committed pin
+# with a local path breaks every GitHub Actions run.
 cargo build
 
 # Run a specific page / open the sidebar, useful for per-page screenshot checks
@@ -74,6 +76,27 @@ The shell mirrors Windows 11 Task Manager: 52px title bar, 48px icon rail, white
 - App history: `srum.rs` dynamically loads `srumapi.dll` (`SruQueryStatsEx`), calls `CoInitializeEx` first, queries CPU provider 1 (columns 0/1 = foreground/background cycle time, 100 ns units) and network provider 0 (columns 3/4 = sent/received bytes, column 5 = profile flags; bit 0 = metered). It aggregates per executable and converts NT device paths with `nt_path_to_win`.
 - Users: `win::list_sessions()` uses WTS (`WTSEnumerateSessionsW` + `WTSQuerySessionInformationW`); the page groups interactive-session processes by user name and aggregates CPU/memory/disk.
 
+## 5b. Desktop integration (settings.rs, tray.rs, win.rs)
+
+- **Settings dropdowns**: `pages/settings.rs` defines `Choice` + `build_select`.
+  Each choice's `title()` goes through `i18n::tr` at paint time, so the six
+  `SelectState` entities on `TaskManager` relabel on a language change instead of
+  being rebuilt. Add a new choice list next to the existing ones and a `Setting`
+  variant for the setter.
+- **Tray**: `tray.rs` runs a hidden Win32 window on its own thread (GPUI has no tray
+  API). Closing the app window is intercepted with `window.on_window_should_close`
+  and hides it while `tray::is_enabled()`; the menu's Show posts `WM_APP + 2`.
+  The helper window carries the same title as the app, so `main_window()` skips
+  class `RTaskManagerTray` when looking for the real window.
+- **Task Manager replacement**: `win::task_manager_replaced` /
+  `set_task_manager_replaced` write `Debugger` under the `taskmgr.exe` IFEO key.
+  HKLM needs an elevated process; the plain build shows the error toast.
+- **Updates**: the About dialog compares `CARGO_PKG_VERSION` with the `version:`
+  line of `latest.yml` fetched from
+  `https://github.com/sekzerd/RTaskManager/releases/latest/download/latest.yml`
+  (curl.exe, no TLS dependency). The release workflow writes that manifest next to
+  the exe, so a tagged release is all the feed needs.
+
 ## 6. Internationalisation (i18n.rs + locales/)
 
 The UI is translated at runtime; nothing in `src/` may contain non-English text.
@@ -118,4 +141,4 @@ The UI is translated at runtime; nothing in `src/` may contain non-English text.
 - App history "Delete usage history": `SruDeleteStatsByAppName` exists but its signature is undocumented; do not call it blind.
 - Multiple GPU adapters: the Performance GPU tab aggregates the first (discrete) adapter; GPU 1 / per-engine views are not split out yet.
 - Align Chromium/Edge group memory accounting with KTM.
-- Release packaging lives in `.github/workflows/release.yml` (`v*` tag → `RTaskManager-<tag>.exe`).
+- Release packaging lives in `.github/workflows/release.yml` (`v*` tag → `RTaskManager-<tag>.exe`, `.zip` and the `latest.yml` update manifest the About dialog reads).

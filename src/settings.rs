@@ -24,6 +24,9 @@ pub struct AppSettings {
     /// Body font weight (300/400/500/600).
     #[serde(default = "default_weight")]
     pub font_weight: f32,
+    /// Keep a notification-area icon (and keep running when the window closes).
+    #[serde(default)]
+    pub tray: bool,
 }
 
 fn default_weight() -> f32 {
@@ -45,6 +48,7 @@ impl Default for AppSettings {
             backdrop: 0,
             font_family: default_font(),
             font_weight: default_weight(),
+            tray: false,
         }
     }
 }

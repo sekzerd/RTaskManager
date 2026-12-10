@@ -14,7 +14,10 @@ use gpui_kit::component::{
     h_flex, v_flex, ActiveTheme as _, Icon,
     Theme, ThemeMode,
     button::{Button, ButtonVariants as _},
+    Disableable as _,
     input::{Input, InputEvent, InputState},
+    searchable_list::SearchableVec,
+    select::SelectEvent,
     table::{TableEvent, TableState},
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -23,6 +26,7 @@ use gpui_kit::*;
 
 use crate::i18n::{self, Language};
 use crate::pages::details::DetailTable;
+use crate::pages::settings::{Choice, Setting, SettingSelect};
 use crate::pages::performance::PerfTab;
 use crate::pages::processes::ProcTable;
 use crate::sampler::{Sampler, Snapshot};
@@ -129,6 +133,15 @@ pub struct TaskManager {
     pub dark: bool,
     pub search_query: String,
     pub search: Entity<InputState>,
+    pub language_select: SettingSelect,
+    pub font_select: SettingSelect,
+    pub weight_select: SettingSelect,
+    pub backdrop_select: SettingSelect,
+    pub start_page_select: SettingSelect,
+    pub speed_select: SettingSelect,
+    pub update_checking: bool,
+    pub update_message: Option<(String, bool)>,
+    pub update_available: bool,
     pub proc_table: Entity<TableState<ProcTable>>,
     pub detail_table: Entity<TableState<DetailTable>>,
     pub selected_pid: Option<u32>,
@@ -176,6 +189,7 @@ impl TaskManager {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let loaded = settings::load();
         let loaded_dark = loaded.dark;
+        let tray_on_start = loaded.tray;
         i18n::set_language(Language::from_index(loaded.language as usize));
         Theme::change(
             if loaded.dark {
@@ -230,6 +244,43 @@ impl TaskManager {
                 .row_selectable(true)
         });
 
+        let language_select = crate::pages::settings::build_select(
+            crate::pages::settings::language_choices(),
+            loaded.language as usize,
+            window,
+            cx,
+        );
+        let font_select = crate::pages::settings::build_select(
+            crate::pages::settings::font_choices(),
+            crate::pages::settings::font_select_index(&loaded.font_family),
+            window,
+            cx,
+        );
+        let weight_select = crate::pages::settings::build_select(
+            crate::pages::settings::weight_choices(),
+            crate::pages::settings::weight_select_index(loaded.font_weight),
+            window,
+            cx,
+        );
+        let backdrop_select = crate::pages::settings::build_select(
+            crate::pages::settings::backdrop_choices(),
+            crate::pages::settings::backdrop_select_index(loaded.backdrop),
+            window,
+            cx,
+        );
+        let start_page_select = crate::pages::settings::build_select(
+            crate::pages::settings::page_choices(),
+            crate::pages::settings::page_select_index(Page::from_label(&loaded.start_page)),
+            window,
+            cx,
+        );
+        let speed_select = crate::pages::settings::build_select(
+            crate::pages::settings::speed_choices(),
+            crate::pages::settings::speed_select_index(loaded.refresh_ms),
+            window,
+            cx,
+        );
+
         let mut this = Self {
             snap: Snapshot::default(),
             focus: cx.focus_handle(),
@@ -252,6 +303,15 @@ impl TaskManager {
             // taken of one deterministic row without driving the search box.
             search_query: std::env::var("RTM_FILTER").unwrap_or_default(),
             search,
+            language_select,
+            font_select,
+            weight_select,
+            backdrop_select,
+            start_page_select,
+            speed_select,
+            update_checking: false,
+            update_message: None,
+            update_available: false,
             proc_table,
             detail_table,
             selected_pid: None,
@@ -295,9 +355,43 @@ impl TaskManager {
         let app = cx.entity().downgrade();
         this.proc_table
             .update(cx, |table, _| table.delegate_mut().app = Some(app));
+        // One subscription per settings dropdown; the listener reports which
+        // setting changed so the confirmations share one handler.
+        for (setting, select) in [
+            (Setting::Language, this.language_select.clone()),
+            (Setting::Font, this.font_select.clone()),
+            (Setting::Weight, this.weight_select.clone()),
+            (Setting::Backdrop, this.backdrop_select.clone()),
+            (Setting::StartPage, this.start_page_select.clone()),
+            (Setting::Speed, this.speed_select.clone()),
+        ] {
+            cx.subscribe_in(
+                &select,
+                window,
+                move |this, _, event: &SelectEvent<SearchableVec<Choice>>, window, cx| {
+                    if let SelectEvent::Confirm(Some(value)) = event {
+                        this.apply_setting(setting, value.clone(), window, cx);
+                    }
+                },
+            )
+            .detach();
+        }
+        if tray_on_start {
+            let _ = crate::tray::set_enabled(true);
+        }
         // Own the keyboard from the start so F5 / Ctrl-F / Alt-N / Delete work
         // before the user clicks into the window.
         window.focus(&this.focus, cx);
+        // With the notification-area icon enabled, closing the window keeps
+        // the sampler running; the tray menu can reopen or exit the app.
+        window.on_window_should_close(cx, |_, _| {
+            if crate::tray::is_enabled() {
+                crate::tray::hide_main_window();
+                false
+            } else {
+                true
+            }
+        });
         this.reload_startup(cx);
         this.reload_services(cx);
         this.reload_connections(cx);
@@ -467,6 +561,129 @@ impl TaskManager {
     pub(crate) fn refresh_now(&mut self, cx: &mut Context<Self>) {
         self.kick.store(true, std::sync::atomic::Ordering::Relaxed);
         cx.notify();
+    }
+
+    /// Launch the Windows Task Manager the system ships with.
+    pub(crate) fn open_native_task_manager(&mut self, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let result = std::process::Command::new("taskmgr.exe")
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn();
+            if let Err(error) = result {
+                self.toast(
+                    i18n::tr_args("Failed to launch: {}", &[&error.to_string()]),
+                    true,
+                    cx,
+                );
+            }
+        }
+    }
+
+    /// Point `taskmgr.exe` at this app, or undo that.
+    pub(crate) fn set_task_manager_replacement(&mut self, replace: bool, cx: &mut Context<Self>) {
+        match crate::win::set_task_manager_replaced(replace) {
+            Ok(()) => {
+                let key = if replace {
+                    "Task Manager replaced"
+                } else {
+                    "Task Manager restored"
+                };
+                self.toast(i18n::tr(key), false, cx);
+            }
+            Err(error) => self.toast(error, true, cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_tray(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.settings.tray = enabled;
+        settings::save(&self.settings);
+        match crate::tray::set_enabled(enabled) {
+            Ok(()) => {
+                let key = if enabled {
+                    "Tray icon enabled"
+                } else {
+                    "Tray icon disabled"
+                };
+                self.toast(i18n::tr(key), false, cx);
+            }
+            Err(error) => self.toast(error, true, cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn open_release_page(&mut self, cx: &mut Context<Self>) {
+        if let Err(error) = crate::win::open_url(crate::win::RELEASES_URL) {
+            self.toast(error, true, cx);
+        }
+    }
+
+    /// Fetch `latest.yml` from the GitHub release and compare versions.
+    pub(crate) fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        if self.update_checking {
+            return;
+        }
+        self.update_checking = true;
+        self.update_message = Some((i18n::tr("Checking for updates...").to_string(), false));
+        cx.notify();
+
+        let (tx, rx) = std::sync::mpsc::channel::<Result<String, String>>();
+        std::thread::spawn(move || {
+            let result = crate::win::fetch_text(crate::win::LATEST_YML_URL)
+                .and_then(|text| crate::win::parse_latest_version(&text));
+            let _ = tx.send(result);
+        });
+
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(150))
+                .await;
+            let done = this.update(cx, |this, cx| {
+                match rx.try_recv() {
+                    Ok(Ok(remote)) => {
+                        this.update_checking = false;
+                        let current = env!("CARGO_PKG_VERSION");
+                        if crate::win::version_is_newer(&remote, current) {
+                            this.update_available = true;
+                            this.update_message = Some((
+                                i18n::tr_args(
+                                    "A new version is available: {} (current {})",
+                                    &[&remote, current],
+                                ),
+                                false,
+                            ));
+                        } else {
+                            this.update_available = false;
+                            this.update_message = Some((
+                                i18n::tr_args("You are up to date (version {})", &[current]),
+                                false,
+                            ));
+                        }
+                        cx.notify();
+                        true
+                    }
+                    Ok(Err(error)) => {
+                        this.update_checking = false;
+                        this.update_available = false;
+                        this.update_message = Some((error, true));
+                        cx.notify();
+                        true
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => false,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        this.update_checking = false;
+                        true
+                    }
+                }
+            });
+            if done.is_err() || done.unwrap_or(true) {
+                break;
+            }
+        })
+        .detach();
     }
 
     /// Keep the table column labels in sync with the interface language.
@@ -840,6 +1057,9 @@ impl TaskManager {
         if !self.about_open {
             return None;
         }
+        let version = env!("CARGO_PKG_VERSION");
+        let message = self.update_message.clone();
+        let checking = self.update_checking;
         Some(
             div()
                 .id("about-overlay")
@@ -851,7 +1071,7 @@ impl TaskManager {
                 .bg(hsla(0.0, 0.0, 0.0, 0.28))
                 .child(
                     v_flex()
-                        .w(px(420.))
+                        .w(px(460.))
                         .gap_3()
                         .p_5()
                         .rounded(px(10.))
@@ -860,7 +1080,41 @@ impl TaskManager {
                         .border_color(theme.border)
                         .shadow_xl()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("RTaskManager"))
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .size(px(36.))
+                                        .rounded(px(8.))
+                                        .bg(theme.blue)
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            Icon::new(IconName::LayoutDashboard)
+                                                .size(px(20.))
+                                                .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
+                                        ),
+                                )
+                                .child(
+                                    v_flex()
+                                        .gap_0()
+                                        .child(
+                                            div()
+                                                .text_size(px(18.))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child("RTaskManager"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.5))
+                                                .text_color(theme.muted_foreground)
+                                                .child(i18n::tr_args("Version {}", &[version])),
+                                        ),
+                                ),
+                        )
                         .child(
                             div()
                                 .text_size(px(12.))
@@ -883,26 +1137,57 @@ impl TaskManager {
                                 )),
                         )
                         .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(if let Some((_, true)) = message {
+                                    theme.danger
+                                } else {
+                                    theme.muted_foreground
+                                })
+                                .child(
+                                    message
+                                        .map(|(text, _)| text)
+                                        .unwrap_or_else(|| {
+                                            i18n::tr("Check GitHub for a newer release").to_string()
+                                        }),
+                                ),
+                        )
+                        .child(
                             h_flex()
-                                .justify_end()
+                                .justify_between()
+                                .items_center()
                                 .gap_2()
                                 .child(
-                                    Button::new("about-theme")
-                                        .label(if self.dark {
-                                            i18n::tr("Light theme")
+                                    Button::new("about-updates")
+                                        .disabled(checking)
+                                        .label(if checking {
+                                            i18n::tr("Checking for updates...")
                                         } else {
-                                            i18n::tr("Dark theme")
+                                            i18n::tr("Check for updates")
                                         })
-                                        .on_click(cx.listener(|this, _, _, cx| this.toggle_theme(cx))),
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.check_for_updates(cx)
+                                        })),
                                 )
                                 .child(
-                                    Button::new("about-close")
-                                        .primary()
-                                        .label(i18n::tr("Close"))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.about_open = false;
-                                            cx.notify();
-                                        })),
+                                    h_flex()
+                                        .gap_2()
+                                        .child(
+                                            Button::new("about-release")
+                                                .label(i18n::tr("Open the release page"))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.open_release_page(cx)
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("about-close")
+                                                .primary()
+                                                .label(i18n::tr("Close"))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.about_open = false;
+                                                    cx.notify();
+                                                })),
+                                        ),
                                 ),
                         ),
                 ),
