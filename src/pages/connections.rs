@@ -1,13 +1,15 @@
-//! Connections page — 进程 / PID / 协议 / 本地地址 / 本地端口 / 远程地址 / 远程端口.
+//! Connections page — process / PID / protocol / local address / local port /
+//! remote address / remote port.
 
 use gpui_kit::component::{
-    h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
+    h_flex, v_flex, ActiveTheme as _, Icon,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::TaskManager;
+use crate::i18n;
 
 impl TaskManager {
     pub(crate) fn reload_connections(&mut self, cx: &mut Context<Self>) {
@@ -35,14 +37,14 @@ impl TaskManager {
         let conns = self.connections.clone();
         let header = crate::app::list_header(
             &theme,
-            &[
-                ("进程", 220.),
-                ("PID", 80.),
-                ("协议", 70.),
-                ("本地地址", 150.),
-                ("本地端口", 90.),
-                ("远程地址", 160.),
-                ("远程端口", 90.),
+            [
+                (i18n::tr("Process"), 220.),
+                (i18n::tr("PID"), 80.),
+                (i18n::tr("Protocol"), 70.),
+                (i18n::tr("Local address"), 150.),
+                (i18n::tr("Local port"), 100.),
+                (i18n::tr("Remote address"), 160.),
+                (i18n::tr("Remote port"), 100.),
             ],
         );
 
@@ -62,7 +64,9 @@ impl TaskManager {
                             div()
                                 .p_6()
                                 .text_color(theme.muted_foreground)
-                                .child("没有可显示的连接（读取可能需要管理员权限）"),
+                                .child(i18n::tr(
+                                    "No connections to display (reading them may require administrator rights)",
+                                )),
                         )
                     })
                     .children(conns.into_iter().map(|conn| {
@@ -94,21 +98,21 @@ impl TaskManager {
                                     ),
                             )
                             .child(cell(format!("{}", conn.pid), 80.))
-                            .child(cell(conn.protocol.clone(), 70.))
+                            .child(cell(i18n::tr_owned(&conn.protocol), 70.))
                             .child(cell(local_addr, 150.))
-                            .child(cell(local_port, 90.))
+                            .child(cell(local_port, 100.))
                             .child(cell(remote_addr, 160.))
-                            .child(cell(remote_port, 90.))
+                            .child(cell(remote_port, 100.))
                             .child(
                                 div()
                                     .flex_1()
                                     .text_size(px(11.))
-                                    .text_color(if conn.state == "已建立" {
+                                    .text_color(if conn.state == i18n::tr("Established") {
                                         theme.green
                                     } else {
                                         theme.muted_foreground
                                     })
-                                    .child(conn.state.clone()),
+                                    .child(i18n::tr_owned(&conn.state)),
                             )
                     })),
             )

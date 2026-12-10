@@ -1,14 +1,13 @@
 //! Processes page — rebuilt to mirror KTaskManager / Windows 11 Task Manager:
-//! a two-section table (应用 / 后台进程) with two-line metric headers, heat
-//! tinted memory cells and expandable application groups.
+//! a two-section table (apps / background processes) with two-line metric
+//! headers, heat tinted memory cells and expandable application groups.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
-    button::{Button, ButtonVariants as _},
+    h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _,
     table::{Column, ColumnSort, TableDelegate, TableState},
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -17,15 +16,16 @@ use gpui_kit::{ImageSource, RenderImage};
 
 use crate::app::TaskManager;
 use crate::format;
+use crate::i18n::{self, Language};
 use crate::sampler::{ProcRow, Snapshot};
 
 pub enum RowKind {
-    /// "应用 (7)" / "后台进程 (36)" band.
+    /// "Apps (7)" / "Background processes (36)" band; `title` is the English
+    /// source text, translated at render time.
     Section {
         title: &'static str,
         count: usize,
         expanded: bool,
-        apps: bool,
     },
     /// Several processes of one executable shown as a single row.
     Group {
@@ -45,6 +45,8 @@ pub struct Totals {
     pub cpu: f32,
     pub mem: f32,
     pub disk: f32,
+    pub gpu: f32,
+    pub net: f32,
     pub power: String,
 }
 
@@ -58,25 +60,45 @@ pub struct ProcTable {
     pub collapsed: HashSet<String>,
     pub query: String,
     pub icons: HashMap<String, Arc<RenderImage>>,
+    /// Language the column labels were last built for.
+    pub labels_language: Option<Language>,
 }
+
+/// Column labels in column order, as English source keys.
+const COLUMN_LABELS: [&str; 8] = [
+    "Name",
+    "Status",
+    "CPU",
+    "Memory",
+    "Disk",
+    "Network",
+    "GPU",
+    "Power usage",
+];
 
 impl ProcTable {
     pub fn new() -> Self {
         let columns = vec![
-            Column::new("name", "名称")
+            Column::new("name", i18n::tr("Name"))
                 .width(px(360.))
                 .min_width(px(220.))
                 .sortable(),
-            Column::new("status", "状态").width(px(170.)).sortable(),
-            Column::new("cpu", "CPU").width(px(100.)).text_right().sortable(),
-            Column::new("mem", "内存").width(px(105.)).text_right().sortable(),
-            Column::new("disk", "磁盘")
+            Column::new("status", i18n::tr("Status")).width(px(170.)).sortable(),
+            Column::new("cpu", i18n::tr("CPU"))
+                .width(px(100.))
+                .text_right()
+                .sortable(),
+            Column::new("mem", i18n::tr("Memory"))
                 .width(px(105.))
                 .text_right()
                 .sortable(),
-            Column::new("net", "网络").width(px(95.)).text_right(),
-            Column::new("gpu", "GPU").width(px(80.)).text_right(),
-            Column::new("power", "电源使用情况")
+            Column::new("disk", i18n::tr("Disk"))
+                .width(px(105.))
+                .text_right()
+                .sortable(),
+            Column::new("net", i18n::tr("Network")).width(px(95.)).text_right(),
+            Column::new("gpu", i18n::tr("GPU")).width(px(80.)).text_right(),
+            Column::new("power", i18n::tr("Power usage"))
                 .width(px(115.))
                 .text_right()
                 .sortable(),
@@ -91,6 +113,18 @@ impl ProcTable {
             collapsed: HashSet::new(),
             query: String::new(),
             icons: HashMap::new(),
+            labels_language: Some(i18n::language()),
+        }
+    }
+
+    /// Rebuild the column labels when the interface language changed.
+    pub fn localize(&mut self, language: Language) {
+        if self.labels_language == Some(language) {
+            return;
+        }
+        self.labels_language = Some(language);
+        for (column, key) in self.columns.iter_mut().zip(COLUMN_LABELS) {
+            column.name = i18n::tr(key).into();
         }
     }
 
@@ -101,8 +135,12 @@ impl ProcTable {
         self.totals = Totals {
             cpu: snap.cpu_total,
             mem: snap.mem_percent(),
-            disk: snap.disk_percent(),
-            power: power_label(snap.cpu_total),
+            disk: snap.disk_active,
+            gpu: snap.gpu_util,
+            net: ((snap.net_rx_rate() + snap.net_tx_rate()) as f32 * 8.0 / 1_000_000_000.0
+                * 100.0)
+                .clamp(0.0, 100.0),
+            power: power_label(snap.cpu_total).to_string(),
         };
 
         let matches = |p: &ProcRow| {
@@ -145,8 +183,8 @@ impl ProcTable {
         }
 
         let mut rows = Vec::new();
-        self.push_section(&mut rows, "应用", apps);
-        self.push_section(&mut rows, "后台进程", background);
+        self.push_section(&mut rows, "Apps", apps);
+        self.push_section(&mut rows, "Background processes", background);
         self.rows = rows;
     }
 
@@ -175,7 +213,6 @@ impl ProcTable {
             title,
             count: groups.len(),
             expanded,
-            apps: title == "应用",
         });
         if !expanded {
             return;
@@ -292,19 +329,19 @@ fn display_name(p: &ProcRow) -> String {
     crate::sampler::strip_exe_suffix(&p.name)
 }
 
-fn power_label(cpu: f32) -> String {
+/// Power-usage bucket as an English source key; translated where it is shown.
+fn power_label(cpu: f32) -> &'static str {
     if cpu < 1.0 {
-        "非常低"
+        "Very low"
     } else if cpu < 5.0 {
-        "低"
+        "Low"
     } else if cpu < 20.0 {
-        "中"
+        "Medium"
     } else if cpu < 45.0 {
-        "高"
+        "High"
     } else {
-        "非常高"
+        "Very high"
     }
-    .to_string()
 }
 
 impl ProcTable {
@@ -395,9 +432,9 @@ impl TableDelegate for ProcTable {
             "cpu" => (format!("{:.0}%", self.totals.cpu), true),
             "mem" => (format!("{:.0}%", self.totals.mem), true),
             "disk" => (format!("{:.0}%", self.totals.disk), true),
-            "net" => ("0%".to_string(), true),
-            "gpu" => ("0%".to_string(), true),
-            "power" => (self.totals.power.clone(), true),
+            "net" => (format!("{:.0}%", self.totals.net), true),
+            "gpu" => (format!("{:.0}%", self.totals.gpu), true),
+            "power" => (i18n::tr_owned(&self.totals.power), true),
             _ => (String::new(), false),
         };
 
@@ -466,7 +503,7 @@ impl TableDelegate for ProcTable {
                         div()
                             .text_size(px(13.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(format!("{title} ({count})")),
+                            .child(format!("{} ({count})", i18n::tr(*title))),
                     )
                     .into_any_element()
             }
@@ -480,6 +517,7 @@ impl TableDelegate for ProcTable {
                 let mem: u64 = procs.iter().map(|p| p.mem).sum();
                 let disk: u64 = procs.iter().map(|p| p.disk_total()).sum();
                 let efficiency = procs.iter().any(|p| p.efficiency);
+                let gpu: f32 = procs.iter().map(|p| p.gpu).sum();
                 match key.as_ref() {
                     "name" => h_flex()
                         .gap_2()
@@ -517,8 +555,14 @@ impl TableDelegate for ProcTable {
                     )
                     .into_any_element(),
                     "net" => metric_cell("—".into(), muted, None).into_any_element(),
-                    "gpu" => metric_cell("0.0%".into(), muted, None).into_any_element(),
-                    "power" => metric_cell(power_label(cpu), muted, None).into_any_element(),
+                    "gpu" => metric_cell(
+                        format!("{:.1}%", gpu.min(100.0)),
+                        muted,
+                        None,
+                    )
+                    .into_any_element(),
+                    "power" => metric_cell(i18n::tr(power_label(cpu)).to_string(), muted, None)
+                        .into_any_element(),
                     _ => div().into_any_element(),
                 }
             }
@@ -558,8 +602,16 @@ impl TableDelegate for ProcTable {
                 )
                 .into_any_element(),
                 "net" => metric_cell("—".into(), muted, None).into_any_element(),
-                "gpu" => metric_cell("0.0%".into(), muted, None).into_any_element(),
-                "power" => metric_cell(power_label(row.cpu), muted, None).into_any_element(),
+                "gpu" => metric_cell(
+                    format!("{:.1}%", row.gpu.min(100.0)),
+                    muted,
+                    None,
+                )
+                .into_any_element(),
+                "power" => {
+                    metric_cell(i18n::tr(power_label(row.cpu)).to_string(), muted, None)
+                        .into_any_element()
+                }
                 _ => div().into_any_element(),
             },
         }
@@ -587,7 +639,7 @@ fn efficiency_cell(on: bool, muted: Hsla) -> impl IntoElement {
             .gap_2()
             .items_center()
             .text_size(px(12.5))
-            .child(div().child("效率模式"))
+            .child(div().child(i18n::tr("Efficiency mode")))
             .child(
                 div()
                     .text_size(px(13.))
@@ -619,7 +671,7 @@ impl TaskManager {
     pub(crate) fn render_processes(
         &mut self,
         _window: &mut Window,
-        cx: &mut Context<Self>,
+        _cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let table = self.proc_table.clone();
         v_flex()
@@ -703,7 +755,7 @@ impl TaskManager {
             return;
         }
         if pids.contains(&std::process::id()) {
-            self.toast("不能结束任务管理器本身".to_string(), true, cx);
+            self.toast(i18n::tr("Cannot end the Task Manager itself"), true, cx);
             return;
         }
         let mut failed = 0;
@@ -713,10 +765,13 @@ impl TaskManager {
             }
         }
         if failed == 0 {
-            self.toast(format!("已结束 {name}"), false, cx);
+            self.toast(i18n::tr_args("Ended {}", &[&name]), false, cx);
         } else {
             self.toast(
-                format!("{name}: {failed} 个进程无法结束（权限不足）"),
+                i18n::tr_args(
+                    "{}: {} process(es) could not be ended (access denied)",
+                    &[&name, &failed.to_string()],
+                ),
                 true,
                 cx,
             );

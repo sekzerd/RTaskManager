@@ -4,14 +4,44 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+use std::sync::OnceLock;
+
 #[derive(Clone, Debug, Default)]
 pub struct ServiceItem {
     pub name: String,
     pub display: String,
+    pub description: String,
+    pub group: String,
     pub status: String,
     pub start_type: String,
     pub pid: u32,
     pub running: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SessionInfo {
+    pub id: u32,
+    pub user: String,
+    pub domain: String,
+    pub client: String,
+    /// English source key for the connection state.
+    pub state: String,
+    pub active: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct GpuAdapter {
+    pub name: String,
+    pub driver: String,
+    pub memory: u64,
+}
+
+/// Extra per-process facts that sysinfo does not expose.
+#[derive(Clone, Debug, Default)]
+pub struct ProcExtra {
+    pub private_ws: u64,
+    pub handles: u32,
+    pub session_id: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -84,11 +114,15 @@ pub fn list_services() -> Vec<ServiceItem> {
             let display = item.lpDisplayName.to_string().unwrap_or_default();
             let status = item.ServiceStatusProcess;
             let running = status.dwCurrentState == SERVICE_RUNNING;
+            let (start_type, description, group) =
+                query_config(scm, &name).unwrap_or_default();
             out.push(ServiceItem {
-                name: name.clone(),
+                name,
+                description,
+                group,
                 display,
                 status: service_state_label(status.dwCurrentState).to_string(),
-                start_type: query_start_type(scm, &name).unwrap_or_default(),
+                start_type,
                 pid: status.dwProcessId,
                 running,
             });
@@ -102,36 +136,37 @@ pub fn list_services() -> Vec<ServiceItem> {
 #[cfg(windows)]
 fn service_state_label(state: windows::Win32::System::Services::SERVICE_STATUS_CURRENT_STATE) -> &'static str {
     use windows::Win32::System::Services::*;
+    // English source keys; the page translates them for display.
     if state == SERVICE_RUNNING {
-        "正在运行"
+        "Running"
     } else if state == SERVICE_STOPPED {
-        "已停止"
+        "Stopped"
     } else if state == SERVICE_PAUSED {
-        "已暂停"
+        "Paused"
     } else if state == SERVICE_START_PENDING {
-        "正在启动"
+        "Starting"
     } else if state == SERVICE_STOP_PENDING {
-        "正在停止"
+        "Stopping"
     } else if state == SERVICE_CONTINUE_PENDING {
-        "正在恢复"
+        "Continuing"
     } else if state == SERVICE_PAUSE_PENDING {
-        "正在暂停"
+        "Pausing"
     } else {
-        "未知"
+        "Unknown"
     }
 }
 
 #[cfg(windows)]
-unsafe fn query_start_type(
+unsafe fn query_config(
     scm: windows::Win32::System::Services::SC_HANDLE,
     name: &str,
-) -> Option<String> {
+) -> Option<(String, String, String)> {
     use windows::core::PCWSTR;
     use windows::Win32::System::Services::*;
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     let handle = OpenServiceW(scm, PCWSTR(wide.as_ptr()), SERVICE_QUERY_CONFIG).ok()?;
     let mut needed = 0u32;
-    let mut buf = [0u8; 4096];
+    let mut buf = [0u8; 8192];
     let ok = QueryServiceConfigW(
         handle,
         Some(buf.as_mut_ptr() as *mut QUERY_SERVICE_CONFIGW),
@@ -140,17 +175,34 @@ unsafe fn query_start_type(
     );
     let result = if ok.is_ok() {
         let cfg = &*(buf.as_ptr() as *const QUERY_SERVICE_CONFIGW);
-        Some(
-            match cfg.dwStartType {
-                SERVICE_AUTO_START => "自动",
-                SERVICE_DEMAND_START => "手动",
-                SERVICE_DISABLED => "已禁用",
-                SERVICE_BOOT_START => "引导",
-                SERVICE_SYSTEM_START => "系统",
-                _ => "未知",
-            }
-            .to_string(),
+        let start_type = match cfg.dwStartType {
+            SERVICE_AUTO_START => "Automatic",
+            SERVICE_DEMAND_START => "Manual",
+            SERVICE_DISABLED => "Disabled",
+            SERVICE_BOOT_START => "Boot",
+            SERVICE_SYSTEM_START => "System",
+            _ => "Unknown",
+        }
+        .to_string();
+        let group = pwstr_to_string(cfg.lpLoadOrderGroup);
+
+        // The description only comes from QueryServiceConfig2; the plain
+        // QUERY_SERVICE_CONFIGW has no field for it.
+        let mut description = String::new();
+        let mut desc_buf = [0u8; 4096];
+        let mut needed2 = 0u32;
+        if QueryServiceConfig2W(
+            handle,
+            SERVICE_CONFIG_DESCRIPTION,
+            Some(&mut desc_buf),
+            &mut needed2,
         )
+        .is_ok()
+        {
+            let desc = &*(desc_buf.as_ptr() as *const SERVICE_DESCRIPTIONW);
+            description = pwstr_to_string(desc.lpDescription);
+        }
+        Some((start_type, description, group))
     } else {
         None
     };
@@ -165,20 +217,25 @@ pub fn service_control(name: &str, start: bool) -> Result<(), String> {
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
         let scm = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT)
-            .map_err(|e| format!("打开服务管理器失败: {e}"))?;
+            .map_err(|e| crate::i18n::tr_args("Failed to open the service manager: {}", &[&e.to_string()]))?;
         let access = if start {
             SERVICE_START
         } else {
             SERVICE_STOP | SERVICE_QUERY_STATUS
         };
         let handle = OpenServiceW(scm, PCWSTR(wide.as_ptr()), access)
-            .map_err(|e| format!("打开服务失败: {e}"))?;
+            .map_err(|e| crate::i18n::tr_args("Failed to open the service: {}", &[&e.to_string()]))?;
         let res = if start {
-            StartServiceW(handle, None).map_err(|e| format!("启动服务失败: {e}"))
+            StartServiceW(handle, None)
+                .map_err(|e| crate::i18n::tr_args("Failed to start the service: {}", &[&e.to_string()]))
         } else {
             let mut status = SERVICE_STATUS::default();
-            ControlService(handle, SERVICE_CONTROL_STOP, &mut status)
-                .map_err(|e| format!("停止服务失败（可能权限不足）: {e}"))
+            ControlService(handle, SERVICE_CONTROL_STOP, &mut status).map_err(|e| {
+                crate::i18n::tr_args(
+                    "Failed to stop the service (access may be denied): {}",
+                    &[&e.to_string()],
+                )
+            })
         };
         let _ = CloseServiceHandle(handle);
         let _ = CloseServiceHandle(scm);
@@ -271,7 +328,9 @@ pub fn set_startup_enabled(item: &StartupItem, enabled: bool) -> Result<(), Stri
     };
     let key = root
         .create_subkey(&item.approved_key)
-        .map_err(|e| format!("无法写入启动项状态: {e}"))?
+        .map_err(|e| {
+            crate::i18n::tr_args("Failed to write the startup item state: {}", &[&e.to_string()])
+        })?
         .0;
 
     // 12-byte StartupApproved blob: 4-byte state + 8-byte FILETIME.
@@ -284,7 +343,7 @@ pub fn set_startup_enabled(item: &StartupItem, enabled: bool) -> Result<(), Stri
         bytes: bytes.into(),
         vtype: REG_BINARY,
     })
-    .map_err(|e| format!("写入注册表失败: {e}"))?;
+    .map_err(|e| crate::i18n::tr_args("Failed to write the registry value: {}", &[&e.to_string()]))?;
     Ok(())
 }
 
@@ -374,7 +433,7 @@ pub fn list_connections() -> Vec<ConnInfo> {
                         protocol: "UDP".into(),
                         local: format_ip(row.dwLocalAddr, row.dwLocalPort),
                         remote: "*".into(),
-                        state: "监听".into(),
+                        state: "Listen".into(),
                         pid: row.dwOwningPid,
                         process: String::new(),
                     });
@@ -394,20 +453,21 @@ fn format_ip(addr: u32, port: u32) -> String {
 
 #[cfg(windows)]
 fn tcp_state(state: u32) -> String {
+    // English source keys; the connections page translates them for display.
     match state {
-        1 => "已关闭",
-        2 => "监听",
-        3 => "SYN 已发送",
-        4 => "SYN 已接收",
-        5 => "已建立",
-        6 => "FIN 等待 1",
-        7 => "FIN 等待 2",
-        8 => "关闭等待",
-        9 => "正在关闭",
-        10 => "最后确认",
-        11 => "时间等待",
-        12 => "已删除",
-        _ => "未知",
+        1 => "Closed",
+        2 => "Listen",
+        3 => "SYN sent",
+        4 => "SYN received",
+        5 => "Established",
+        6 => "FIN wait 1",
+        7 => "FIN wait 2",
+        8 => "Close wait",
+        9 => "Closing",
+        10 => "Last ack",
+        11 => "Time wait",
+        12 => "Delete TCB",
+        _ => "Unknown",
     }
     .to_string()
 }
@@ -421,9 +481,15 @@ pub fn terminate_process(pid: u32) -> Result<(), String> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
     unsafe {
-        let handle = OpenProcess(PROCESS_TERMINATE, false, pid)
-            .map_err(|e| format!("无法打开进程 (PID {pid}): {e}"))?;
-        let res = TerminateProcess(handle, 1).map_err(|e| format!("终止进程失败: {e}"));
+        let handle = OpenProcess(PROCESS_TERMINATE, false, pid).map_err(|e| {
+            crate::i18n::tr_args(
+                "Cannot open process (PID {}): {}",
+                &[&pid.to_string(), &e.to_string()],
+            )
+        })?;
+        let res = TerminateProcess(handle, 1).map_err(|e| {
+            crate::i18n::tr_args("Failed to terminate the process: {}", &[&e.to_string()])
+        });
         let _ = CloseHandle(handle);
         res
     }
@@ -432,19 +498,21 @@ pub fn terminate_process(pid: u32) -> Result<(), String> {
 #[cfg(windows)]
 pub fn open_file_location(path: &str) -> Result<(), String> {
     if path.is_empty() {
-        return Err("该进程没有可用的可执行文件路径".into());
+        return Err(crate::i18n::tr("This process has no executable path").to_owned());
     }
     std::process::Command::new("explorer.exe")
         .arg(format!("/select,{path}"))
         .spawn()
-        .map_err(|e| format!("无法打开资源管理器: {e}"))?;
+        .map_err(|e| {
+            crate::i18n::tr_args("Cannot open File Explorer: {}", &[&e.to_string()])
+        })?;
     Ok(())
 }
 
 pub fn run_new_task(command: &str) -> Result<(), String> {
     let command = command.trim();
     if command.is_empty() {
-        return Err("请输入要运行的命令".into());
+        return Err(crate::i18n::tr("Enter the command to run").to_owned());
     }
     #[cfg(windows)]
     {
@@ -457,12 +525,12 @@ pub fn run_new_task(command: &str) -> Result<(), String> {
             .arg(command)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .map_err(|e| format!("启动失败: {e}"))?;
+            .map_err(|e| crate::i18n::tr_args("Failed to launch: {}", &[&e.to_string()]))?;
         Ok(())
     }
     #[cfg(not(windows))]
     {
-        Err("仅支持 Windows".into())
+        Err(crate::i18n::tr("Windows is required").to_owned())
     }
 }
 
@@ -472,7 +540,7 @@ pub fn run_new_task(command: &str) -> Result<(), String> {
 // ---------------------------------------------------------------------------
 
 /// PIDs that own at least one visible, titled top-level window. These are the
-/// "应用" rows in the process list; everything else is a background process.
+/// "app" rows in the process list; everything else is a background process.
 #[cfg(windows)]
 pub fn window_owners() -> std::collections::HashSet<u32> {
     use std::collections::HashSet;
@@ -719,11 +787,12 @@ pub fn thread_counts() -> std::collections::HashMap<u32, usize> {
     map
 }
 
-/// Private working-set bytes per pid, the metric Task Manager shows in its
-/// memory column. Read from SYSTEM_PROCESS_INFORMATION.WorkingSetPrivateSize,
-/// which the windows bindings fold into `Reserved1` (offset 8 of each entry).
+/// Private working-set bytes, handle count and session id per pid. The private
+/// working set is the metric Task Manager shows in its memory column; it lives
+/// in SYSTEM_PROCESS_INFORMATION.WorkingSetPrivateSize, which the windows
+/// bindings fold into `Reserved1` (offset 8 of each entry).
 #[cfg(windows)]
-pub fn private_working_sets() -> std::collections::HashMap<u32, u64> {
+pub fn process_extras() -> std::collections::HashMap<u32, ProcExtra> {
     use windows::Wdk::System::SystemInformation::{
         NtQuerySystemInformation, SYSTEM_INFORMATION_CLASS,
     };
@@ -755,7 +824,14 @@ pub fn private_working_sets() -> std::collections::HashMap<u32, u64> {
                 let info = &*entry;
                 let pid = info.UniqueProcessId.0 as u32;
                 let private_ws = *(buf.as_ptr().add(offset + 8) as *const u64);
-                map.insert(pid, private_ws);
+                map.insert(
+                    pid,
+                    ProcExtra {
+                        private_ws,
+                        handles: info.HandleCount,
+                        session_id: info.SessionId,
+                    },
+                );
                 if info.NextEntryOffset == 0 {
                     break;
                 }
@@ -766,6 +842,141 @@ pub fn private_working_sets() -> std::collections::HashMap<u32, u64> {
             }
             return map;
         }
+    }
+}
+
+/// Logged-on Windows sessions (Users page).
+#[cfg(windows)]
+pub fn list_sessions() -> Vec<SessionInfo> {
+    use windows::Win32::System::RemoteDesktop::{
+        WTSEnumerateSessionsW, WTSFreeMemory, WTSQuerySessionInformationW, WTS_CURRENT_SERVER_HANDLE,
+        WTSClientName, WTSConnectState, WTSDomainName, WTSUserName, WTS_SESSION_INFOW,
+    };
+
+    let mut out = Vec::new();
+    let mut sessions: *mut WTS_SESSION_INFOW = std::ptr::null_mut();
+    let mut count = 0u32;
+    unsafe {
+        if WTSEnumerateSessionsW(Some(WTS_CURRENT_SERVER_HANDLE), 0, 1, &mut sessions, &mut count).is_err() {
+            return out;
+        }
+        let items = std::slice::from_raw_parts(sessions, count as usize);
+        for item in items {
+            let mut state = 0u32;
+            let mut bytes = 0u32;
+            let mut buffer = windows::core::PWSTR::null();
+            let mut query_string = |class| -> String {
+                let mut ptr = windows::core::PWSTR::null();
+                let mut len = 0u32;
+                if WTSQuerySessionInformationW(
+                    Some(WTS_CURRENT_SERVER_HANDLE),
+                    item.SessionId,
+                    class,
+                    &mut ptr,
+                    &mut len,
+                )
+                .is_ok()
+                    && !ptr.is_null()
+                {
+                    let value = ptr.to_string().unwrap_or_default();
+                    WTSFreeMemory(ptr.0 as *mut _);
+                    value
+                } else {
+                    String::new()
+                }
+            };
+            let user = query_string(WTSUserName);
+            let domain = query_string(WTSDomainName);
+            let client = query_string(WTSClientName);
+            if WTSQuerySessionInformationW(
+                Some(WTS_CURRENT_SERVER_HANDLE),
+                item.SessionId,
+                WTSConnectState,
+                &mut buffer,
+                &mut bytes,
+            )
+            .is_ok()
+                && !buffer.is_null()
+            {
+                state = *(buffer.0 as *const u32);
+                WTSFreeMemory(buffer.0 as *mut _);
+            }
+            out.push(SessionInfo {
+                id: item.SessionId,
+                user,
+                domain,
+                client,
+                state: session_state_label(state).to_string(),
+                active: item.State.0 == 0,
+            });
+        }
+        WTSFreeMemory(sessions as *mut _);
+    }
+    out.sort_by_key(|s| s.id);
+    out
+}
+
+#[cfg(windows)]
+fn session_state_label(state: u32) -> &'static str {
+    // English source keys; the Users page translates them.
+    match state {
+        0 => "Active",
+        1 => "Connected",
+        2 => "Connect query",
+        3 => "Shadowing",
+        4 => "Disconnected",
+        5 => "Idle",
+        6 => "Listening",
+        7 => "Reset",
+        8 => "Down",
+        9 => "Initializing",
+        _ => "Unknown",
+    }
+}
+
+/// GPU adapters (name, driver version, dedicated memory) from the display
+/// class registry key, ordered by dedicated memory so the discrete adapter
+/// comes first.
+#[cfg(windows)]
+pub fn gpu_adapters() -> Vec<GpuAdapter> {
+    use winreg::enums::*;
+    use winreg::RegKey;
+
+    let mut out = Vec::new();
+    let Ok(class) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(
+        r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}",
+        KEY_READ,
+    ) else {
+        return out;
+    };
+    for index in class.enum_keys().flatten() {
+        if index.len() != 4 || !index.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(key) = class.open_subkey_with_flags(&index, KEY_READ) else {
+            continue;
+        };
+        let name: String = key.get_value("DriverDesc").unwrap_or_default();
+        if name.is_empty() {
+            continue;
+        }
+        out.push(GpuAdapter {
+            name,
+            driver: key.get_value("DriverVersion").unwrap_or_default(),
+            memory: key.get_value("HardwareInformation.qwMemorySize").unwrap_or(0),
+        });
+    }
+    out.sort_by(|a, b| b.memory.cmp(&a.memory));
+    out
+}
+
+/// `PWSTR::to_string` dereferences the pointer; service config pointers can be
+/// null (no load-order group, no description), so guard before reading.
+fn pwstr_to_string(ptr: windows::core::PWSTR) -> String {
+    if ptr.is_null() {
+        String::new()
+    } else {
+        unsafe { ptr.to_string() }.unwrap_or_default()
     }
 }
 
@@ -857,7 +1068,48 @@ pub fn file_publisher(_exe: &str) -> String {
     String::new()
 }
 
-/// Expand %VAR% placeholders the way the shell would before launching.
+/// Convert an NT device path (`\Device\HarddiskVolume3\...`) to a drive path.
+#[cfg(windows)]
+pub fn nt_path_to_win(path: &str) -> String {
+    use windows::core::PCWSTR;
+
+    if !path.starts_with(r"\Device\") {
+        return path.to_string();
+    }
+    static MAP: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    let map = MAP.get_or_init(|| {
+        let mut out = Vec::new();
+        unsafe {
+            for letter in b'A'..=b'Z' {
+                let drive = format!("{}:", letter as char);
+                let wide: Vec<u16> = drive.encode_utf16().chain(std::iter::once(0)).collect();
+                let mut target = [0u16; 1024];
+                let len = windows::Win32::Storage::FileSystem::QueryDosDeviceW(
+                    PCWSTR(wide.as_ptr()),
+                    Some(&mut target),
+                );
+                if len == 0 {
+                    continue;
+                }
+                let device = String::from_utf16_lossy(&target[..len as usize]);
+                out.push((device, drive));
+            }
+        }
+        out
+    });
+    for (device, drive) in map {
+        if let Some(rest) = path.strip_prefix(device.as_str()) {
+            return format!("{drive}{rest}");
+        }
+    }
+    path.to_string()
+}
+
+#[cfg(not(windows))]
+pub fn nt_path_to_win(path: &str) -> String {
+    path.to_string()
+}
+
 pub fn expand_env(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;

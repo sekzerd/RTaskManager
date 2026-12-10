@@ -5,9 +5,12 @@
 
 mod app;
 mod format;
+mod i18n;
 mod pages;
+mod pdh;
 mod sampler;
 mod settings;
+mod srum;
 mod win;
 
 use gpui_kit::*;
@@ -15,7 +18,7 @@ use gpui_kit::*;
 actions!(rtaskmanager, [Refresh, FocusSearch, NewTask]);
 
 fn main() {
-    application().with_assets(assets::Assets).run(|cx| {
+    application().with_assets(assets::AllAssets).run(|cx| {
         init(cx);
         cx.bind_keys([
             KeyBinding::new("f5", Refresh, Some("TaskManager")),

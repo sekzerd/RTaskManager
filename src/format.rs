@@ -60,13 +60,24 @@ pub fn percent(value: f32) -> String {
     }
 }
 
+/// Cumulative CPU time: hours are not folded into days, because Task Manager's
+/// App history shows e.g. "61:12:03" rather than "2 days 13:12:03".
+pub fn cpu_time(seconds: u64) -> String {
+    let h = seconds / 3600;
+    let m = (seconds % 3600) / 60;
+    let s = seconds % 60;
+    format!("{h}:{m:02}:{s:02}")
+}
+
 pub fn duration(seconds: u64) -> String {
     let d = seconds / 86_400;
     let h = (seconds % 86_400) / 3600;
     let m = (seconds % 3600) / 60;
     let s = seconds % 60;
     if d > 0 {
-        format!("{} 天 {:02}:{:02}:{:02}", d, h, m, s)
+        let clock = format!("{:02}:{:02}:{:02}", h, m, s);
+        let key = if d == 1 { "{} day {}" } else { "{} days {}" };
+        crate::i18n::tr_args(key, &[&d.to_string(), &clock])
     } else {
         format!("{:02}:{:02}:{:02}", h, m, s)
     }
@@ -77,7 +88,9 @@ pub fn uptime(seconds: u64) -> String {
     let h = (seconds % 86_400) / 3600;
     let m = (seconds % 3600) / 60;
     if d > 0 {
-        format!("{}天 {}:{:02}", d, h, m)
+        let clock = format!("{}:{:02}", h, m);
+        let key = if d == 1 { "{} day {}" } else { "{} days {}" };
+        crate::i18n::tr_args(key, &[&d.to_string(), &clock])
     } else {
         format!("{}:{:02}", h, m)
     }

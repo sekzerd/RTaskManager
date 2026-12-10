@@ -10,6 +10,7 @@ use gpui_kit::component::{
 use gpui_kit::*;
 
 use crate::app::TaskManager;
+use crate::i18n::{self, Language};
 
 impl TaskManager {
     fn setting_row(
@@ -76,6 +77,7 @@ impl TaskManager {
         let dark = self.dark;
         let font_size = self.font_size;
         let start_page = self.start_page_label.clone();
+        let language = Language::from_index(self.settings.language as usize);
 
         v_flex()
             .id("settings-scroll")
@@ -90,18 +92,30 @@ impl TaskManager {
                     .text_size(px(26.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .pb_4()
-                    .child("设置"),
+                    .child(i18n::tr("Settings")),
             )
             .child(Self::setting_row(
                 &theme,
-                "语言",
-                "界面显示语言：默认跟随系统",
-                Self::dropdown_label(&theme, "跟随系统"),
+                i18n::tr("Language"),
+                i18n::tr("Interface display language; follows the system by default"),
+                div()
+                    .id("settings-language")
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            let current = Language::from_index(this.settings.language as usize);
+                            let index = current.index();
+                            let next = Language::from_index((index + 1) % i18n::LANGUAGES.len());
+                            this.set_language(next, window, cx);
+                        }),
+                    )
+                    .child(Self::dropdown_label(&theme, i18n::language_name(language))),
             ))
             .child(Self::setting_row(
                 &theme,
-                "应用主题",
-                "在浅色与深色 Fluent 2 主题之间切换",
+                i18n::tr("App theme"),
+                i18n::tr("Switch between light and dark Fluent 2 themes"),
                 Switch::new("settings-dark")
                     .checked(dark)
                     .on_click(cx.listener(|this, value: &bool, _, cx| {
@@ -112,14 +126,26 @@ impl TaskManager {
             ))
             .child(Self::setting_row(
                 &theme,
-                "界面字体",
-                "选择系统已安装的字体；未显式指定字体的文本都会使用它",
-                Self::dropdown_label(&theme, "Microsoft YaHei UI"),
+                i18n::tr("Interface font"),
+                i18n::tr("Choose an installed system font; text without an explicit font uses it"),
+                div()
+                    .id("settings-font")
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        let current = this.settings.font_family.clone();
+                        let index = crate::app::FONTS
+                            .iter()
+                            .position(|f| *f == current)
+                            .unwrap_or(0);
+                        let next = crate::app::FONTS[(index + 1) % crate::app::FONTS.len()];
+                        this.set_font_family(next.to_string(), cx);
+                    }))
+                    .child(Self::dropdown_label(&theme, &self.settings.font_family.clone())),
             ))
             .child(Self::setting_row(
                 &theme,
-                "字号",
-                "基础正文字号（9-18），影响表格与说明文字",
+                i18n::tr("Font size"),
+                i18n::tr("Base body text size (9-28); affects tables and description text"),
                 h_flex()
                     .w(px(120.))
                     .h(px(32.))
@@ -168,20 +194,55 @@ impl TaskManager {
             ))
             .child(Self::setting_row(
                 &theme,
-                "字体粗细",
-                "设置正文常规字重；标题和强调文字保持原有层级",
-                Self::dropdown_label(&theme, "常规 (Regular 400)"),
+                i18n::tr("Font weight"),
+                i18n::tr("Set the regular body weight; headings and emphasis keep their hierarchy"),
+                div()
+                    .id("settings-weight")
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        let weight = match this.settings.font_weight as u32 {
+                            300 => 400.0,
+                            400 => 500.0,
+                            500 => 600.0,
+                            _ => 300.0,
+                        };
+                        this.set_font_weight(weight, cx);
+                    }))
+                    .child(Self::dropdown_label(
+                        &theme,
+                        match self.settings.font_weight as u32 {
+                            300 => i18n::tr("Light (300)"),
+                            500 => i18n::tr("Medium (500)"),
+                            600 => i18n::tr("Semibold (600)"),
+                            _ => i18n::tr("Regular (400)"),
+                        },
+                    )),
             ))
             .child(Self::setting_row(
                 &theme,
-                "窗口背景材质",
-                "调整 Windows 11 原生云母 (Mica) 与纯色背景效果",
-                Self::dropdown_label(&theme, "Mica 云母"),
+                i18n::tr("Window backdrop"),
+                i18n::tr("Adjust Windows 11 native Mica and solid background effects"),
+                div()
+                    .id("settings-backdrop")
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                        let next = (this.settings.backdrop + 1) % 4;
+                        this.set_backdrop(next, window, cx);
+                    }))
+                    .child(Self::dropdown_label(
+                        &theme,
+                        match self.settings.backdrop {
+                            1 => i18n::tr("Mica"),
+                            2 => i18n::tr("Mica Alt"),
+                            3 => i18n::tr("Blurred"),
+                            _ => i18n::tr("Solid"),
+                        },
+                    )),
             ))
             .child(Self::setting_row(
                 &theme,
-                "默认起始页",
-                "任务管理器每次启动时打开的页面（点击切换）",
+                i18n::tr("Default start page"),
+                i18n::tr("Page opened by default when Task Manager starts"),
                 div()
                     .id("start-page")
                     .cursor_pointer()
@@ -199,8 +260,8 @@ impl TaskManager {
             ))
             .child(Self::setting_row(
                 &theme,
-                "刷新速度",
-                "实时数据采样间隔（点击在高/正常/低之间切换）",
+                i18n::tr("Real-time update speed"),
+                i18n::tr("Live data sampling interval (click to cycle high / normal / low)"),
                 div()
                     .id("refresh-speed")
                     .cursor_pointer()
@@ -215,20 +276,20 @@ impl TaskManager {
                     .child(Self::dropdown_label(
                         &theme,
                         if self.settings.refresh_ms <= 500 {
-                            "高 (0.5 秒)"
+                            i18n::tr("High (0.5 s)")
                         } else if self.settings.refresh_ms <= 1000 {
-                            "正常 (1 秒)"
+                            i18n::tr("Normal (1 s)")
                         } else {
-                            "低 (2 秒)"
+                            i18n::tr("Low (2 s)")
                         },
                     )),
             ))
             .child(Self::setting_row(
                 &theme,
-                "关于 RTaskManager",
-                "Rust + GPUI Kit 实现的 Windows 任务管理器，参考 KTaskManager",
+                i18n::tr("About RTaskManager"),
+                i18n::tr("A Windows task manager built with Rust + GPUI Kit, based on KTaskManager"),
                 Button::new("settings-about")
-                    .label("查看详情")
+                    .label(i18n::tr("View details"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.about_open = true;
                         cx.notify();

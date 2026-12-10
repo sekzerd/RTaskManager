@@ -25,7 +25,11 @@ pub struct ProcRow {
     pub start_time: u64,
     pub run_secs: u64,
     pub threads: usize,
-    /// Owns a visible top-level window (shown under 应用).
+    pub handles: u32,
+    pub session_id: u32,
+    /// GPU engine utilisation, percent, summed across engines.
+    pub gpu: f32,
+    /// Owns a visible top-level window (shown under "Apps").
     pub has_window: bool,
     /// Runs in Windows efficiency mode (EcoQoS).
     pub efficiency: bool,
@@ -84,6 +88,20 @@ pub struct Snapshot {
     pub host_name: String,
     pub load_avg: f32,
     pub thread_count: usize,
+    pub gpu_util: f32,
+    pub gpu_dedicated_used: u64,
+    pub gpu_shared_used: u64,
+    pub gpu_name: String,
+    pub gpu_driver: String,
+    pub gpu_memory: u64,
+    pub disk_active: f32,
+    pub disk_latency_ms: f32,
+    pub pool_paged: u64,
+    pub pool_nonpaged: u64,
+    pub cache_bytes: u64,
+    pub commit: u64,
+    pub commit_limit: u64,
+    pub handles_total: u64,
 }
 
 impl Snapshot {
@@ -139,6 +157,8 @@ pub struct Sampler {
     users: Users,
     user_names: HashMap<String, String>,
     efficiency: HashMap<u32, bool>,
+    pdh: Option<crate::pdh::PerfCounters>,
+    gpu: crate::win::GpuAdapter,
 }
 
 impl Sampler {
@@ -152,6 +172,8 @@ impl Sampler {
             users: Users::new_with_refreshed_list().expect("sysinfo: users"),
             user_names: HashMap::new(),
             efficiency: HashMap::new(),
+            pdh: crate::pdh::PerfCounters::new(),
+            gpu: crate::win::gpu_adapters().into_iter().next().unwrap_or_default(),
         }
     }
 
@@ -165,7 +187,12 @@ impl Sampler {
         let ncpus = self.system.cpus().len().max(1) as f32;
         let windows = crate::win::window_owners();
         let threads = crate::win::thread_counts();
-        let private_ws = crate::win::private_working_sets();
+        let extras = crate::win::process_extras();
+        let pdh = self
+            .pdh
+            .as_mut()
+            .map(|counters| counters.sample())
+            .unwrap_or_default();
         let mut procs = Vec::with_capacity(self.system.processes().len());
 
         for (pid, process) in self.system.processes() {
@@ -207,9 +234,9 @@ impl Sampler {
                 user,
                 status: status_label(process.status()),
                 cpu: (process.cpu_usage() / ncpus).clamp(0.0, 100.0),
-                mem: private_ws
+                mem: extras
                     .get(&pid.as_u32())
-                    .copied()
+                    .map(|e| e.private_ws)
                     .filter(|v| *v > 0)
                     .unwrap_or_else(|| process.memory()),
                 virt: process.virtual_memory(),
@@ -218,6 +245,9 @@ impl Sampler {
                 start_time: process.start_time(),
                 run_secs: process.run_time(),
                 threads: threads.get(&pid.as_u32()).copied().unwrap_or(0),
+                handles: extras.get(&pid.as_u32()).map(|e| e.handles).unwrap_or(0),
+                session_id: extras.get(&pid.as_u32()).map(|e| e.session_id).unwrap_or(0),
+                gpu: pdh.gpu_by_pid.get(&pid.as_u32()).copied().unwrap_or(0.0),
                 has_window: windows.contains(&pid.as_u32())
                     && !crate::win::is_host_process(&process.name().to_string_lossy()),
                 efficiency: *self
@@ -276,6 +306,7 @@ impl Sampler {
             .collect();
 
         let thread_count = procs.iter().map(|p| p.threads).sum();
+        let handles_total = procs.iter().map(|p| p.handles as u64).sum();
 
         Snapshot {
             procs,
@@ -296,25 +327,40 @@ impl Sampler {
             host_name: System::host_name().unwrap_or_default(),
             load_avg: System::load_average().map(|l| l.one as f32).unwrap_or(0.0),
             thread_count,
+            gpu_util: pdh.gpu_util,
+            gpu_dedicated_used: pdh.gpu_dedicated_used,
+            gpu_shared_used: pdh.gpu_shared_used,
+            gpu_name: self.gpu.name.clone(),
+            gpu_driver: self.gpu.driver.clone(),
+            gpu_memory: self.gpu.memory,
+            disk_active: pdh.disk_active,
+            disk_latency_ms: pdh.disk_latency_ms,
+            pool_paged: pdh.pool_paged,
+            pool_nonpaged: pdh.pool_nonpaged,
+            cache_bytes: pdh.cache_bytes,
+            commit: pdh.commit,
+            commit_limit: pdh.commit_limit,
+            handles_total,
         }
     }
 }
 
 fn status_label(status: sysinfo::ProcessStatus) -> String {
     use sysinfo::ProcessStatus as S;
+    // English source keys; the table and detail view translate them.
     match status {
-        S::Run => "正在运行",
-        S::Sleep => "睡眠",
-        S::Idle => "空闲",
-        S::Stop => "已暂停",
-        S::Zombie => "僵尸",
-        S::Tracing => "被调试",
-        S::Dead => "已终止",
-        S::Wakekill => "唤醒中",
-        S::Waking => "唤醒中",
-        S::Parked => "已停驻",
-        S::LockBlocked => "锁定中",
-        _ => "未知",
+        S::Run => "Running",
+        S::Sleep => "Sleeping",
+        S::Idle => "Idle",
+        S::Stop => "Paused",
+        S::Zombie => "Zombie",
+        S::Tracing => "Debugging",
+        S::Dead => "Dead",
+        S::Wakekill => "Waking",
+        S::Waking => "Waking",
+        S::Parked => "Parked",
+        S::LockBlocked => "Lock blocked",
+        _ => "Unknown",
     }
     .to_string()
 }

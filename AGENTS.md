@@ -7,18 +7,22 @@ For anyone (human or AI) picking this project up: this file records **how to bui
 a Rust + [GPUI Kit](https://gpui-kit.com/) 0.13 desktop app that reproduces the UI and data, a Windows 11–style Task Manager.
 
 - Dependencies: `gpui-kit` (gpui / gpui-base / gpui-component / bundled icons), `sysinfo` 0.40, `windows` 0.62, `image` 0.25, `serde`, `winreg`.
-- Data flow: a background `Sampler` thread (sysinfo + Win32) → `mpsc` → the UI polls every 180 ms → `Snapshot` → page delegates / row lists.
+- Data flow: a background `Sampler` thread (sysinfo + Win32 + PDH) → `mpsc` → the UI polls every 180 ms → `Snapshot` → page delegates / row lists. App history is queried from SRUM on its own thread; Users data comes from WTS sessions.
 
 ## 2. Build and run
 
 ```bash
-# Use the rustup cargo (the cargo on PATH here is a third-party build that can produce broken artifacts)
+# The project pins rustc in .cargo/config.toml: the rustup cargo otherwise
+# resolves an old 1.83 shim and fails with "compiled by an incompatible
+# version of rustc".
 cargo build
 
 # Run a specific page / open the sidebar, useful for per-page screenshot checks
 RTM_PAGE=performance ./target/debug/rtaskmanager.exe
 RTM_RAIL=1 ./target/debug/rtaskmanager.exe
 ```
+
+- Pages accepted by `RTM_PAGE`: `processes`, `performance`, `apphistory`, `startup`, `services`, `users`, `connections`, `details`, `settings`.
 
 - `failed to remove target\debug\rtaskmanager.exe` means the app is still running: `taskkill /F /IM rtaskmanager.exe`, then rebuild.
 - After any UI change, build **and** take a screenshot (section 6).
@@ -28,7 +32,7 @@ RTM_RAIL=1 ./target/debug/rtaskmanager.exe
 ```
 root (relative, bg = background)
 ├─ titlebar (52px, custom-drawn, on_mouse_down → start_window_move)
-│   ├─ left:  app icon + “任务管理器”
+│   ├─ left:  app icon + tr("Task Manager")
 │   ├─ centre: search box, absolutely positioned (left_0/right_0, centred)
 │   └─ right: minimised/maximised/close as plain divs + on_mouse_down, absolute right_0
 ├─ body (relative, min_w_0, overflow_hidden)
@@ -38,42 +42,59 @@ root (relative, bg = background)
 └─ overlays: toast / run-new-task / about
 ```
 
-Pages draw no page title; they lay a table straight into the content area. The process page uses `DataTable` (`with_size(44)`, `header_row_height(64)`); other pages draw rows themselves and share `list_header()`.
+Pages draw no page title (App history and Users do draw a heading); they lay a table straight into the content area. The process page uses `DataTable` (`with_size(44)`, `header_row_height(64)`); other pages draw rows themselves and share `list_header()`. Rail order: Processes, Performance, App history, Startup apps, Services, Users, Connections, Details; Settings sits at the bottom.
 
 ## 4. Traps you must know
 
-1. **Toolchain**: build with the rustup `cargo.exe` only. The third-party cargo can leave `target/` empty and later fail with `compiled by an incompatible version of rustc`.
-2. **Icon names**: use `gpui_kit::assets::IconName` (full Lucide catalog). `component::IconName` only carries the default bundle and renders **silently blank** for missing names. Check `gpui-kit-assets-*/default-icons.txt`; `LayoutGrid / Activity / Rocket / Server / List / X / Pin / Wifi` are not in the default bundle.
+1. **Toolchain**: `.cargo/config.toml` pins `rustc` to the stable rustup toolchain. Without it the rustup cargo resolves an old 1.83 shim and every dep fails with `compiled by an incompatible version of rustc`; if `target/` already holds 1.83 artifacts, `cargo clean` once.
+2. **Icons**: `gpui_kit::assets::IconName` is the full Lucide catalog, but the `Assets` source only embeds `default-icons.txt`. Use `application().with_assets(assets::AllAssets)` — with `assets::Assets`, newer names (`Users`, `Activity`, `Server`, `List`, `Pin`, `Wifi`) render **silently blank**.
 3. **`theme.accent` is a pale hover tint, not a brand colour.** Use `theme.blue` for emphasis, white on top of it, and `theme.foreground.opacity(0.65)` for inactive icons.
 4. **A plain `div()` needs `.id(..)` to be hit-testable**; without an id, `on_mouse_down` / `hover` never fire (rail items, hamburger, overlay rows).
 5. **Missing window buttons on the right = horizontal page overflow.** Add `min_w_0().overflow_hidden()` to the body and every page root; do not go chasing icons.
 6. **Icon colours**: `GetDIBits` returns **BGRA**, and `gpui::RenderImage` reads BGRA as well — do not `swap(0,2)` or red/blue end up exchanged.
 7. **CPU percentages**: `sysinfo::Process::cpu_usage()` is per-core; machine-wide is `cpu_usage() / cpu_count`. Do not multiply by 100 again.
-8. **Memory metric**: `Process::memory()` is the working set (includes shared pages); KTM shows the _private_ working set. This project reads `WorkingSetPrivateSize` from `NtQuerySystemInformation(SystemProcessInformation)` (the windows binding hides it inside `Reserved1`, i.e. entry offset +8).
+8. **Memory metric**: `Process::memory()` is the working set (includes shared pages); KTM shows the _private_ working set. `process_extras()` reads `WorkingSetPrivateSize`, `HandleCount` and `SessionId` from one `NtQuerySystemInformation(SystemProcessInformation)` sweep (private WS is at entry offset +8, inside the binding's `Reserved1`).
 9. **Thread counts**: `Process::tasks()` is always `None` on Windows — use a `TH32CS_SNAPTHREAD` snapshot.
-10. **Table delegates**: data lives on `TableState::delegate()` / `delegate_mut()`, not on `TableState`. Row clicks arrive as `TableEvent::SelectRow`.
-11. **`when()`** needs `use gpui_kit::prelude::FluentBuilder as _;`; use `.font_weight(FontWeight::SEMIBOLD)` (there is no `font_semibold()`).
-12. **Scroll containers** need `.id("x").overflow_y_scroll()`; a bare `Div` has no scroll method.
+10. **Seed `PWSTR` reads**: service config pointers (`lpDescription`, `lpLoadOrderGroup`) and WTS strings can be **null**. Calling `.to_string()` on a null `PWSTR` is an access violation at startup; guard with `is_null()` (`pwstr_to_string`).
+11. **Table delegates**: data lives on `TableState::delegate()` / `delegate_mut()`, not on `TableState`. Row clicks arrive as `TableEvent::SelectRow`.
+12. **`when()`** needs `use gpui_kit::prelude::FluentBuilder as _;`; use `.font_weight(FontWeight::SEMIBOLD)` (there is no `font_semibold()`).
+13. **Scroll containers** need `.id("x").overflow_y_scroll()`; a bare `Div` has no scroll method.
+14. **Column widths must sum to the content width.** Fixed-width rows and `DataTable` columns do not shrink; a sum wider than the page pushes the rightmost column (and the window buttons) out of view. Check every header/row pair after widening a column.
 
 ## 5. Data and grouping semantics
 
-- `Snapshot` (sampler.rs): per-process rows (pid / parent / name / exe / cmd / user / status / cpu / mem / virt / disk_read / disk_write / start / run / threads / has_window / efficiency) plus machine-wide CPU, memory, disk, network and uptime.
+- `Snapshot` (sampler.rs): per-process rows (pid / parent / name / exe / cmd / user / status / cpu / mem / virt / disk_read / disk_write / start / run / threads / handles / session_id / gpu / has_window / efficiency) plus machine-wide CPU, memory, disk activity/latency, network, GPU, memory pools and uptime.
 - Grouping: aggregate by **full executable path**; `count > 1` becomes an expandable group row, otherwise a single row.
 - `Apps / Background` split: `has_window` (owns a visible, titled, non-tool, non-cloaked top-level window) and the process is not a host (`conhost` / `OpenConsole` / `csrss` / `dwm` / `RuntimeBroker` / `SearchHost` / …).
 - The `(N)` in a section header counts **groups**, not processes.
 - Memory heat: blue wash that deepens with the value relative to the largest visible row; below 4% no tint.
+- GPU: `pdh.rs` opens one PDH query for `GPU Engine(*)\\Utilization Percentage` (values are per engine; sum per `pid_N_...` instance and clamp to 100), `GPU Adapter Memory` (dedicated/shared) and `PhysicalDisk(_Total)` disk time/latency. Adapter name, driver version and dedicated total come from the display class registry key.
+- App history: `srum.rs` dynamically loads `srumapi.dll` (`SruQueryStatsEx`), calls `CoInitializeEx` first, queries CPU provider 1 (columns 0/1 = foreground/background cycle time, 100 ns units) and network provider 0 (columns 3/4 = sent/received bytes, column 5 = profile flags; bit 0 = metered). It aggregates per executable and converts NT device paths with `nt_path_to_win`.
+- Users: `win::list_sessions()` uses WTS (`WTSEnumerateSessionsW` + `WTSQuerySessionInformationW`); the page groups interactive-session processes by user name and aggregates CPU/memory/disk.
 
-## 6. Verification loop (mandatory for UI work)
+## 6. Internationalisation (i18n.rs + locales/)
 
-1. Launch the page: `RTM_PAGE=processes|performance|startup|services|connections|details|settings`.
-2. Screenshot with the external helper: `grabshot.py "RTaskManager" out.png` (SetForeground + ImageGrab) or `PrintWindow(hwnd, hdc, 2)`.
+The UI is translated at runtime; nothing in `src/` may contain non-English text.
+
+- **Key = English source text.** `i18n::tr("Processes")` returns `"进程"` / `"Prozesse"` / … and the key itself for English. `tr_args("Ended {}", &[&name])` fills `{}` placeholders in order (the same number of `{}` must survive translation).
+- **Tables** are flat JSON objects (`key -> translation`, plus `_native_name`) in `locales/`: `zh-CN`, `zh-TW`, `ja`, `ko`, `fr`, `de`, `es`. They are embedded with `include_str!` and parsed on first use; `System` follows `GetUserDefaultUILanguage()`.
+- **Dynamic labels** (process/service/TCP states produced by `win.rs` and `sampler.rs`) are English keys too; translate them where they are rendered with `i18n::tr_owned(&state)`.
+- **Table column names are built once**, so `localize_tables()` in `render()` rebuilds them when the language changes; long-lived widgets (input placeholders, cached labels like `start_page_label`) must be refreshed in `TaskManager::set_language`.
+- **Adding a string**: write `tr("English text")` at the call site, then add the key to all seven locale files. `cargo test` fails (`every_key_used_in_the_sources_is_translated`) when a call-site key is missing from a table, when tables have different key sets, when a translation is empty, or when placeholder counts differ.
+- `sources_contain_no_cjk` fails if any `src/**/*.rs` file carries CJK, kana, hangul or fullwidth text — put such text in `locales/` only.
+
+## 7. Verification loop (mandatory for UI work)
+
+1. Launch the page: `RTM_PAGE=processes|performance|apphistory|startup|services|users|connections|details|settings`.
+2. Screenshot with `PrintWindow(hwnd, hdc, 2)`, selecting the window by **process id**, not title: the Hermes desktop window can also be titled `RTaskManager`. `ImageGrab` + `SetForegroundWindow` is unreliable when another app holds the foreground lock and silently captures the wrong window.
 3. Compare row height, column widths, header structure, section bands and empty states against the reference capture.
 4. To capture the reference app: KTaskManager runs at **high integrity**, so UIPI blocks injected mouse/keyboard — do not script clicks. Start it with `--smoke-pages` (it walks every page itself) and grab frames with `PrintWindow(hwnd, hdc, 2)`.
 
-## 7. TODO
+## 8. TODO
 
-- Application history (SRUM `SruQueryStats`) and Users (WTS sessions) pages.
-- Per-process network (ETW) and GPU utilisation.
+- Per-process network (ETW) — the Network column is currently a dash; file/disk and GPU are real.
+- Startup impact: Windows keeps the measured value in a private boot-performance store; the Startup page shows name/publisher/state/location only.
+- App history "Delete usage history": `SruDeleteStatsByAppName` exists but its signature is undocumented; do not call it blind.
+- Multiple GPU adapters: the Performance GPU tab aggregates the first (discrete) adapter; GPU 1 / per-engine views are not split out yet.
 - Align Chromium/Edge group memory accounting with KTM.
-- Settings rows for language / UI font / backdrop are visual placeholders only.
 - Release packaging lives in `.github/workflows/release.yml` (`v*` tag → `RTaskManager-<tag>.exe`).

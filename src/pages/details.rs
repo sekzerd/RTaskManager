@@ -2,15 +2,19 @@
 //! the selected row.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, StyledExt as _, Disableable as _,
+use gpui_kit::component::{h_flex, v_flex, Disableable as _,
     ActiveTheme as _, Icon,  Sizable as _,
     button::{Button, ButtonVariants as _},
     table::{Column, ColumnSort, TableDelegate, TableState},
 };
 use gpui_kit::*;
 use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::ImageSource;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::app::TaskManager;
+use crate::i18n::{self, Language};
 use crate::sampler::ProcRow;
 
 pub struct DetailTable {
@@ -19,20 +23,71 @@ pub struct DetailTable {
     pub sort_col: Option<usize>,
     pub sort_desc: bool,
     pub query: String,
+    /// Language the column labels were last built for.
+    pub labels_language: Option<Language>,
+    pub icons: HashMap<String, Arc<RenderImage>>,
 }
+
+/// Column labels in column order, as English source keys.
+const COLUMN_LABELS: [&str; 12] = [
+    "Name",
+    "PID",
+    "Status",
+    "User name",
+    "CPU",
+    "Memory",
+    "Disk",
+    "Network",
+    "GPU",
+    "Threads",
+    "Handles",
+    "Command line",
+];
 
 impl DetailTable {
     pub fn new() -> Self {
         let columns = vec![
-            Column::new("name", "名称").width(px(230.)).sortable(),
-            Column::new("pid", "PID").width(px(70.)).text_right().sortable(),
-            Column::new("status", "状态").width(px(90.)).sortable(),
-            Column::new("user", "用户名").width(px(150.)).sortable(),
-            Column::new("cpu", "CPU").width(px(70.)).text_right().sortable(),
-            Column::new("mem", "内存").width(px(95.)).text_right().sortable(),
-            Column::new("disk", "磁盘").width(px(95.)).text_right().sortable(),
-            Column::new("threads", "线程数").width(px(70.)).text_right().sortable(),
-            Column::new("path", "命令行").width(px(420.)).min_width(px(200.)),
+            Column::new("name", i18n::tr("Name")).width(px(190.)).min_width(px(150.)).sortable(),
+            Column::new("pid", i18n::tr("PID"))
+                .width(px(60.))
+                .text_right()
+                .sortable(),
+            Column::new("status", i18n::tr("Status"))
+                .width(px(85.))
+                .sortable(),
+            Column::new("user", i18n::tr("User name"))
+                .width(px(100.))
+                .sortable(),
+            Column::new("cpu", i18n::tr("CPU"))
+                .width(px(60.))
+                .text_right()
+                .sortable(),
+            Column::new("mem", i18n::tr("Memory"))
+                .width(px(110.))
+                .text_right()
+                .sortable(),
+            Column::new("disk", i18n::tr("Disk"))
+                .width(px(85.))
+                .text_right()
+                .sortable(),
+            Column::new("net", i18n::tr("Network"))
+                .width(px(65.))
+                .text_right(),
+            Column::new("gpu", i18n::tr("GPU"))
+                .width(px(60.))
+                .text_right()
+                .sortable(),
+            Column::new("threads", i18n::tr("Threads"))
+                .width(px(65.))
+                .text_right()
+                .sortable(),
+            Column::new("handles", i18n::tr("Handles"))
+                .width(px(65.))
+                .text_right()
+                .sortable(),
+            Column::new("path", i18n::tr("Command line"))
+                .width(px(260.))
+                .min_width(px(160.)),
         ];
         Self {
             rows: Vec::new(),
@@ -40,6 +95,19 @@ impl DetailTable {
             sort_col: None,
             sort_desc: true,
             query: String::new(),
+            labels_language: Some(i18n::language()),
+            icons: HashMap::new(),
+        }
+    }
+
+    /// Rebuild the column labels when the interface language changed.
+    pub fn localize(&mut self, language: Language) {
+        if self.labels_language == Some(language) {
+            return;
+        }
+        self.labels_language = Some(language);
+        for (column, key) in self.columns.iter_mut().zip(COLUMN_LABELS) {
+            column.name = i18n::tr(key).into();
         }
     }
 
@@ -75,7 +143,9 @@ impl DetailTable {
                 "cpu" => a.cpu.total_cmp(&b.cpu),
                 "mem" => a.mem.cmp(&b.mem),
                 "disk" => a.disk_total().cmp(&b.disk_total()),
+                "gpu" => a.gpu.total_cmp(&b.gpu),
                 "threads" => a.threads.cmp(&b.threads),
+                "handles" => a.handles.cmp(&b.handles),
                 _ => std::cmp::Ordering::Equal,
             };
             if desc { ord.reverse() } else { ord }
@@ -125,21 +195,20 @@ impl TableDelegate for DetailTable {
         let muted = cx.theme().muted_foreground;
         let key = self.columns[col_ix].key.clone();
         let cell = match key.as_ref() {
-            "name" => h_flex().gap_2().items_center().child(
-                Icon::new(if p.exe.is_empty() {
-                    IconName::File
-                } else {
-                    IconName::Frame
-                })
-                .size(px(14.))
-                .text_color(muted),
-            ).child(div().child(p.name.clone())),
+            "name" => h_flex()
+                .gap_2()
+                .items_center()
+                .child(self.icon_for(p, cx))
+                .child(div().child(p.name.clone())),
             "pid" => div().text_color(muted).child(p.pid.to_string()),
-            "status" => div().text_color(muted).child(p.status.clone()),
+            "status" => div().text_color(muted).child(i18n::tr_owned(&p.status)),
             "user" => div().text_size(px(12.)).text_color(muted).child(p.user.clone()),
             "cpu" => div().child(crate::format::percent(p.cpu)),
             "mem" => div().child(crate::format::bytes(p.mem)),
-            "disk" => div().text_color(muted).child(crate::format::bytes(p.disk_total())),
+            "disk" => div().text_color(muted).child(crate::format::rate_or_zero(p.disk_total())),
+            "net" => div().text_color(muted).child("—".to_string()),
+            "gpu" => div().child(format!("{:.1}%", p.gpu.min(100.0))),
+            "handles" => div().text_color(muted).child(p.handles.to_string()),
             "threads" => div().text_color(muted).child(if p.threads == 0 {
                 "-".to_string()
             } else {
@@ -150,10 +219,29 @@ impl TableDelegate for DetailTable {
                 .text_color(muted)
                 .overflow_hidden()
                 .text_ellipsis()
-                .child(p.exe.clone()),
+                .child(p.cmd.clone()),
             _ => div(),
         };
         cell.into_any_element()
+    }
+}
+
+impl DetailTable {
+    fn icon_for(&self, p: &ProcRow, cx: &App) -> AnyElement {
+        if !p.exe.is_empty() {
+            if let Some(icon) = self.icons.get(&p.exe.to_lowercase()) {
+                return img(ImageSource::Render(icon.clone()))
+                    .w(px(18.))
+                    .h(px(18.))
+                    .flex_shrink_0()
+                    .into_any_element();
+            }
+        }
+        let theme = cx.theme();
+        Icon::new(IconName::File)
+            .size(px(14.))
+            .text_color(theme.muted_foreground)
+            .into_any_element()
     }
 }
 
@@ -180,12 +268,15 @@ impl TaskManager {
                 h_flex()
                     .items_center()
                     .gap_3()
-                    .child(div().text_size(px(22.)).font_weight(gpui_kit::FontWeight::SEMIBOLD).child("详细信息"))
+                    .child(div().text_size(px(22.)).font_weight(gpui_kit::FontWeight::SEMIBOLD).child(i18n::tr("Details")))
                     .child(
                         div()
                             .text_size(px(13.))
                             .text_color(theme.muted_foreground)
-                            .child(format!("{} 个进程", self.detail_table.read(cx).delegate().rows.len())),
+                            .child(i18n::tr_args(
+                                "{} processes",
+                                &[&self.detail_table.read(cx).delegate().rows.len().to_string()],
+                            )),
                     )
                     .child(div().flex_1())
                     .child(
@@ -193,7 +284,7 @@ impl TaskManager {
                             .gap_2()
                             .child(
                                 Button::new("details-open-location")
-                                    .label("打开文件位置")
+                                    .label(i18n::tr("Open file location"))
                                     .disabled(!has_selection)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if let Some(p) = this.selected_detail_proc(cx) {
@@ -204,7 +295,7 @@ impl TaskManager {
                             .child(
                                 Button::new("details-end-task")
                                     .danger()
-                                    .label("结束任务")
+                                    .label(i18n::tr("End task"))
                                     .disabled(!has_selection)
                                     .on_click(cx.listener(|this, _, _, cx| this.end_detail_task(cx))),
                             ),
@@ -266,19 +357,28 @@ impl TaskManager {
                     .gap_4()
                     .items_start()
                     .flex_wrap()
-                    .child(field("命令行", p.cmd.clone()))
-                    .child(field("启动时间", crate::format::start_time(p.start_time)))
-                    .child(field("已运行", crate::format::duration(p.run_secs))),
+                    .child(field(i18n::tr("Command line"), p.cmd.clone()))
+                    .child(field(
+                        i18n::tr("Start time"),
+                        crate::format::start_time(p.start_time),
+                    ))
+                    .child(field(
+                        i18n::tr("Uptime"),
+                        crate::format::duration(p.run_secs),
+                    )),
             )
             .child(
                 h_flex()
                     .gap_4()
                     .items_start()
                     .flex_wrap()
-                    .child(field("虚拟内存", crate::format::bytes(p.virt)))
-                    .child(field("线程数", p.threads.to_string()))
                     .child(field(
-                        "父进程 PID",
+                        i18n::tr("Virtual memory"),
+                        crate::format::bytes(p.virt),
+                    ))
+                    .child(field(i18n::tr("Threads"), p.threads.to_string()))
+                    .child(field(
+                        i18n::tr("Parent PID"),
                         p.parent.map(|x| x.to_string()).unwrap_or_else(|| "-".into()),
                     )),
             )
@@ -295,11 +395,11 @@ impl TaskManager {
             return;
         };
         if p.pid == std::process::id() {
-            self.toast("不能结束任务管理器本身".to_string(), true, cx);
+            self.toast(i18n::tr("Cannot end the Task Manager itself"), true, cx);
             return;
         }
         match crate::win::terminate_process(p.pid) {
-            Ok(()) => self.toast(format!("已结束 {}", p.name), false, cx),
+            Ok(()) => self.toast(i18n::tr_args("Ended {}", &[&p.name]), false, cx),
             Err(e) => self.toast(e, true, cx),
         }
         self.refresh_now(cx);
@@ -308,8 +408,11 @@ impl TaskManager {
     pub(crate) fn sync_detail_rows(&mut self, cx: &mut Context<Self>) {
         let procs = self.snap.procs.clone();
         let query = self.search_query.clone();
+        let icons = self.icons.clone();
         self.detail_table.update(cx, |t, cx| {
-            t.delegate_mut().rebuild(&procs, &query);
+            let d = t.delegate_mut();
+            d.icons = icons;
+            d.rebuild(&procs, &query);
             cx.notify();
         });
     }

@@ -4,7 +4,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
+    h_flex, v_flex, ActiveTheme as _,
     chart::{AreaChart, LineChart},
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -13,23 +13,31 @@ use gpui_kit::*;
 use crate::app::ChartPoint;
 use crate::app::TaskManager;
 use crate::format;
+use crate::i18n;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PerfTab {
     Cpu,
     Memory,
     Disk,
+    Gpu,
     Network,
 }
 
 impl PerfTab {
-    pub fn label(self) -> &'static str {
+    /// English source text, used as the translation key.
+    pub fn label_key(self) -> &'static str {
         match self {
             PerfTab::Cpu => "CPU",
-            PerfTab::Memory => "内存",
-            PerfTab::Disk => "磁盘",
-            PerfTab::Network => "网络",
+            PerfTab::Memory => "Memory",
+            PerfTab::Disk => "Disk",
+            PerfTab::Gpu => "GPU",
+            PerfTab::Network => "Network",
         }
+    }
+
+    pub fn label(self) -> &'static str {
+        i18n::tr(self.label_key())
     }
 
     pub fn icon(self) -> IconName {
@@ -37,6 +45,7 @@ impl PerfTab {
             PerfTab::Cpu => IconName::Cpu,
             PerfTab::Memory => IconName::MemoryStick,
             PerfTab::Disk => IconName::HardDrive,
+            PerfTab::Gpu => IconName::ChartLine,
             PerfTab::Network => IconName::Network,
         }
     }
@@ -48,6 +57,7 @@ impl TaskManager {
             PerfTab::Cpu => self.snap.cpu_total as f64,
             PerfTab::Memory => self.snap.mem_percent() as f64,
             PerfTab::Disk => self.disk_busy(),
+            PerfTab::Gpu => self.snap.gpu_util as f64,
             PerfTab::Network => self.net_utilization(),
         }
     }
@@ -57,6 +67,7 @@ impl TaskManager {
             PerfTab::Cpu => cx.theme().blue,
             PerfTab::Memory => hsla(285.0 / 360.0, 0.55, 0.52, 1.0),
             PerfTab::Disk => cx.theme().green,
+            PerfTab::Gpu => hsla(150.0 / 360.0, 0.55, 0.42, 1.0),
             PerfTab::Network => hsla(28.0 / 360.0, 0.65, 0.52, 1.0),
         }
     }
@@ -66,6 +77,7 @@ impl TaskManager {
             PerfTab::Cpu => &self.history_cpu,
             PerfTab::Memory => &self.history_mem,
             PerfTab::Disk => &self.history_disk,
+            PerfTab::Gpu => &self.history_gpu,
             PerfTab::Network => &self.history_net,
         }
     }
@@ -101,10 +113,35 @@ impl TaskManager {
                 format!("{:.0}%", self.disk_busy()),
                 self.disk_title(),
             ),
+            PerfTab::Gpu => (
+                format!("{:.0}%", self.snap.gpu_util),
+                format!(
+                    "{}/{}",
+                    format::bytes(self.snap.gpu_dedicated_used),
+                    format::bytes(self.snap.gpu_memory)
+                ),
+            ),
             PerfTab::Network => (
                 format!("↓ {}", format::rate(self.snap.net_rx_rate())),
                 format!("↑ {}", format::rate(self.snap.net_tx_rate())),
             ),
+        }
+    }
+
+    fn gpu_title(&self) -> String {
+        if self.snap.gpu_name.is_empty() {
+            i18n::tr("GPU").to_string()
+        } else {
+            format!("GPU 0 · {}", self.snap.gpu_name)
+        }
+    }
+
+    /// Narrow card label: the model name lives in the detail subtitle instead.
+    fn gpu_card_title(&self) -> String {
+        if self.snap.gpu_name.is_empty() {
+            i18n::tr("GPU").to_string()
+        } else {
+            "GPU 0".to_string()
         }
     }
 
@@ -125,7 +162,7 @@ impl TaskManager {
             .find(|n| n.rx_rate + n.tx_rate > 0)
             .or_else(|| self.snap.nets.first())
             .map(|n| n.name.clone())
-            .unwrap_or_else(|| "网络".to_string())
+            .unwrap_or_else(|| i18n::tr("Network").to_string())
     }
 
     pub(crate) fn render_performance(
@@ -137,11 +174,16 @@ impl TaskManager {
         let tab = self.perf_tab;
         let color = self.perf_color(cx);
         let points = self.points_for(tab);
+        let max_y = match tab {
+            PerfTab::Network => points.iter().map(|p| p.y).fold(1.0f64, f64::max) * 1.2,
+            _ => 100.0,
+        };
         let tiles = self.perf_stats(&theme);
         let title = match tab {
             PerfTab::Cpu => "CPU".to_string(),
-            PerfTab::Memory => "内存".to_string(),
+            PerfTab::Memory => i18n::tr("Memory").to_string(),
             PerfTab::Disk => self.disk_title(),
+            PerfTab::Gpu => self.gpu_title(),
             PerfTab::Network => self.net_title(),
         };
         let subtitle = match tab {
@@ -158,6 +200,13 @@ impl TaskManager {
                 .first()
                 .map(|d| format!("{} · {}", d.name, format::bytes(d.total)))
                 .unwrap_or_default(),
+            PerfTab::Gpu => {
+                if self.snap.gpu_driver.is_empty() {
+                    self.snap.gpu_name.clone()
+                } else {
+                    format!("{} · Driver {}", self.snap.gpu_name, self.snap.gpu_driver)
+                }
+            }
             PerfTab::Network => self
                 .snap
                 .nets
@@ -215,10 +264,14 @@ impl TaskManager {
                                         div()
                                             .text_size(px(12.))
                                             .text_color(theme.muted_foreground)
-                                            .child(format!(
-                                                "{} 利用率 % (60 秒)",
-                                                tab.label()
-                                            )),
+                                            .child(if tab == PerfTab::Network {
+                                                i18n::tr("Network throughput (60 s)").to_string()
+                                            } else {
+                                                i18n::tr_args(
+                                                    "{} utilization % (60 s)",
+                                                    &[tab.label()],
+                                                )
+                                            }),
                                     )
                                     .child(
                                         h_flex()
@@ -243,9 +296,13 @@ impl TaskManager {
                                     AreaChart::new(points)
                                         .x(|d: &ChartPoint| d.x.clone())
                                         .y(|d: &ChartPoint| d.y)
-                                        .y_domain(0f64, 100f64)
+                                        .y_domain(0f64, max_y)
                                         .stroke(color)
                                         .fill(color.opacity(0.22))
+                                        .tooltip_value(|d: &ChartPoint, _: usize, _: f64| {
+                                            SharedString::from(format!("{:.0}%", d.y))
+                                        })
+                                        .x_axis(false)
                                         .y_axis(true)
                                         .y_tick_count(5)
                                         .y_padding(0., 0.)
@@ -260,7 +317,7 @@ impl TaskManager {
                             .gap_4()
                             .children(tiles.into_iter().map(|(label, value)| {
                                 v_flex()
-                                    .w(px(190.))
+                                    .w(px(210.))
                                     .gap_1()
                                     .py_1()
                                     .child(
@@ -271,11 +328,30 @@ impl TaskManager {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(22.))
+                                            .text_size(px(20.))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .child(value),
                                     )
                             })),
+                    )
+                    .child(
+                        h_flex().justify_end().child(
+                            div()
+                                .id("open-resource-monitor")
+                                .h(px(28.))
+                                .px_2()
+                                .flex()
+                                .items_center()
+                                .rounded(px(5.))
+                                .cursor_pointer()
+                                .hover(|d| d.bg(theme.foreground.opacity(0.06)))
+                                .text_size(px(11.5))
+                                .text_color(theme.blue)
+                                .child(i18n::tr("Open Resource Monitor"))
+                                .on_mouse_down(MouseButton::Left, |_, _, _| {
+                                    let _ = std::process::Command::new("resmon.exe").spawn();
+                                }),
+                        ),
                     ),
             )
     }
@@ -289,20 +365,22 @@ impl TaskManager {
             .overflow_hidden()
             .p_4()
             .gap_2()
-            .children([PerfTab::Cpu, PerfTab::Memory, PerfTab::Disk, PerfTab::Network].into_iter().map(|tab| {
+            .children([PerfTab::Cpu, PerfTab::Memory, PerfTab::Disk, PerfTab::Gpu, PerfTab::Network].into_iter().map(|tab| {
                 let active = tab == current;
                 let color = match tab {
                     PerfTab::Cpu => theme.blue,
                     PerfTab::Memory => hsla(285.0 / 360.0, 0.55, 0.52, 1.0),
                     PerfTab::Disk => theme.green,
+                    PerfTab::Gpu => hsla(150.0 / 360.0, 0.55, 0.42, 1.0),
                     PerfTab::Network => hsla(28.0 / 360.0, 0.65, 0.52, 1.0),
                 };
                 let points = self.points_for(tab);
                 let (primary, secondary) = self.card_value(tab);
                 let name = match tab {
-                    PerfTab::Cpu => "CPU".to_string(),
-                    PerfTab::Memory => "内存".to_string(),
+                    PerfTab::Cpu => i18n::tr("CPU").to_string(),
+                    PerfTab::Memory => i18n::tr("Memory").to_string(),
                     PerfTab::Disk => self.disk_title(),
+                    PerfTab::Gpu => self.gpu_card_title(),
                     PerfTab::Network => self.net_title(),
                 };
                 let sub = match tab {
@@ -318,10 +396,17 @@ impl TaskManager {
                         format::bytes(self.snap.disks.iter().map(|d| d.total).sum()),
                         self.disk_busy()
                     ),
-                    PerfTab::Network => format!(
-                        "收 {} 发 {}",
-                        format::rate(self.snap.net_rx_rate()),
-                        format::rate(self.snap.net_tx_rate())
+                    PerfTab::Gpu => format!(
+                        "{} · {:.0}%",
+                        format::bytes(self.snap.gpu_dedicated_used),
+                        self.snap.gpu_util
+                    ),
+                    PerfTab::Network => i18n::tr_args(
+                        "Receive {} · Send {}",
+                        &[
+                            &format::rate(self.snap.net_rx_rate()),
+                            &format::rate(self.snap.net_tx_rate()),
+                        ],
                     ),
                 };
                 h_flex()
@@ -373,6 +458,7 @@ impl TaskManager {
                                         PerfTab::Cpu => format!("{primary} {secondary}"),
                                         PerfTab::Memory => sub,
                                         PerfTab::Disk => format!("{primary} · {secondary}"),
+                                        PerfTab::Gpu => format!("{primary} · {secondary}"),
                                         PerfTab::Network => sub,
                                     }),
                             ),
@@ -381,58 +467,98 @@ impl TaskManager {
     }
 
     fn perf_stats(&self, _theme: &gpui_kit::component::Theme) -> Vec<(String, String)> {
+        let label = |key: &'static str| i18n::tr(key).to_string();
         match self.perf_tab {
             PerfTab::Cpu => vec![
-                ("利用率".into(), format!("{:.0}%", self.snap.cpu_total)),
-                ("速度".into(), format!("{:.2} GHz", self.snap.cpu_freq_mhz as f64 / 1000.0)),
-                ("进程".into(), self.snap.procs.len().to_string()),
-                ("线程".into(), self.snap.thread_count.to_string()),
-                ("逻辑处理器".into(), self.snap.ncpus.to_string()),
-                ("内核".into(), self.snap.physical_cores.to_string()),
-                ("运行时间".into(), format::uptime(self.snap.uptime)),
-                ("主机".into(), format::host_label(&self.snap.host_name)),
+                (label("Utilization"), format!("{:.0}%", self.snap.cpu_total)),
+                (
+                    label("Speed"),
+                    format!("{:.2} GHz", self.snap.cpu_freq_mhz as f64 / 1000.0),
+                ),
+                (label("Processes"), self.snap.procs.len().to_string()),
+                (label("Threads"), self.snap.thread_count.to_string()),
+                (label("Handles"), self.snap.handles_total.to_string()),
+                (label("Logical processors"), self.snap.ncpus.to_string()),
+                (label("Cores"), self.snap.physical_cores.to_string()),
+                (label("Uptime"), format::uptime(self.snap.uptime)),
+                (label("Host"), format::host_label(&self.snap.host_name)),
             ],
             PerfTab::Memory => vec![
-                ("使用中".into(), format::bytes(self.snap.mem_used)),
-                ("可用".into(), format::bytes(self.snap.mem_available)),
-                ("已提交".into(), format::bytes(self.snap.mem_used + self.snap.swap_used)),
-                ("分页文件".into(), format::bytes(self.snap.swap_total)),
-                ("缓存".into(), format::bytes(self.snap.mem_available.saturating_sub(0))),
-                ("内存速度".into(), "-".into()),
-                ("插槽".into(), "-".into()),
-                ("内存总量".into(), format::bytes(self.snap.mem_total)),
+                (label("In use"), format::bytes(self.snap.mem_used)),
+                (label("Available"), format::bytes(self.snap.mem_available)),
+                (label("Committed"), format::bytes(self.snap.commit)),
+                (label("Commit limit"), format::bytes(self.snap.commit_limit)),
+                (label("Cached"), format::bytes(self.snap.cache_bytes)),
+                (label("Paged pool"), format::bytes(self.snap.pool_paged)),
+                (label("Non-paged pool"), format::bytes(self.snap.pool_nonpaged)),
+                (label("Total memory"), format::bytes(self.snap.mem_total)),
             ],
             PerfTab::Disk => vec![
-                ("活动时间".into(), format!("{:.0}%", self.disk_busy())),
-                ("读取速度".into(), format::rate(self.snap.disk_read_rate())),
-                ("写入速度".into(), format::rate(self.snap.disk_write_rate())),
-                ("平均响应时间".into(), "-".into()),
-                ("磁盘类型".into(), "SSD".into()),
-                ("容量".into(), format::bytes(self.snap.disks.iter().map(|d| d.total).sum())),
-                ("可用空间".into(), format::bytes(self.snap.disks.iter().map(|d| d.available).sum())),
-                ("磁盘数".into(), self.snap.disks.len().to_string()),
+                (label("Active time"), format!("{:.0}%", self.disk_busy())),
+                (label("Read speed"), format::rate(self.snap.disk_read_rate())),
+                (label("Write speed"), format::rate(self.snap.disk_write_rate())),
+                (
+                    label("Average response time"),
+                    format!("{:.2} ms", self.snap.disk_latency_ms),
+                ),
+                (label("Disk type"), "SSD".into()),
+                (
+                    label("Capacity"),
+                    format::bytes(self.snap.disks.iter().map(|d| d.total).sum()),
+                ),
+                (
+                    label("Free space"),
+                    format::bytes(self.snap.disks.iter().map(|d| d.available).sum()),
+                ),
+                (label("Disks"), self.snap.disks.len().to_string()),
+            ],
+            PerfTab::Gpu => vec![
+                (label("Utilization"), format!("{:.0}%", self.snap.gpu_util)),
+                (
+                    label("Dedicated GPU memory"),
+                    format!(
+                        "{} / {}",
+                        format::bytes(self.snap.gpu_dedicated_used),
+                        format::bytes(self.snap.gpu_memory)
+                    ),
+                ),
+                (
+                    label("Shared GPU memory"),
+                    format::bytes(self.snap.gpu_shared_used),
+                ),
+                (label("Adapter"), self.snap.gpu_name.clone()),
+                (label("Driver version"), self.snap.gpu_driver.clone()),
+                (label("Processes"), self.snap.procs.len().to_string()),
+                (label("Uptime"), format::uptime(self.snap.uptime)),
             ],
             PerfTab::Network => vec![
-                ("发送".into(), format::rate(self.snap.net_tx_rate())),
-                ("接收".into(), format::rate(self.snap.net_rx_rate())),
-                ("适配器".into(), self.net_title()),
-                ("累计发送".into(), format::bytes(self.snap.nets.iter().map(|n| n.total_tx).sum())),
-                ("累计接收".into(), format::bytes(self.snap.nets.iter().map(|n| n.total_rx).sum())),
-                ("MAC".into(), self.snap.nets.first().map(|n| n.mac.clone()).unwrap_or_default()),
-                ("连接数".into(), self.connections.len().to_string()),
-                ("利用率".into(), format!("{:.0}%", self.net_utilization())),
+                (label("Send"), format::rate(self.snap.net_tx_rate())),
+                (label("Receive"), format::rate(self.snap.net_rx_rate())),
+                (label("Adapter"), self.net_title()),
+                (
+                    label("Total sent"),
+                    format::bytes(self.snap.nets.iter().map(|n| n.total_tx).sum()),
+                ),
+                (
+                    label("Total received"),
+                    format::bytes(self.snap.nets.iter().map(|n| n.total_rx).sum()),
+                ),
+                (
+                    label("MAC"),
+                    self.snap
+                        .nets
+                        .first()
+                        .map(|n| n.mac.clone())
+                        .unwrap_or_default(),
+                ),
+                (label("Connections"), self.connections.len().to_string()),
+                (label("Utilization"), format!("{:.0}%", self.net_utilization())),
             ],
         }
     }
 
     pub(crate) fn disk_busy(&self) -> f64 {
-        let total: u64 = self.snap.disks.iter().map(|d| d.total).sum();
-        let free: u64 = self.snap.disks.iter().map(|d| d.available).sum();
-        if total == 0 {
-            0.0
-        } else {
-            (total - free) as f64 / total as f64 * 100.0
-        }
+        self.snap.disk_active as f64
     }
 
     pub(crate) fn net_utilization(&self) -> f64 {

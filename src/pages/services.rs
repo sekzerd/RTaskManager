@@ -1,8 +1,8 @@
-//! Services page — KTaskManager-style table: 名称 / PID / 描述 / 状态, with a
-//! start or stop action per row.
+//! Services page — KTaskManager-style table: name / PID / description / status,
+//! with a start or stop action per row.
 
 use gpui_kit::component::{
-    h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
+    h_flex, v_flex, ActiveTheme as _, Icon,
     button::{Button, ButtonVariants as _},
 };
 use gpui_kit::assets::IconName;
@@ -10,7 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::TaskManager;
-use crate::win::ServiceItem;
+use crate::i18n;
 
 impl TaskManager {
     pub(crate) fn reload_services(&mut self, cx: &mut Context<Self>) {
@@ -27,7 +27,13 @@ impl TaskManager {
         let services = self.services.clone();
         let header = crate::app::list_header(
             &theme,
-            &[("名称", 300.), ("PID", 90.), ("描述", 520.), ("状态", 160.)],
+            [
+                (i18n::tr("Name"), 240.),
+                (i18n::tr("PID"), 70.),
+                (i18n::tr("Description"), 360.),
+                (i18n::tr("Status"), 140.),
+                (i18n::tr("Group"), 130.),
+            ],
         );
 
         v_flex()
@@ -46,7 +52,9 @@ impl TaskManager {
                             div()
                                 .p_6()
                                 .text_color(theme.muted_foreground)
-                                .child("无法枚举服务（可能需要管理员权限）"),
+                                .child(i18n::tr(
+                                    "Unable to enumerate services (administrator rights may be required)",
+                                )),
                         )
                     })
                     .children(services.into_iter().map(|service| {
@@ -60,7 +68,7 @@ impl TaskManager {
                             .border_color(theme.border.opacity(0.5))
                             .child(
                                 h_flex()
-                                    .w(px(300.))
+                                    .w(px(240.))
                                     .flex_shrink_0()
                                     .gap_3()
                                     .items_center()
@@ -83,7 +91,7 @@ impl TaskManager {
                             )
                             .child(
                                 div()
-                                    .w(px(90.))
+                                    .w(px(70.))
                                     .flex_shrink_0()
                                     .text_size(px(12.))
                                     .text_color(theme.muted_foreground)
@@ -95,24 +103,23 @@ impl TaskManager {
                             )
                             .child(
                                 div()
-                                    .w(px(520.))
+                                    .w(px(360.))
                                     .flex_shrink_0()
                                     .text_size(px(12.))
                                     .text_color(theme.muted_foreground)
                                     .overflow_hidden()
                                     .text_ellipsis()
-                                    .child(if service.display.is_empty() {
-                                        service.name.clone()
-                                    } else {
+                                    .child(if service.description.is_empty() {
                                         service.display.clone()
+                                    } else {
+                                        service.description.clone()
                                     }),
                             )
                             .child(
-                                h_flex()
-                                    .w(px(160.))
+                                v_flex()
+                                    .w(px(140.))
                                     .flex_shrink_0()
-                                    .gap_2()
-                                    .items_center()
+                                    .gap_0()
                                     .child(
                                         div()
                                             .text_size(px(12.))
@@ -121,20 +128,34 @@ impl TaskManager {
                                             } else {
                                                 theme.muted_foreground
                                             })
-                                            .child(service.status.clone()),
+                                            .child(i18n::tr_owned(&service.status)),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.))
+                                            .text_size(px(10.5))
                                             .text_color(theme.muted_foreground)
-                                            .child(service.start_type.clone()),
+                                            .child(i18n::tr_owned(&service.start_type)),
                                     ),
+                            )
+                            .child(
+                                div()
+                                    .w(px(130.))
+                                    .flex_shrink_0()
+                                    .text_size(px(11.))
+                                    .text_color(theme.muted_foreground)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .child(service.group.clone()),
                             )
                             .child(
                                 Button::new(SharedString::from(format!("svc-{name}")))
                                     .ghost()
                                     .compact()
-                                    .label(if running { "停止" } else { "启动" })
+                                    .label(if running {
+                                        i18n::tr("Stop")
+                                    } else {
+                                        i18n::tr("Start")
+                                    })
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.control_service(name.clone(), running, cx)
                                     })),
@@ -147,7 +168,10 @@ impl TaskManager {
         match crate::win::service_control(&name, !running) {
             Ok(()) => {
                 self.toast(
-                    format!("{} {}", if running { "正在停止" } else { "正在启动" }, name),
+                    format!(
+                        "{} {name}",
+                        i18n::tr(if running { "Stopping" } else { "Starting" })
+                    ),
                     false,
                     cx,
                 );

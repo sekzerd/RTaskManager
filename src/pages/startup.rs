@@ -1,8 +1,8 @@
-//! Startup apps page — table-aligned list (名称 / 发布者 / 状态 / 位置) with an
-//! enable switch per entry, matching KTaskManager's layout.
+//! Startup apps page — table-aligned list (name / publisher / status / location)
+//! with an enable switch per entry, matching KTaskManager's layout.
 
 use gpui_kit::component::{
-    h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
+    h_flex, v_flex, ActiveTheme as _, Icon,
     switch::Switch,
 };
 use gpui_kit::assets::IconName;
@@ -10,6 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::TaskManager;
+use crate::i18n;
 use crate::win::StartupItem;
 
 impl TaskManager {
@@ -27,7 +28,12 @@ impl TaskManager {
         let items = self.startup.clone();
         let header = crate::app::list_header(
             &theme,
-            &[("名称", 420.), ("发布者", 240.), ("状态", 140.), ("位置", 520.)],
+            [
+                (i18n::tr("Name"), 420.),
+                (i18n::tr("Publisher"), 240.),
+                (i18n::tr("Status"), 140.),
+                (i18n::tr("Location"), 520.),
+            ],
         );
 
         v_flex()
@@ -46,7 +52,7 @@ impl TaskManager {
                             div()
                                 .p_6()
                                 .text_color(theme.muted_foreground)
-                                .child("没有找到启动项"),
+                                .child(i18n::tr("No startup items found")),
                         )
                     })
                     .children(items.into_iter().map(|item| {
@@ -107,7 +113,11 @@ impl TaskManager {
                                         div()
                                             .text_size(px(11.5))
                                             .text_color(theme.muted_foreground)
-                                            .child(if enabled { "已启用" } else { "已禁用" }),
+                                            .child(if enabled {
+                                                i18n::tr("Enabled")
+                                            } else {
+                                                i18n::tr("Disabled")
+                                            }),
                                     ),
                             )
                             .child(
@@ -128,7 +138,11 @@ impl TaskManager {
         match crate::win::set_startup_enabled(&item, enabled) {
             Ok(()) => {
                 self.toast(
-                    format!("{} {}", if enabled { "已启用" } else { "已禁用" }, item.name),
+                    format!(
+                        "{} {}",
+                        i18n::tr(if enabled { "Enabled" } else { "Disabled" }),
+                        item.name
+                    ),
                     false,
                     cx,
                 );

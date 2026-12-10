@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
+    h_flex, v_flex, ActiveTheme as _, Icon,
     Theme, ThemeMode,
     button::{Button, ButtonVariants as _},
     input::{Input, InputEvent, InputState},
@@ -21,10 +21,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Animation, AnimationExt};
 use gpui_kit::*;
 
+use crate::i18n::{self, Language};
 use crate::pages::details::DetailTable;
 use crate::pages::performance::PerfTab;
 use crate::pages::processes::ProcTable;
-use crate::sampler::{ProcRow, Sampler, Snapshot};
+use crate::sampler::{Sampler, Snapshot};
 use crate::settings::{self, AppSettings};
 use crate::win::ConnInfo;
 
@@ -32,39 +33,67 @@ use crate::win::ConnInfo;
 pub enum Page {
     Processes,
     Performance,
+    AppHistory,
     Startup,
     Services,
+    Users,
     Connections,
     Details,
     Settings,
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 6] = [
+    pub(crate) const ALL: [Page; 8] = [
         Page::Processes,
         Page::Performance,
+        Page::AppHistory,
         Page::Startup,
         Page::Services,
+        Page::Users,
         Page::Connections,
         Page::Details,
     ];
 
-    pub(crate) fn label(self) -> &'static str {
+    /// Language-independent identifier, used for persistence and lookups.
+    pub(crate) fn id(self) -> &'static str {
         match self {
-            Page::Processes => "进程",
-            Page::Performance => "性能",
-            Page::Startup => "启动应用",
-            Page::Services => "服务",
-            Page::Connections => "连接",
-            Page::Details => "详细信息",
-            Page::Settings => "设置",
+            Page::Processes => "processes",
+            Page::Performance => "performance",
+            Page::AppHistory => "apphistory",
+            Page::Startup => "startup",
+            Page::Services => "services",
+            Page::Users => "users",
+            Page::Connections => "connections",
+            Page::Details => "details",
+            Page::Settings => "settings",
         }
     }
 
+    /// English source text, used as the translation key.
+    pub(crate) fn label_key(self) -> &'static str {
+        match self {
+            Page::Processes => "Processes",
+            Page::Performance => "Performance",
+            Page::AppHistory => "App history",
+            Page::Startup => "Startup apps",
+            Page::Services => "Services",
+            Page::Users => "Users",
+            Page::Connections => "Connections",
+            Page::Details => "Details",
+            Page::Settings => "Settings",
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        i18n::tr(self.label_key())
+    }
+
+    /// Accepts either the stored id or a rail label in the current language,
+    /// so settings written by an earlier version keep working.
     pub(crate) fn from_label(label: &str) -> Page {
         Page::ALL
             .into_iter()
-            .find(|p| p.label() == label)
+            .find(|p| p.id() == label || p.label() == label)
             .unwrap_or(Page::Processes)
     }
 
@@ -72,8 +101,10 @@ impl Page {
         match self {
             Page::Processes => IconName::LayoutDashboard,
             Page::Performance => IconName::ChartPie,
+            Page::AppHistory => IconName::Calendar,
             Page::Startup => IconName::Play,
             Page::Services => IconName::Settings2,
+            Page::Users => IconName::Users,
             Page::Connections => IconName::Globe,
             Page::Details => IconName::FileText,
             Page::Settings => IconName::Settings,
@@ -107,11 +138,18 @@ pub struct TaskManager {
     pub history_cpu: Vec<f32>,
     pub history_mem: Vec<f32>,
     pub history_disk: Vec<f32>,
+    pub history_gpu: Vec<f32>,
     pub history_net: Vec<f32>,
     pub startup: Vec<crate::win::StartupItem>,
     pub services: Vec<crate::win::ServiceItem>,
     pub service_filter: String,
     pub connections: Vec<ConnInfo>,
+    pub sessions: Vec<crate::win::SessionInfo>,
+    pub users_collapsed: std::collections::HashSet<String>,
+    pub app_history: Vec<crate::srum::AppEntry>,
+    pub history_range: crate::srum::HistoryRange,
+    pub history_loading: bool,
+    pub history_rx: Option<Receiver<Vec<crate::srum::AppEntry>>>,
     pub run_dialog: Option<Entity<InputState>>,
     pub about_open: bool,
     pub toast: Option<(String, bool)>,
@@ -126,6 +164,7 @@ impl TaskManager {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let loaded = settings::load();
         let loaded_dark = loaded.dark;
+        i18n::set_language(Language::from_index(loaded.language as usize));
         Theme::change(
             if loaded.dark {
                 ThemeMode::Dark
@@ -137,13 +176,16 @@ impl TaskManager {
         );
         {
             let theme = Theme::global_mut(cx);
-            theme.font_family = "Microsoft YaHei UI".into();
+            theme.font_family = loaded.font_family.clone().into();
             theme.font_size = px(loaded.font_size);
             theme.colors.background = hsla(240.0 / 360.0, 0.33, 0.965, 1.0);
             theme.colors.border = hsla(240.0 / 360.0, 0.12, 0.89, 1.0);
         }
+        apply_backdrop(window, loaded.backdrop);
 
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("键入要搜索的名称、发布者 或 PID"));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(i18n::tr("Type a name, publisher, or PID to search"))
+        });
         cx.subscribe(&search, |this, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
                 this.search_query = this.search.read(cx).value().to_string();
@@ -180,8 +222,10 @@ impl TaskManager {
             snap: Snapshot::default(),
             page: match std::env::var("RTM_PAGE").ok().as_deref() {
                 Some("performance") => Page::Performance,
-                Some("startup") => Page::Startup,
+                    Some("apphistory") => Page::AppHistory,
+                    Some("startup") => Page::Startup,
                 Some("services") => Page::Services,
+                Some("users") => Page::Users,
                 Some("connections") => Page::Connections,
                 Some("details") => Page::Details,
                 Some("settings") => Page::Settings,
@@ -198,18 +242,25 @@ impl TaskManager {
             selected_pid: None,
             perf_tab: PerfTab::Cpu,
             font_size: 13.0,
-            start_page_label: loaded.start_page.clone(),
+            start_page_label: Page::from_label(&loaded.start_page).label().to_string(),
             rail_expanded: std::env::var_os("RTM_RAIL").is_some(),
             refresh: Arc::new(std::sync::atomic::AtomicU64::new(loaded.refresh_ms.max(200))),
             settings: loaded,
             history_cpu: Vec::new(),
             history_mem: Vec::new(),
             history_disk: Vec::new(),
+            history_gpu: Vec::new(),
             history_net: Vec::new(),
             startup: Vec::new(),
             services: Vec::new(),
             service_filter: String::new(),
             connections: Vec::new(),
+            sessions: Vec::new(),
+            users_collapsed: std::collections::HashSet::new(),
+            app_history: Vec::new(),
+            history_range: crate::srum::HistoryRange::Month,
+            history_loading: false,
+            history_rx: None,
             run_dialog: None,
             about_open: false,
             toast: None,
@@ -224,6 +275,10 @@ impl TaskManager {
         this.reload_startup(cx);
         this.reload_services(cx);
         this.reload_connections(cx);
+        this.reload_sessions(cx);
+        if this.page == Page::AppHistory {
+            this.load_app_history(cx);
+        }
         this
     }
 
@@ -281,11 +336,13 @@ impl TaskManager {
         self.history_cpu.push(snapshot.cpu_total);
         self.history_mem.push(snapshot.mem_percent());
         self.history_disk.push(disk);
+        self.history_gpu.push(snapshot.gpu_util);
         self.history_net.push(snapshot.net_rx_rate() as f32);
         for h in [
             &mut self.history_cpu,
             &mut self.history_mem,
             &mut self.history_disk,
+            &mut self.history_gpu,
             &mut self.history_net,
         ] {
             if h.len() > 60 {
@@ -307,18 +364,43 @@ impl TaskManager {
         self.refresh
             .store(ms, std::sync::atomic::Ordering::Relaxed);
         settings::save(&self.settings);
-        self.toast(format!("刷新速度：{} 毫秒", ms), false, cx);
+        self.toast(i18n::tr_args("Refresh interval: {} ms", &[&ms.to_string()]), false, cx);
     }
 
     pub(crate) fn set_start_page(&mut self, page: Page, cx: &mut Context<Self>) {
-        self.settings.start_page = page.label().to_string();
+        self.settings.start_page = page.id().to_string();
         self.start_page_label = page.label().to_string();
         settings::save(&self.settings);
         cx.notify();
     }
 
+    pub(crate) fn set_font_weight(&mut self, weight: f32, cx: &mut Context<Self>) {
+        self.settings.font_weight = weight;
+        settings::save(&self.settings);
+        cx.notify();
+    }
+
+    pub(crate) fn set_font_family(&mut self, name: String, cx: &mut Context<Self>) {
+        self.settings.font_family = name.clone();
+        Theme::global_mut(cx).font_family = name.into();
+        settings::save(&self.settings);
+        cx.notify();
+    }
+
+    pub(crate) fn set_backdrop(
+        &mut self,
+        backdrop: u8,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.backdrop = backdrop;
+        apply_backdrop(window, backdrop);
+        settings::save(&self.settings);
+        cx.notify();
+    }
+
     pub(crate) fn set_font_size(&mut self, size: f32, cx: &mut Context<Self>) {
-        let size = size.clamp(9.0, 18.0);
+        let size = size.clamp(9.0, 28.0);
         self.settings.font_size = size;
         self.font_size = size;
         Theme::global_mut(cx).font_size = px(size);
@@ -326,9 +408,48 @@ impl TaskManager {
         cx.notify();
     }
 
+    /// Switch the interface language and refresh everything that caches text:
+    /// the input placeholders and the stored start-page label.
+    pub(crate) fn set_language(
+        &mut self,
+        language: Language,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if i18n::effective(language) == i18n::language() && language.index() as u32 == self.settings.language {
+            return;
+        }
+        i18n::set_language(language);
+        self.settings.language = language.index() as u32;
+        self.start_page_label = Page::from_label(&self.settings.start_page)
+            .label()
+            .to_string();
+        let start_page = Page::from_label(&self.settings.start_page).id().to_string();
+        self.settings.start_page = start_page;
+        settings::save(&self.settings);
+
+        let search_hint = i18n::tr("Type a name, publisher, or PID to search");
+        self.search
+            .update(cx, |input, cx| input.set_placeholder(search_hint, window, cx));
+        if let Some(dialog) = self.run_dialog.clone() {
+            let run_hint = i18n::tr("Enter a command, program path, or URL, then press Enter");
+            dialog.update(cx, |input, cx| input.set_placeholder(run_hint, window, cx));
+        }
+        cx.notify();
+    }
+
     pub(crate) fn refresh_now(&mut self, cx: &mut Context<Self>) {
         self.kick.store(true, std::sync::atomic::Ordering::Relaxed);
         cx.notify();
+    }
+
+    /// Keep the table column labels in sync with the interface language.
+    pub(crate) fn localize_tables(&mut self, cx: &mut Context<Self>) {
+        let language = i18n::language();
+        self.proc_table
+            .update(cx, |table, _| table.delegate_mut().localize(language));
+        self.detail_table
+            .update(cx, |table, _| table.delegate_mut().localize(language));
     }
 
     pub(crate) fn toast(&mut self, message: impl Into<String>, error: bool, cx: &mut Context<Self>) {
@@ -370,7 +491,8 @@ impl TaskManager {
             return;
         }
         let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("输入命令、程序路径或 URL，然后按回车")
+            InputState::new(window, cx)
+                .placeholder(i18n::tr("Enter a command, program path, or URL, then press Enter"))
         });
         cx.subscribe(&input, |this, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) {
@@ -390,7 +512,7 @@ impl TaskManager {
         match crate::win::run_new_task(&command) {
             Ok(()) => {
                 self.run_dialog = None;
-                self.toast(format!("已启动: {command}"), false, cx);
+                self.toast(i18n::tr_args("Started: {}", &[&command]), false, cx);
             }
             Err(e) => self.toast(e, true, cx),
         }
@@ -402,12 +524,14 @@ impl TaskManager {
             Page::Startup => self.reload_startup(cx),
             Page::Services => self.reload_services(cx),
             Page::Connections => self.reload_connections(cx),
+            Page::Users => self.reload_sessions(cx),
+            Page::AppHistory => self.load_app_history(cx),
             _ => {}
         }
         cx.notify();
     }
 
-    fn render_titlebar(&self, theme: &Theme, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_titlebar(&self, theme: &Theme, _window: &Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let right_buttons = h_flex()
             .absolute()
             .right_0()
@@ -456,7 +580,7 @@ impl TaskManager {
                                     .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
                             ),
                     )
-                    .child(div().text_size(px(12.5)).child("任务管理器")),
+                    .child(div().text_size(px(12.5)).child(i18n::tr("Task Manager"))),
             )
             .child(
                 div()
@@ -661,13 +785,20 @@ impl TaskManager {
                                 .gap_2()
                                 .items_center()
                                 .child(Icon::new(IconName::SquareTerminal).size(px(16.)))
-                                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("运行新任务")),
+                                .child(
+                                    div()
+                                        .text_size(px(15.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(i18n::tr("Run new task")),
+                                ),
                         )
                         .child(
                             div()
                                 .text_size(px(11.))
                                 .text_color(theme.muted_foreground)
-                                .child("以当前用户权限创建新进程，支持程序路径、参数或 URL。"),
+                                .child(i18n::tr(
+                                    "Create a new process with the current user's privileges. Supports program paths, arguments, or URLs.",
+                                )),
                         )
                         .child(Input::new(&input))
                         .child(
@@ -676,7 +807,7 @@ impl TaskManager {
                                 .gap_2()
                                 .child(
                                     Button::new("run-cancel")
-                                        .label("取消")
+                                        .label(i18n::tr("Cancel"))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.run_dialog = None;
                                             cx.notify();
@@ -685,7 +816,7 @@ impl TaskManager {
                                 .child(
                                     Button::new("run-confirm")
                                         .primary()
-                                        .label("运行")
+                                        .label(i18n::tr("Run"))
                                         .on_click(cx.listener(|this, _, _, cx| this.run_task(cx))),
                                 ),
                         ),
@@ -722,19 +853,21 @@ impl TaskManager {
                             div()
                                 .text_size(px(12.))
                                 .text_color(theme.muted_foreground)
-                                .child(
-                                    "Rust + GPUI Kit 实现的 Windows 任务管理器，参考 KTaskManager 的界面与交互。",
-                                ),
+                                .child(i18n::tr(
+                                    "A Windows task manager built with Rust + GPUI Kit, following the UI and interactions of KTaskManager.",
+                                )),
                         )
                         .child(
                             div()
                                 .text_size(px(11.))
                                 .text_color(theme.muted_foreground)
-                                .child(format!(
-                                    "主机 {} · {} 逻辑处理器 · {} 内存",
-                                    self.snap.host_name,
-                                    self.snap.ncpus,
-                                    crate::format::bytes(self.snap.mem_total)
+                                .child(i18n::tr_args(
+                                    "Host {} · {} logical processors · {} memory",
+                                    &[
+                                        &self.snap.host_name,
+                                        &self.snap.ncpus.to_string(),
+                                        &crate::format::bytes(self.snap.mem_total),
+                                    ],
                                 )),
                         )
                         .child(
@@ -743,13 +876,17 @@ impl TaskManager {
                                 .gap_2()
                                 .child(
                                     Button::new("about-theme")
-                                        .label(if self.dark { "浅色主题" } else { "深色主题" })
+                                        .label(if self.dark {
+                                            i18n::tr("Light theme")
+                                        } else {
+                                            i18n::tr("Dark theme")
+                                        })
                                         .on_click(cx.listener(|this, _, _, cx| this.toggle_theme(cx))),
                                 )
                                 .child(
                                     Button::new("about-close")
                                         .primary()
-                                        .label("关闭")
+                                        .label(i18n::tr("Close"))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.about_open = false;
                                             cx.notify();
@@ -773,6 +910,23 @@ fn rail_button(theme: &Theme, icon: IconName, active: bool) -> Button {
         .when(active, |this| this.bg(theme.blue.opacity(0.14)))
         .w(px(40.))
         .h(px(40.))
+}
+
+pub(crate) const FONTS: [&str; 4] = [
+    "Microsoft YaHei UI",
+    "Segoe UI",
+    "Segoe UI Variable Text",
+    "Noto Sans SC",
+];
+
+fn apply_backdrop(window: &mut Window, backdrop: u8) {
+    let mode = match backdrop {
+        1 => WindowBackgroundAppearance::MicaBackdrop,
+        2 => WindowBackgroundAppearance::MicaAltBackdrop,
+        3 => WindowBackgroundAppearance::Blurred,
+        _ => WindowBackgroundAppearance::Opaque,
+    };
+    window.set_background_appearance(mode);
 }
 
 fn window_button(
@@ -808,7 +962,7 @@ fn window_button(
     /// task-manager table look: left-aligned labels, thin bottom border.
 pub(crate) fn list_header(
         theme: &Theme,
-        cols: &[(&str, f32)],
+        cols: impl IntoIterator<Item = (&'static str, f32)>,
     ) -> impl IntoElement {
         h_flex()
             .w_full()
@@ -817,9 +971,9 @@ pub(crate) fn list_header(
             .items_center()
             .border_b_1()
             .border_color(theme.border)
-            .children(cols.iter().map(|(label, w)| {
+            .children(cols.into_iter().map(|(label, w)| {
                 div()
-                    .w(px(*w))
+                    .w(px(w))
                     .flex_shrink_0()
                     .text_size(px(11.))
                     .text_color(theme.muted_foreground)
@@ -830,11 +984,13 @@ pub(crate) fn list_header(
 
     /// Expanded navigation panel opened from the hamburger, overlaying the page
     /// the way KTaskManager's sidebar does.
-    const OVERLAY_IDS: [&str; 6] = [
+    const OVERLAY_IDS: [&str; 8] = [
     "overlay-processes",
     "overlay-performance",
+    "overlay-apphistory",
     "overlay-startup",
     "overlay-services",
+    "overlay-users",
     "overlay-connections",
     "overlay-details",
 ];
@@ -947,7 +1103,7 @@ fn rail_overlay(this: &TaskManager, theme: &Theme, cx: &mut Context<TaskManager>
                         .child(div().h(px(1.)).mx_3().bg(theme.border))
                         .child(div().h(px(4.)))
                         .child(
-                            row("overlay-new-task", IconName::Plus, "运行新任务", false).on_mouse_down(
+                            row("overlay-new-task", IconName::Plus, i18n::tr("Run new task"), false).on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _, window, cx| {
                                     this.rail_expanded = false;
@@ -959,7 +1115,7 @@ fn rail_overlay(this: &TaskManager, theme: &Theme, cx: &mut Context<TaskManager>
                             row(
                                 "overlay-settings",
                                 IconName::Settings,
-                                "设置",
+                                i18n::tr("Settings"),
                                 current == Page::Settings,
                             )
                             .on_mouse_down(
@@ -976,26 +1132,34 @@ fn rail_overlay(this: &TaskManager, theme: &Theme, cx: &mut Context<TaskManager>
 
 impl Render for TaskManager {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.localize_tables(cx);
         let theme = cx.theme().clone();
         let page = match self.page {
             Page::Processes => self.render_processes(window, cx).into_any_element(),
             Page::Performance => self.render_performance(window, cx).into_any_element(),
+            Page::AppHistory => self.render_app_history(window, cx).into_any_element(),
             Page::Startup => self.render_startup(window, cx).into_any_element(),
             Page::Services => self.render_services(window, cx).into_any_element(),
+            Page::Users => self.render_users(window, cx).into_any_element(),
             Page::Connections => self.render_connections(window, cx).into_any_element(),
             Page::Details => self.render_details(window, cx).into_any_element(),
             Page::Settings => self.render_settings(window, cx).into_any_element(),
         };
 
-        div()
+        let root = div()
             .id("root")
             .size_full()
             .relative()
             .flex()
             .flex_col()
-            .bg(theme.background)
+            .bg(theme.background.opacity(if self.settings.backdrop == 0 {
+                1.0
+            } else {
+                0.72
+            }))
             .text_color(theme.foreground)
             .text_size(px(13.))
+            .font_weight(FontWeight(self.settings.font_weight))
             .child(self.render_titlebar(&theme, window, cx))
             .child(
                 h_flex()
@@ -1011,6 +1175,7 @@ impl Render for TaskManager {
             )
             .children(self.render_toast(&theme))
             .children(self.render_run_dialog(&theme, cx))
-            .children(self.render_about(&theme, cx))
+            .children(self.render_about(&theme, cx));
+        root
     }
 }

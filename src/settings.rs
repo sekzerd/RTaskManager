@@ -8,10 +8,30 @@ use serde::{Deserialize, Serialize};
 pub struct AppSettings {
     pub dark: bool,
     pub font_size: f32,
-    /// Page opened on launch, stored by its rail label (e.g. "进程").
+    /// Page opened on launch, stored by its language-independent id
+    /// (e.g. "processes").
     pub start_page: String,
     /// Sampling interval in milliseconds.
     pub refresh_ms: u64,
+    /// Index into `i18n::LANGUAGES`; 0 follows the system language.
+    #[serde(default)]
+    pub language: u32,
+    /// 0 solid, 1 Mica, 2 Mica Alt, 3 blurred.
+    #[serde(default)]
+    pub backdrop: u8,
+    #[serde(default = "default_font")]
+    pub font_family: String,
+    /// Body font weight (300/400/500/600).
+    #[serde(default = "default_weight")]
+    pub font_weight: f32,
+}
+
+fn default_weight() -> f32 {
+    400.0
+}
+
+fn default_font() -> String {
+    "Microsoft YaHei UI".to_string()
 }
 
 impl Default for AppSettings {
@@ -19,8 +39,12 @@ impl Default for AppSettings {
         Self {
             dark: false,
             font_size: 13.0,
-            start_page: "进程".to_string(),
+            start_page: "processes".to_string(),
             refresh_ms: 1000,
+            language: 0,
+            backdrop: 0,
+            font_family: default_font(),
+            font_weight: default_weight(),
         }
     }
 }
