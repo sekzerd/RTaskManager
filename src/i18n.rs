@@ -227,6 +227,12 @@ pub fn language_name(language: Language) -> &'static str {
 mod tests {
     use super::*;
 
+    /// `set_language` writes global state, and the test harness runs tests in
+    /// parallel: without this lock one test can switch the language while
+    /// another is asserting on it (the placeholder test saw a translated
+    /// count instead of its English template).
+    static LANGUAGE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn keys_of(index: usize) -> Vec<&'static str> {
         let mut keys: Vec<&'static str> = parsed(index).map.keys().copied().collect();
         keys.sort_unstable();
@@ -259,6 +265,7 @@ mod tests {
 
     #[test]
     fn english_returns_the_key_and_tables_translate() {
+        let _guard = LANGUAGE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_language(Language::English);
         assert_eq!(tr("Processes"), "Processes");
 
@@ -271,6 +278,7 @@ mod tests {
 
     #[test]
     fn placeholders_are_replaced_in_order() {
+        let _guard = LANGUAGE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_language(Language::English);
         assert_eq!(tr_args("Started: {}", &["cmd.exe"]), "Started: cmd.exe");
         assert_eq!(tr_args("{} processes", &["12"]), "12 processes");
