@@ -128,7 +128,7 @@ impl TaskManager {
             rows.push(
                 h_flex()
                     .id(SharedString::from(format!("user-{key}")))
-                    .h(px(44.))
+                    .h(px(36.))
                     .flex_shrink_0()
                     .items_center()
                     .gap_2()
@@ -411,7 +411,7 @@ impl TaskManager {
                     .into_any_element()
             });
         h_flex()
-            .h(px(32.))
+            .h(px(28.))
             .flex_shrink_0()
             .items_center()
             .gap_2()

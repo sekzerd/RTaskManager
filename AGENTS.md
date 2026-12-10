@@ -42,7 +42,7 @@ root (relative, bg = background)
 └─ overlays: toast / run-new-task / about
 ```
 
-Pages draw no page title (App history and Users do draw a heading); they lay a table straight into the content area. The process page uses `DataTable` (`with_size(44)`, `header_row_height(64)`); other pages draw rows themselves and share `list_header()`. Both tables are striped (`DataTable::stripe(true)`); the hand-drawn lists use `row_bg` / `row_hover` from `app.rs` for the same alternating tint. Startup, Services, Users, Connections and App history put a 288px detail panel (`pages/card.rs`, `side_panel`) to the right of the table; Processes and Details show the same card under the table for the selected row. Rail order: Processes, Performance, App history, Startup apps, Services, Users, Connections, Details; Settings sits at the bottom.
+The shell mirrors Windows 11 Task Manager: 52px title bar, 48px icon rail, white content area on a `#F3F3F3` shell, window default 920×700. The Processes page draws a 48px heading row (title + run/end/efficiency toolbar) then a `DataTable` (`with_size(28)`, `header_row_height(52)`); other pages draw rows themselves and share `list_header()`. The Details table is striped (`DataTable::stripe(true)`) and the hand-drawn lists use `row_bg` / `row_hover` from `app.rs`; the Processes table follows Task Manager instead (plain white rows, no separators, blue heat-washed resource cells). Startup, Services, Users, Connections and App history put a 288px detail panel (`pages/card.rs`, `side_panel`) to the right of the table; Processes and Details show the same card under the table for the selected row. Rail order: Processes, Performance, App history, Startup apps, Services, Users, Connections, Details; Settings sits at the bottom.
 
 ## 4. Traps you must know
 
@@ -59,9 +59,9 @@ Pages draw no page title (App history and Users do draw a heading); they lay a t
 11. **Table delegates**: data lives on `TableState::delegate()` / `delegate_mut()`, not on `TableState`. Row clicks arrive as `TableEvent::SelectRow`.
 12. **`when()`** needs `use gpui_kit::prelude::FluentBuilder as _;`; use `.font_weight(FontWeight::SEMIBOLD)` (there is no `font_semibold()`).
 13. **Scroll containers** need `.id("x").overflow_y_scroll()`; a bare `Div` has no scroll method.
-14. **Column widths must sum to the content width.** Fixed-width rows and `DataTable` columns do not shrink; a sum wider than the page pushes the rightmost column (and the window buttons) out of view. Check every header/row pair after widening a column.
+14. **Column widths must sum to the content width.** Fixed-width rows and `DataTable` columns do not shrink; a sum wider than the page pushes the rightmost column (and the window buttons) out of view. Check every header/row pair after widening a column. The 920×700 default leaves 872 logical px of content; the Processes columns (260/108/76/72/76/76/76/100) fit with room to spare.
 15. **`h_flex()` centres its children vertically.** A page wrapped as `h_flex().child(table_column).child(side_panel)` vertically centres the column: the heading, the header row and the first rows vanish and the list looks scrolled mid-way. Add `.items_stretch()` to the wrapper. `v_flex()` does not do this.
-16. **Screenshots on a scaled display need a DPI-aware capture process.** At 125 % a DPI-unaware script gets virtualised `GetWindowRect` values and `PrintWindow` then renders only the left ~80 % of the window: titlebar buttons and the rightmost columns look missing. Call `SetProcessDpiAwareness(2)` before `GetWindowRect`/`PrintWindow` and check that the bitmap is physical size (1280×840 logical → 1618×1059 here).
+16. **Screenshots on a scaled display need a DPI-aware capture process.** At 125 % a DPI-unaware script gets virtualised `GetWindowRect` values and `PrintWindow` then renders only the left ~80 % of the window: titlebar buttons and the rightmost columns look missing. Call `SetProcessDpiAwareness(2)` before `GetWindowRect`/`PrintWindow` and check that the bitmap is physical size (920×700 logical → 1168×884 here at 125%).
 
 ## 5. Data and grouping semantics
 

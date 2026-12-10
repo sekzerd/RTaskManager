@@ -35,9 +35,9 @@ fn main() {
             }),
             window_bounds: Some(WindowBounds::Windowed(Bounds {
                 origin: point(px(120.), px(80.)),
-                size: size(px(1280.), px(840.)),
+                size: size(px(920.), px(700.)),
             })),
-            window_min_size: Some(size(px(980.), px(620.))),
+            window_min_size: Some(size(px(880.), px(560.))),
             ..Default::default()
         };
 

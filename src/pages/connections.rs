@@ -66,7 +66,7 @@ impl TaskManager {
             let selected = selected_key.as_deref() == Some(row_key.as_str());
             h_flex()
                 .id(SharedString::from(format!("conn-row-{ix}")))
-                .h(px(38.))
+                .h(px(30.))
                 .flex_shrink_0()
                 .items_center()
                 .gap_2()

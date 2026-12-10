@@ -56,7 +56,7 @@ impl TaskManager {
             let selected = selected_key.as_deref() == Some(row_key.as_str());
             h_flex()
                 .id(SharedString::from(format!("startup-row-{ix}")))
-                .h(px(40.))
+                .h(px(34.))
                 .flex_shrink_0()
                 .items_center()
                 .gap_2()
@@ -169,6 +169,29 @@ impl TaskManager {
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
+                    .child(
+                        h_flex()
+                            .px_6()
+                            .pt_5()
+                            .pb_3()
+                            .gap_3()
+                            .items_center()
+                            .child(
+                                div()
+                                    .text_size(px(20.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(i18n::tr("Startup apps")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(theme.muted_foreground)
+                                    .child(i18n::tr_args(
+                                        "{} apps",
+                                        &[&items.len().to_string()],
+                                    )),
+                            ),
+                    )
                     .child(header)
                     .child(
                         v_flex()

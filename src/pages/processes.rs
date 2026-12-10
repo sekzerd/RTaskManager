@@ -25,7 +25,6 @@ pub enum RowKind {
     /// source text, translated at render time.
     Section {
         title: &'static str,
-        count: usize,
         expanded: bool,
     },
     /// Several processes of one executable shown as a single row.
@@ -110,26 +109,36 @@ impl ProcTable {
     pub fn new() -> Self {
         let columns = vec![
             Column::new("name", i18n::tr("Name"))
-                .width(px(360.))
-                .min_width(px(220.))
+                .width(px(260.))
+                .min_width(px(160.))
                 .sortable(),
-            Column::new("status", i18n::tr("Status")).width(px(170.)).sortable(),
+            Column::new("status", i18n::tr("Status")).width(px(108.)).sortable(),
             Column::new("cpu", i18n::tr("CPU"))
-                .width(px(100.))
+                .width(px(76.))
+                .paddings(gpui_kit::Edges { top: px(0.), bottom: px(0.), left: px(0.), right: px(6.) })
+                .text_right()
+                .sortable(),
+            Column::new("gpu", i18n::tr("GPU"))
+                .width(px(72.))
+                .paddings(gpui_kit::Edges { top: px(0.), bottom: px(0.), left: px(0.), right: px(6.) })
                 .text_right()
                 .sortable(),
             Column::new("mem", i18n::tr("Memory"))
-                .width(px(105.))
+                .width(px(76.))
+                .paddings(gpui_kit::Edges { top: px(0.), bottom: px(0.), left: px(0.), right: px(6.) })
                 .text_right()
                 .sortable(),
             Column::new("disk", i18n::tr("Disk"))
-                .width(px(105.))
+                .width(px(76.))
+                .paddings(gpui_kit::Edges { top: px(0.), bottom: px(0.), left: px(0.), right: px(6.) })
                 .text_right()
                 .sortable(),
-            Column::new("net", i18n::tr("Network")).width(px(95.)).text_right(),
-            Column::new("gpu", i18n::tr("GPU")).width(px(80.)).text_right(),
+            Column::new("net", i18n::tr("Network"))
+                .width(px(76.))
+                .paddings(gpui_kit::Edges { top: px(0.), bottom: px(0.), left: px(0.), right: px(6.) })
+                .text_right(),
             Column::new("power", i18n::tr("Power usage"))
-                .width(px(115.))
+                .width(px(100.))
                 .text_right()
                 .sortable(),
         ];
@@ -240,11 +249,7 @@ impl ProcTable {
             }
         }
 
-        rows.push(RowKind::Section {
-            title,
-            count: groups.len(),
-            expanded,
-        });
+        rows.push(RowKind::Section { title, expanded });
         if !expanded {
             return;
         }
@@ -382,13 +387,38 @@ impl ProcTable {
         }
     }
 
+    fn max_cpu(&self) -> f32 {
+        self.rows
+            .iter()
+            .map(|r| match r {
+                // Heat is relative to the busiest single process; including a
+                // group's sum would flatten every real row to the base tint.
+                RowKind::Proc { row, .. } => row.cpu,
+                _ => 0.0,
+            })
+            .fold(0.0, f32::max)
+            .max(0.001)
+    }
+
+    fn max_gpu(&self) -> f32 {
+        self.rows
+            .iter()
+            .map(|r| match r {
+                // Heat is relative to the busiest single process; including a
+                // group's sum would flatten every real row to the base tint.
+                RowKind::Proc { row, .. } => row.gpu,
+                _ => 0.0,
+            })
+            .fold(0.0, f32::max)
+            .max(0.001)
+    }
+
     fn max_mem(&self) -> u64 {
         self.rows
             .iter()
             .map(|r| match r {
                 RowKind::Proc { row, .. } => row.mem,
-                RowKind::Group { procs, .. } => procs.iter().map(|p| p.mem).sum(),
-                RowKind::Section { .. } => 0,
+                _ => 0,
             })
             .max()
             .unwrap_or(1)
@@ -400,8 +430,7 @@ impl ProcTable {
             .iter()
             .map(|r| match r {
                 RowKind::Proc { row, .. } => row.disk_total(),
-                RowKind::Group { procs, .. } => procs.iter().map(|p| p.disk_total()).sum(),
-                RowKind::Section { .. } => 0,
+                _ => 0,
             })
             .max()
             .unwrap_or(1)
@@ -468,15 +497,29 @@ fn app_tile(name: &str, cx: &App) -> impl IntoElement {
         .child(letter)
 }
 
-fn heat(value: u64, max: u64) -> Option<Hsla> {
-    let t = (value as f32 / max.max(1) as f32).min(1.0);
-    if t < 0.04 {
-        return None;
+/// Task Manager paints every CPU/GPU/memory/disk cell with a pale blue wash
+/// and deepens it in proportion to the value (the column's visible maximum),
+/// so an idle machine still shows the light base tint.
+fn heat_tint(t: f32) -> Hsla {
+    // Interpolate in RGB: Task Manager's light base #D6F1FF to its deepest
+    // #79CFFF. HSL interpolation shifts the hue and looks too weak.
+    let t = t.clamp(0.0, 1.0);
+    let lerp = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) / 255.0;
+    gpui_kit::Rgba {
+        r: lerp(214, 121),
+        g: lerp(241, 207),
+        b: 1.0,
+        a: 1.0,
     }
-    // Light blue wash that deepens with the value, like Task Manager's
-    // heat-mapped memory column.
-    let lightness = 0.965 - 0.075 * t.sqrt();
-    Some(hsla(220.0 / 360.0, 0.75, lightness, 1.0))
+    .into()
+}
+
+fn heat(value: u64, max: u64) -> Hsla {
+    heat_tint(value as f32 / max.max(1) as f32)
+}
+
+fn heat_f32(value: f32, max: f32) -> Hsla {
+    heat_tint(value / max.max(0.001))
 }
 
 impl TableDelegate for ProcTable {
@@ -501,6 +544,24 @@ impl TableDelegate for ProcTable {
     ) {
         self.sort_col = Some(col_ix);
         self.sort_desc = matches!(sort, ColumnSort::Descending);
+    }
+
+    fn render_tr(
+        &mut self,
+        row_ix: usize,
+        _: &mut Window,
+        _: &mut Context<TableState<Self>>,
+    ) -> Stateful<Div> {
+        // Task Manager's rows have no separator lines.
+        div()
+            .id(("proc-row", row_ix))
+            .border_color(gpui_kit::transparent_white())
+    }
+
+    /// Task Manager's header band is the same white as the rows; the theme's
+    /// default table head is a shade darker.
+    fn th_bg(&self, _col_ix: usize, cx: &App) -> Option<Background> {
+        Some(cx.theme().tokens.table.color.into())
     }
 
     fn render_th(
@@ -531,18 +592,18 @@ impl TableDelegate for ProcTable {
                 .gap_1()
                 .child(
                     div()
-                        .text_size(px(15.))
+                        .text_size(px(13.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(value),
                 )
-                .child(div().text_size(px(10.5)).text_color(muted).child(label))
+                .child(div().text_size(px(11.)).text_color(muted).child(label))
         } else {
             v_flex()
                 .h_full()
                 .pl_3()
                 .justify_center()
                 .gap_1()
-                .child(div().text_size(px(11.)).text_color(muted).child(label))
+                .child(div().text_size(px(11.5)).text_color(muted).child(label))
         }
     }
 
@@ -557,17 +618,14 @@ impl TableDelegate for ProcTable {
         let key = self.columns[col_ix].key.clone();
         let max_mem = self.max_mem();
         let max_disk = self.max_disk();
+        let max_cpu = self.max_cpu();
+        let max_gpu = self.max_gpu();
         let Some(row) = self.rows.get(row_ix) else {
             return div().into_any_element();
         };
 
         let cell: AnyElement = match row {
-            RowKind::Section {
-                title,
-                count,
-                expanded,
-                ..
-            } => {
+            RowKind::Section { title, expanded } => {
                 if key.as_ref() != "name" {
                     return div().into_any_element();
                 }
@@ -585,9 +643,9 @@ impl TableDelegate for ProcTable {
                     )
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(format!("{} ({count})", i18n::tr(*title))),
+                            .child(i18n::tr(*title).to_string()),
                     )
                     .into_any_element()
             }
@@ -618,31 +676,35 @@ impl TableDelegate for ProcTable {
                         .child(self.icon_for(procs.first().map(|p| p.exe.as_str()).unwrap_or(""), name, cx))
                         .child(
                             div()
-                                .text_size(px(13.))
+                                .text_size(px(12.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(format!("{name} ({})", procs.len())),
                         )
                         .into_any_element(),
                     "status" => efficiency_cell(efficiency, muted).into_any_element(),
-                    "cpu" => metric_cell(format::percent(cpu), cpu_color(cx, cpu), None)
-                        .into_any_element(),
+                    "cpu" => metric_cell(
+                        format::percent(cpu),
+                        cpu_color(cx, cpu),
+                        Some(heat_f32(cpu, max_cpu)),
+                    )
+                    .into_any_element(),
                     "mem" => metric_cell(
                         book::bytes_compact(mem),
                         cx.theme().foreground,
-                        heat(mem, max_mem),
+                        Some(heat(mem, max_mem)),
                     )
                     .into_any_element(),
                     "disk" => metric_cell(
                         book::rate_or_zero(disk),
                         muted,
-                        heat(disk, max_disk),
+                        Some(heat(disk, max_disk)),
                     )
                     .into_any_element(),
                     "net" => metric_cell("—".into(), muted, None).into_any_element(),
                     "gpu" => metric_cell(
                         format!("{:.1}%", gpu.min(100.0)),
                         muted,
-                        None,
+                        Some(heat_f32(gpu, max_gpu)),
                     )
                     .into_any_element(),
                     "power" => metric_cell(i18n::tr(power_label(cpu)).to_string(), muted, None)
@@ -658,7 +720,7 @@ impl TableDelegate for ProcTable {
                     .child(self.icon_for(&row.exe, &row.name, cx))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(px(12.5))
                             .child(if *child {
                                 row.name.clone()
                             } else {
@@ -670,26 +732,26 @@ impl TableDelegate for ProcTable {
                 "cpu" => metric_cell(
                     format::percent(row.cpu),
                     cpu_color(cx, row.cpu),
-                    None,
+                    Some(heat_f32(row.cpu, max_cpu)),
                 )
                 .into_any_element(),
                 "mem" => metric_cell(
                     book::bytes_compact(row.mem),
                     cx.theme().foreground,
-                    heat(row.mem, max_mem),
+                    Some(heat(row.mem, max_mem)),
                 )
                 .into_any_element(),
                 "disk" => metric_cell(
                     book::rate_or_zero(row.disk_total()),
                     muted,
-                    heat(row.disk_total(), max_disk),
+                    Some(heat(row.disk_total(), max_disk)),
                 )
                 .into_any_element(),
                 "net" => metric_cell("—".into(), muted, None).into_any_element(),
                 "gpu" => metric_cell(
                     format!("{:.1}%", row.gpu.min(100.0)),
                     muted,
-                    None,
+                    Some(heat_f32(row.gpu, max_gpu)),
                 )
                 .into_any_element(),
                 "power" => {
@@ -754,7 +816,7 @@ fn metric_cell(text: String, color: Hsla, bg: Option<Hsla>) -> impl IntoElement 
         .pr_4()
         .justify_end()
         .items_center()
-        .text_size(px(13.))
+        .text_size(px(12.5))
         .text_color(color);
     if let Some(bg) = bg {
         cell = cell.bg(bg);
@@ -804,25 +866,69 @@ impl TaskManager {
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
         let table = self.proc_table.clone();
-        let selected = {
-            let table = self.proc_table.read(cx);
-            table
-                .selected_row()
-                .and_then(|ix| table.delegate().proc_row_at(ix).cloned())
-        };
+        let selected_row = self.proc_table.read(cx).selected_row();
+        let selected = selected_row
+            .and_then(|ix| self.proc_table.read(cx).delegate().proc_row_at(ix).cloned());
+        let has_selection = selected_row.is_some();
+        let run = toolbar_button(&theme, "proc-run", IconName::Plus, i18n::tr("Run new task"), true)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.open_run_dialog(window, cx)),
+            );
+        let end = toolbar_button(
+            &theme,
+            "proc-end",
+            IconName::CircleX,
+            i18n::tr("End task"),
+            has_selection,
+        )
+        .when(has_selection, |this| {
+            this.on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.end_task(cx)),
+            )
+        });
+        let efficiency = toolbar_button(
+            &theme,
+            "proc-efficiency",
+            IconName::Ban,
+            i18n::tr("Efficiency mode"),
+            has_selection,
+        )
+        .when(has_selection, |this| {
+            this.on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.toggle_selected_efficiency(cx)),
+            )
+        });
+
         v_flex()
             .size_full()
             .min_w_0()
             .min_h_0()
             .child(
+                h_flex()
+                    .h(px(48.))
+                    .flex_shrink_0()
+                    .px_4()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_size(px(20.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(i18n::tr("Processes")),
+                    )
+                    .child(div().flex_1())
+                    .child(run)
+                    .child(end)
+                    .child(efficiency),
+            )
+            .child(
                 div().flex_1().min_w_0().min_h_0().child(
-                    // Striped like the Details table so both list pages share
-                    // the same row rhythm; the memory and disk heat cells paint
-                    // over the stripe where they apply.
                     gpui_kit::component::table::DataTable::new(&table)
-                        .with_size(px(44.))
-                        .header_row_height(px(64.))
-                        .stripe(true),
+                        .with_size(px(28.))
+                        .header_row_height(px(52.)),
                 ),
             )
             .when_some(selected, |this, p| {
@@ -834,6 +940,24 @@ impl TaskManager {
                         .child(self.process_card(&p, &theme)),
                 )
             })
+    }
+
+    /// Toggle efficiency mode on the selected process row.
+    pub(crate) fn toggle_selected_efficiency(&mut self, cx: &mut Context<Self>) {
+        let Some(ix) = self.proc_table.read(cx).selected_row() else {
+            return;
+        };
+        let table = self.proc_table.read(cx);
+        let Some(target) = table.delegate().menu_target(ix) else {
+            return;
+        };
+        let on = table
+            .delegate()
+            .row_at(ix)
+            .map(|p| !p.efficiency)
+            .unwrap_or(true);
+        drop(table);
+        self.proc_menu_action(RowAction::Efficiency(on), target, cx);
     }
 
     /// Compact version of the Details card for the selected process row.
@@ -1063,4 +1187,40 @@ impl TaskManager {
             }
         }
     }
+}
+
+/// A flat text-and-icon button for the page toolbar, like Task Manager's
+/// "Run new task / End task / Efficiency mode" actions.
+fn toolbar_button(
+    theme: &gpui_kit::component::Theme,
+    id: &'static str,
+    icon: IconName,
+    label: &'static str,
+    enabled: bool,
+) -> Stateful<Div> {
+    let color = if enabled {
+        theme.foreground.opacity(0.9)
+    } else {
+        theme.muted_foreground.opacity(0.5)
+    };
+    let mut button = div()
+        .id(id)
+        .h(px(28.))
+        .px_2()
+        .gap_1()
+        .flex()
+        .items_center()
+        .rounded(px(4.))
+        .text_size(px(12.))
+        .text_color(color)
+        .when(enabled, |this| {
+            this.cursor_pointer()
+                .hover(move |this| this.bg(theme.foreground.opacity(0.06)))
+        })
+        .child(Icon::new(icon).size(px(14.)).text_color(color))
+        .child(div().child(label));
+    if !enabled {
+        button = button.opacity(0.6);
+    }
+    button
 }

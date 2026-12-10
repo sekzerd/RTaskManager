@@ -49,7 +49,7 @@ impl TaskManager {
             let selected = selected_key.as_deref() == Some(name.as_str());
             h_flex()
                 .id(SharedString::from(format!("service-row-{ix}")))
-                .h(px(42.))
+                .h(px(32.))
                 .flex_shrink_0()
                 .items_center()
                 .gap_2()

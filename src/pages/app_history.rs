@@ -106,7 +106,7 @@ impl TaskManager {
             let selected = selected_key.as_deref() == Some(row_key.as_str());
             h_flex()
                 .id(SharedString::from(format!("history-row-{ix}")))
-                .h(px(40.))
+                .h(px(34.))
                 .flex_shrink_0()
                 .items_center()
                 .gap_2()

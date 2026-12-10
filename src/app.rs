@@ -190,8 +190,8 @@ impl TaskManager {
             let theme = Theme::global_mut(cx);
             theme.font_family = loaded.font_family.clone().into();
             theme.font_size = px(loaded.font_size);
-            theme.colors.background = hsla(240.0 / 360.0, 0.33, 0.965, 1.0);
-            theme.colors.border = hsla(240.0 / 360.0, 0.12, 0.89, 1.0);
+            theme.colors.background = hsla(0.0, 0.0, 0.953, 1.0);
+            theme.colors.border = hsla(0.0, 0.0, 0.89, 1.0);
         }
         apply_backdrop(window, loaded.backdrop);
 
@@ -512,7 +512,7 @@ impl TaskManager {
         cx.notify();
     }
 
-    fn open_run_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_run_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.run_dialog.is_some() {
             return;
         }
@@ -599,34 +599,34 @@ impl TaskManager {
                     .items_center()
                     .child(
                         div()
-                            .size(px(20.))
-                            .rounded(px(4.))
+                            .size(px(16.))
+                            .rounded(px(3.))
                             .bg(theme.blue)
                             .flex()
                             .items_center()
                             .justify_center()
                             .child(
                                 Icon::new(IconName::LayoutDashboard)
-                                    .size(px(13.))
+                                    .size(px(11.))
                                     .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
                             ),
                     )
-                    .child(div().text_size(px(12.5)).child(i18n::tr("Task Manager"))),
+                    .child(div().text_size(px(12.)).child(i18n::tr("Task Manager"))),
             )
             .child(
                 div()
                     .absolute()
                     .left_0()
                     .right_0()
-                    .top(px(8.))
+                    .top(px(10.))
                     .flex()
                     .justify_center()
                     .child(
                         h_flex()
-                            .w(px(520.))
-                            .h(px(36.))
-                            .px_3()
-                            .rounded(px(6.))
+                            .w(px(330.))
+                            .h(px(32.))
+                            .px_2()
+                            .rounded(px(4.))
                             .bg(theme.secondary.opacity(0.5))
                             .items_center()
                             .child(Input::new(&self.search).appearance(false)),
@@ -641,14 +641,14 @@ impl TaskManager {
             div()
                 .id(("rail-item", page as usize))
                 .relative()
-                .w(px(48.))
-                .h(px(44.))
+                .w(px(40.))
+                .h(px(40.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(6.))
+                .rounded(px(4.))
                 .cursor_pointer()
-                .when(active, |d| d.bg(theme.blue.opacity(0.13)))
+                .when(active, |d| d.bg(hsla(0.0, 0.0, 0.918, 1.0)))
                 .hover(|d| d.bg(theme.foreground.opacity(0.05)))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -656,17 +656,21 @@ impl TaskManager {
                 )
                 .child(
                     Icon::new(page.icon())
-                        .size(px(19.))
-                        .text_color(if active { theme.blue } else { theme.foreground.opacity(0.65) }),
+                        .size(px(18.))
+                        .text_color(if active {
+                            theme.foreground
+                        } else {
+                            theme.foreground.opacity(0.65)
+                        }),
                 )
                 .when(active, |d| {
                     d.child(
                         div()
                             .absolute()
-                            .left(px(-10.))
+                            .left(px(0.))
                             .top(px(10.))
                             .w(px(3.))
-                            .h(px(24.))
+                            .h(px(20.))
                             .rounded_r(px(2.))
                             .bg(theme.blue),
                     )
@@ -679,17 +683,17 @@ impl TaskManager {
         }
 
         v_flex()
-            .w(px(64.))
+            .w(px(48.))
             .flex_shrink_0()
             .h_full()
             .items_center()
-            .pt_2()
-            .gap_1()
+            .pt_1()
+            .gap_0()
             .child(
                 div()
                     .id("rail-menu")
-                    .w(px(48.))
-                    .h(px(44.))
+                    .w(px(40.))
+                    .h(px(40.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -704,56 +708,33 @@ impl TaskManager {
                     )
                     .child(
                         Icon::new(IconName::Menu)
-                            .size(px(19.))
+                            .size(px(18.))
                             .text_color(theme.foreground.opacity(0.65)),
                     ),
             )
             .child(div().h(px(4.)))
             .children(nav)
             .child(div().flex_1())
-            .child(div().w(px(40.)).h(px(1.)).bg(theme.border))
-            .child(div().h(px(6.)))
-            .child(
-                div()
-                    .id("rail-plus")
-                    .w(px(48.))
-                    .h(px(44.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .hover(|d| d.bg(theme.foreground.opacity(0.05)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, window, cx| this.open_run_dialog(window, cx)),
-                    )
-                    .child(
-                        Icon::new(IconName::Plus)
-                            .size(px(19.))
-                            .text_color(theme.foreground.opacity(0.65)),
-                    ),
-            )
             .child(
                 div()
                     .id("rail-settings")
-                    .w(px(48.))
-                    .h(px(44.))
+                    .w(px(40.))
+                    .h(px(40.))
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .when(current == Page::Settings, |d| d.bg(theme.blue.opacity(0.13)))
+                    .when(current == Page::Settings, |d| d.bg(hsla(0.0, 0.0, 0.918, 1.0)))
                     .hover(|d| d.bg(theme.foreground.opacity(0.05)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| this.select_page(Page::Settings, cx)),
                     )
                     .child(
-                        Icon::new(IconName::Settings).size(px(19.)).text_color(
+                        Icon::new(IconName::Settings).size(px(18.)).text_color(
                             if current == Page::Settings {
-                                theme.blue
+                                theme.foreground
                             } else {
                                 theme.foreground.opacity(0.65)
                             },
@@ -988,7 +969,7 @@ pub(crate) fn list_header(
         h_flex()
             .w_full()
             .min_w_0()
-            .h(px(38.))
+            .h(px(34.))
             .flex_shrink_0()
             .px_3()
             .items_center()
@@ -1235,7 +1216,15 @@ impl Render for TaskManager {
                     .overflow_hidden()
                     .items_stretch()
                     .child(self.render_rail(&theme, cx))
-                    .child(div().flex_1().min_w_0().min_h_0().overflow_hidden().child(page))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .overflow_hidden()
+                            .bg(theme.tokens.table)
+                            .child(page),
+                    )
                     .children(rail_overlay(self, &theme, cx)),
             )
             .children(self.render_toast(&theme))
