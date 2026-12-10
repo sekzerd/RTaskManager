@@ -1,0 +1,1016 @@
+//! Application shell — a Win11 Task Manager style window: custom title bar with
+//! the search box, an icon-only navigation rail, pages without chrome, and the
+//! background sampling loop.
+
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::Receiver;
+use std::sync::Arc;
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{
+    h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
+    Theme, ThemeMode,
+    button::{Button, ButtonVariants as _},
+    input::{Input, InputEvent, InputState},
+    table::{TableEvent, TableState},
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{Animation, AnimationExt};
+use gpui_kit::*;
+
+use crate::pages::details::DetailTable;
+use crate::pages::performance::PerfTab;
+use crate::pages::processes::ProcTable;
+use crate::sampler::{ProcRow, Sampler, Snapshot};
+use crate::settings::{self, AppSettings};
+use crate::win::ConnInfo;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Processes,
+    Performance,
+    Startup,
+    Services,
+    Connections,
+    Details,
+    Settings,
+}
+
+impl Page {
+    pub(crate) const ALL: [Page; 6] = [
+        Page::Processes,
+        Page::Performance,
+        Page::Startup,
+        Page::Services,
+        Page::Connections,
+        Page::Details,
+    ];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Page::Processes => "进程",
+            Page::Performance => "性能",
+            Page::Startup => "启动应用",
+            Page::Services => "服务",
+            Page::Connections => "连接",
+            Page::Details => "详细信息",
+            Page::Settings => "设置",
+        }
+    }
+
+    pub(crate) fn from_label(label: &str) -> Page {
+        Page::ALL
+            .into_iter()
+            .find(|p| p.label() == label)
+            .unwrap_or(Page::Processes)
+    }
+
+    fn icon(self) -> IconName {
+        match self {
+            Page::Processes => IconName::LayoutDashboard,
+            Page::Performance => IconName::ChartPie,
+            Page::Startup => IconName::Play,
+            Page::Services => IconName::Settings2,
+            Page::Connections => IconName::Globe,
+            Page::Details => IconName::FileText,
+            Page::Settings => IconName::Settings,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ChartPoint {
+    pub x: String,
+    pub y: f64,
+}
+
+pub struct TaskManager {
+    pub snap: Snapshot,
+    pub page: Page,
+    pub group_mode: bool,
+    pub paused: bool,
+    pub dark: bool,
+    pub search_query: String,
+    pub search: Entity<InputState>,
+    pub proc_table: Entity<TableState<ProcTable>>,
+    pub detail_table: Entity<TableState<DetailTable>>,
+    pub selected_pid: Option<u32>,
+    pub perf_tab: PerfTab,
+    pub font_size: f32,
+    pub start_page_label: String,
+    pub rail_expanded: bool,
+    pub settings: AppSettings,
+    pub refresh: Arc<std::sync::atomic::AtomicU64>,
+    pub history_cpu: Vec<f32>,
+    pub history_mem: Vec<f32>,
+    pub history_disk: Vec<f32>,
+    pub history_net: Vec<f32>,
+    pub startup: Vec<crate::win::StartupItem>,
+    pub services: Vec<crate::win::ServiceItem>,
+    pub service_filter: String,
+    pub connections: Vec<ConnInfo>,
+    pub run_dialog: Option<Entity<InputState>>,
+    pub about_open: bool,
+    pub toast: Option<(String, bool)>,
+    pub icons: HashMap<String, Arc<RenderImage>>,
+    pub icon_miss: std::collections::HashSet<String>,
+    sample_rx: Option<Receiver<Snapshot>>,
+    kick: Arc<AtomicBool>,
+    last_toast: Instant,
+}
+
+impl TaskManager {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let loaded = settings::load();
+        let loaded_dark = loaded.dark;
+        Theme::change(
+            if loaded.dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            None,
+            cx,
+        );
+        {
+            let theme = Theme::global_mut(cx);
+            theme.font_family = "Microsoft YaHei UI".into();
+            theme.font_size = px(loaded.font_size);
+            theme.colors.background = hsla(240.0 / 360.0, 0.33, 0.965, 1.0);
+            theme.colors.border = hsla(240.0 / 360.0, 0.12, 0.89, 1.0);
+        }
+
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("键入要搜索的名称、发布者 或 PID"));
+        cx.subscribe(&search, |this, _, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) {
+                this.search_query = this.search.read(cx).value().to_string();
+                this.sync_proc_rows(cx);
+                this.sync_detail_rows(cx);
+                cx.notify();
+            }
+        })
+        .detach();
+
+        let proc_table = cx.new(|cx| {
+            TableState::new(ProcTable::new(), window, cx)
+                .sortable(true)
+                .row_selectable(true)
+        });
+        cx.subscribe(&proc_table, |this, _, ev: &TableEvent, cx| match ev {
+            TableEvent::SelectRow(ix) => this.handle_proc_row_click(*ix, cx),
+            TableEvent::DoubleClickedRow(ix) => {
+                if let Some(p) = this.proc_table.read(cx).delegate().row_at(*ix).cloned() {
+                    let _ = crate::win::open_file_location(&p.exe);
+                }
+            }
+            _ => {}
+        })
+        .detach();
+
+        let detail_table = cx.new(|cx| {
+            TableState::new(DetailTable::new(), window, cx)
+                .sortable(true)
+                .row_selectable(true)
+        });
+
+        let mut this = Self {
+            snap: Snapshot::default(),
+            page: match std::env::var("RTM_PAGE").ok().as_deref() {
+                Some("performance") => Page::Performance,
+                Some("startup") => Page::Startup,
+                Some("services") => Page::Services,
+                Some("connections") => Page::Connections,
+                Some("details") => Page::Details,
+                Some("settings") => Page::Settings,
+                None => Page::from_label(&loaded.start_page),
+                _ => Page::Processes,
+            },
+            group_mode: true,
+            paused: false,
+            dark: loaded_dark,
+            search_query: String::new(),
+            search,
+            proc_table,
+            detail_table,
+            selected_pid: None,
+            perf_tab: PerfTab::Cpu,
+            font_size: 13.0,
+            start_page_label: loaded.start_page.clone(),
+            rail_expanded: std::env::var_os("RTM_RAIL").is_some(),
+            refresh: Arc::new(std::sync::atomic::AtomicU64::new(loaded.refresh_ms.max(200))),
+            settings: loaded,
+            history_cpu: Vec::new(),
+            history_mem: Vec::new(),
+            history_disk: Vec::new(),
+            history_net: Vec::new(),
+            startup: Vec::new(),
+            services: Vec::new(),
+            service_filter: String::new(),
+            connections: Vec::new(),
+            run_dialog: None,
+            about_open: false,
+            toast: None,
+            icons: HashMap::new(),
+            icon_miss: std::collections::HashSet::new(),
+            sample_rx: None,
+            kick: Arc::new(AtomicBool::new(false)),
+            last_toast: Instant::now(),
+        };
+
+        this.start_sampler(cx);
+        this.reload_startup(cx);
+        this.reload_services(cx);
+        this.reload_connections(cx);
+        this
+    }
+
+    fn start_sampler(&mut self, cx: &mut Context<Self>) {
+        let (tx, rx) = std::sync::mpsc::channel::<Snapshot>();
+        self.sample_rx = Some(rx);
+        let kick = self.kick.clone();
+        let interval = self.refresh.clone();
+        std::thread::spawn(move || {
+            let mut sampler = Sampler::new();
+            let mut last = Instant::now() - Duration::from_secs(5);
+            loop {
+                std::thread::sleep(Duration::from_millis(120));
+                let kicked = kick.swap(false, std::sync::atomic::Ordering::Relaxed);
+                let period = Duration::from_millis(
+                    interval.load(std::sync::atomic::Ordering::Relaxed).max(200),
+                );
+                if !kicked && last.elapsed() < period {
+                    continue;
+                }
+                last = Instant::now();
+                if tx.send(sampler.sample()).is_err() {
+                    break;
+                }
+            }
+        });
+
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(180))
+                .await;
+            let received = this.update(cx, |this, cx| {
+                let mut last = None;
+                if let Some(rx) = this.sample_rx.as_ref() {
+                    while let Ok(snapshot) = rx.try_recv() {
+                        last = Some(snapshot);
+                    }
+                }
+                if let Some(snapshot) = last {
+                    this.on_snapshot(snapshot, cx);
+                }
+            });
+            if received.is_err() {
+                break;
+            }
+        })
+        .detach();
+    }
+
+    pub fn on_snapshot(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
+        if self.paused {
+            return;
+        }
+        let disk = snapshot.disk_percent();
+        self.history_cpu.push(snapshot.cpu_total);
+        self.history_mem.push(snapshot.mem_percent());
+        self.history_disk.push(disk);
+        self.history_net.push(snapshot.net_rx_rate() as f32);
+        for h in [
+            &mut self.history_cpu,
+            &mut self.history_mem,
+            &mut self.history_disk,
+            &mut self.history_net,
+        ] {
+            if h.len() > 60 {
+                let excess = h.len() - 60;
+                h.drain(0..excess);
+            }
+        }
+        self.snap = snapshot;
+        self.sync_proc_rows(cx);
+        self.sync_detail_rows(cx);
+        if self.page == Page::Connections {
+            self.reload_connections(cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_refresh_ms(&mut self, ms: u64, cx: &mut Context<Self>) {
+        self.settings.refresh_ms = ms;
+        self.refresh
+            .store(ms, std::sync::atomic::Ordering::Relaxed);
+        settings::save(&self.settings);
+        self.toast(format!("刷新速度：{} 毫秒", ms), false, cx);
+    }
+
+    pub(crate) fn set_start_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.settings.start_page = page.label().to_string();
+        self.start_page_label = page.label().to_string();
+        settings::save(&self.settings);
+        cx.notify();
+    }
+
+    pub(crate) fn set_font_size(&mut self, size: f32, cx: &mut Context<Self>) {
+        let size = size.clamp(9.0, 18.0);
+        self.settings.font_size = size;
+        self.font_size = size;
+        Theme::global_mut(cx).font_size = px(size);
+        settings::save(&self.settings);
+        cx.notify();
+    }
+
+    pub(crate) fn refresh_now(&mut self, cx: &mut Context<Self>) {
+        self.kick.store(true, std::sync::atomic::Ordering::Relaxed);
+        cx.notify();
+    }
+
+    pub(crate) fn toast(&mut self, message: impl Into<String>, error: bool, cx: &mut Context<Self>) {
+        self.toast = Some((message.into(), error));
+        self.last_toast = Instant::now();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(3))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.last_toast.elapsed() >= Duration::from_secs(3) {
+                    this.toast = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn toggle_theme(&mut self, cx: &mut Context<Self>) {
+        self.dark = !self.dark;
+        self.settings.dark = self.dark;
+        settings::save(&self.settings);
+        Theme::change(
+            if self.dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            None,
+            cx,
+        );
+        cx.notify();
+    }
+
+    fn open_run_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.run_dialog.is_some() {
+            return;
+        }
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("输入命令、程序路径或 URL，然后按回车")
+        });
+        cx.subscribe(&input, |this, _, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                this.run_task(cx);
+            }
+        })
+        .detach();
+        self.run_dialog = Some(input);
+        cx.notify();
+    }
+
+    fn run_task(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.run_dialog.clone() else {
+            return;
+        };
+        let command = input.read(cx).value().to_string();
+        match crate::win::run_new_task(&command) {
+            Ok(()) => {
+                self.run_dialog = None;
+                self.toast(format!("已启动: {command}"), false, cx);
+            }
+            Err(e) => self.toast(e, true, cx),
+        }
+    }
+
+    fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.page = page;
+        match page {
+            Page::Startup => self.reload_startup(cx),
+            Page::Services => self.reload_services(cx),
+            Page::Connections => self.reload_connections(cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn render_titlebar(&self, theme: &Theme, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let right_buttons = h_flex()
+            .absolute()
+            .right_0()
+            .top_0()
+            .h(px(52.))
+            .items_center()
+            .child(window_button(
+                IconName::Minus,
+                theme,
+                false,
+                move |window, _| window.minimize_window(),
+            ))
+            .child(window_button(
+                IconName::Square,
+                theme,
+                false,
+                move |window, _| window.zoom_window(),
+            ))
+            .child(window_button(IconName::Close, theme, true, move |_, cx: &mut App| {
+                cx.quit()
+            }));
+
+        div()
+            .relative()
+            .h(px(52.))
+            .flex_shrink_0()
+            .w_full()
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
+            .child(
+                h_flex()
+                    .h_full()
+                    .pl_3()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .size(px(20.))
+                            .rounded(px(4.))
+                            .bg(theme.blue)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                Icon::new(IconName::LayoutDashboard)
+                                    .size(px(13.))
+                                    .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
+                            ),
+                    )
+                    .child(div().text_size(px(12.5)).child("任务管理器")),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(8.))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        h_flex()
+                            .w(px(520.))
+                            .h(px(36.))
+                            .px_3()
+                            .rounded(px(6.))
+                            .bg(theme.secondary.opacity(0.5))
+                            .items_center()
+                            .child(Input::new(&self.search).appearance(false)),
+                    ),
+            )
+            .child(right_buttons)
+    }
+
+    fn render_rail(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let current = self.page;
+        let nav_item = |page: Page, active: bool, cx: &mut Context<Self>| {
+            div()
+                .id(("rail-item", page as usize))
+                .relative()
+                .w(px(48.))
+                .h(px(44.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(6.))
+                .cursor_pointer()
+                .when(active, |d| d.bg(theme.blue.opacity(0.13)))
+                .hover(|d| d.bg(theme.foreground.opacity(0.05)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| this.select_page(page, cx)),
+                )
+                .child(
+                    Icon::new(page.icon())
+                        .size(px(19.))
+                        .text_color(if active { theme.blue } else { theme.foreground.opacity(0.65) }),
+                )
+                .when(active, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .left(px(-10.))
+                            .top(px(10.))
+                            .w(px(3.))
+                            .h(px(24.))
+                            .rounded_r(px(2.))
+                            .bg(theme.blue),
+                    )
+                })
+        };
+
+        let mut nav: Vec<AnyElement> = Vec::new();
+        for page in Page::ALL {
+            nav.push(nav_item(page, page == current, cx).into_any_element());
+        }
+
+        v_flex()
+            .w(px(64.))
+            .flex_shrink_0()
+            .h_full()
+            .items_center()
+            .pt_2()
+            .gap_1()
+            .child(
+                div()
+                    .id("rail-menu")
+                    .w(px(48.))
+                    .h(px(44.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme.foreground.opacity(0.05)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.rail_expanded = !this.rail_expanded;
+                            cx.notify();
+                        }),
+                    )
+                    .child(
+                        Icon::new(IconName::Menu)
+                            .size(px(19.))
+                            .text_color(theme.foreground.opacity(0.65)),
+                    ),
+            )
+            .child(div().h(px(4.)))
+            .children(nav)
+            .child(div().flex_1())
+            .child(div().w(px(40.)).h(px(1.)).bg(theme.border))
+            .child(div().h(px(6.)))
+            .child(
+                div()
+                    .id("rail-plus")
+                    .w(px(48.))
+                    .h(px(44.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme.foreground.opacity(0.05)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| this.open_run_dialog(window, cx)),
+                    )
+                    .child(
+                        Icon::new(IconName::Plus)
+                            .size(px(19.))
+                            .text_color(theme.foreground.opacity(0.65)),
+                    ),
+            )
+            .child(
+                div()
+                    .id("rail-settings")
+                    .w(px(48.))
+                    .h(px(44.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .when(current == Page::Settings, |d| d.bg(theme.blue.opacity(0.13)))
+                    .hover(|d| d.bg(theme.foreground.opacity(0.05)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| this.select_page(Page::Settings, cx)),
+                    )
+                    .child(
+                        Icon::new(IconName::Settings).size(px(19.)).text_color(
+                            if current == Page::Settings {
+                                theme.blue
+                            } else {
+                                theme.foreground.opacity(0.65)
+                            },
+                        ),
+                    ),
+            )
+            .child(div().h(px(8.)))
+    }
+
+    fn render_toast(&self, theme: &Theme) -> Option<impl IntoElement> {
+        let (message, error) = self.toast.clone()?;
+        Some(
+            div()
+                .absolute()
+                .bottom(px(28.))
+                .left(px(0.))
+                .right(px(0.))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .px_4()
+                        .py_2()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(if error { theme.danger } else { theme.border })
+                        .bg(theme.popover)
+                        .shadow_lg()
+                        .text_size(px(12.))
+                        .text_color(if error { theme.danger } else { theme.foreground })
+                        .child(message),
+                ),
+        )
+    }
+
+    fn render_run_dialog(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let input = self.run_dialog.clone()?;
+        Some(
+            div()
+                .id("run-dialog-overlay")
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(hsla(0.0, 0.0, 0.0, 0.28))
+                .child(
+                    v_flex()
+                        .w(px(520.))
+                        .gap_3()
+                        .p_5()
+                        .rounded(px(10.))
+                        .bg(theme.popover)
+                        .border_1()
+                        .border_color(theme.border)
+                        .shadow_xl()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(Icon::new(IconName::SquareTerminal).size(px(16.)))
+                                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("运行新任务")),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(theme.muted_foreground)
+                                .child("以当前用户权限创建新进程，支持程序路径、参数或 URL。"),
+                        )
+                        .child(Input::new(&input))
+                        .child(
+                            h_flex()
+                                .justify_end()
+                                .gap_2()
+                                .child(
+                                    Button::new("run-cancel")
+                                        .label("取消")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.run_dialog = None;
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("run-confirm")
+                                        .primary()
+                                        .label("运行")
+                                        .on_click(cx.listener(|this, _, _, cx| this.run_task(cx))),
+                                ),
+                        ),
+                ),
+        )
+    }
+
+    fn render_about(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if !self.about_open {
+            return None;
+        }
+        Some(
+            div()
+                .id("about-overlay")
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(hsla(0.0, 0.0, 0.0, 0.28))
+                .child(
+                    v_flex()
+                        .w(px(420.))
+                        .gap_3()
+                        .p_5()
+                        .rounded(px(10.))
+                        .bg(theme.popover)
+                        .border_1()
+                        .border_color(theme.border)
+                        .shadow_xl()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("RTaskManager"))
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme.muted_foreground)
+                                .child(
+                                    "Rust + GPUI Kit 实现的 Windows 任务管理器，参考 KTaskManager 的界面与交互。",
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(theme.muted_foreground)
+                                .child(format!(
+                                    "主机 {} · {} 逻辑处理器 · {} 内存",
+                                    self.snap.host_name,
+                                    self.snap.ncpus,
+                                    crate::format::bytes(self.snap.mem_total)
+                                )),
+                        )
+                        .child(
+                            h_flex()
+                                .justify_end()
+                                .gap_2()
+                                .child(
+                                    Button::new("about-theme")
+                                        .label(if self.dark { "浅色主题" } else { "深色主题" })
+                                        .on_click(cx.listener(|this, _, _, cx| this.toggle_theme(cx))),
+                                )
+                                .child(
+                                    Button::new("about-close")
+                                        .primary()
+                                        .label("关闭")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.about_open = false;
+                                            cx.notify();
+                                        })),
+                                ),
+                        ),
+                ),
+        )
+    }
+}
+
+fn rail_button(theme: &Theme, icon: IconName, active: bool) -> Button {
+    Button::new(SharedString::from(format!("rail-{icon:?}")))
+        .ghost()
+        .compact()
+        .icon(
+            Icon::new(icon)
+                .size(px(18.))
+                .text_color(if active { theme.blue } else { theme.muted_foreground }),
+        )
+        .when(active, |this| this.bg(theme.blue.opacity(0.14)))
+        .w(px(40.))
+        .h(px(40.))
+}
+
+fn window_button(
+    icon: IconName,
+    theme: &Theme,
+    danger: bool,
+    action: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let hover_bg = if danger {
+        hsla(0.0, 0.78, 0.52, 1.0)
+    } else {
+        theme.foreground.opacity(0.09)
+    };
+    let fg = if danger {
+        theme.foreground.opacity(0.85)
+    } else {
+        theme.foreground.opacity(0.72)
+    };
+    div()
+        .w(px(40.))
+        .h(px(52.))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .hover(move |s| s.bg(hover_bg))
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| action(window, cx))
+        .child(Icon::new(icon).size(px(12.)).text_color(fg))
+}
+
+
+    /// A simple column header band shared by the list pages, matching the
+    /// task-manager table look: left-aligned labels, thin bottom border.
+pub(crate) fn list_header(
+        theme: &Theme,
+        cols: &[(&str, f32)],
+    ) -> impl IntoElement {
+        h_flex()
+            .w_full()
+            .h(px(38.))
+            .px_3()
+            .items_center()
+            .border_b_1()
+            .border_color(theme.border)
+            .children(cols.iter().map(|(label, w)| {
+                div()
+                    .w(px(*w))
+                    .flex_shrink_0()
+                    .text_size(px(11.))
+                    .text_color(theme.muted_foreground)
+                    .child(label.to_string())
+            }))
+    }
+
+
+    /// Expanded navigation panel opened from the hamburger, overlaying the page
+    /// the way KTaskManager's sidebar does.
+    const OVERLAY_IDS: [&str; 6] = [
+    "overlay-processes",
+    "overlay-performance",
+    "overlay-startup",
+    "overlay-services",
+    "overlay-connections",
+    "overlay-details",
+];
+
+fn rail_overlay(this: &TaskManager, theme: &Theme, cx: &mut Context<TaskManager>) -> Option<impl IntoElement> {
+        if !this.rail_expanded {
+            return None;
+        }
+        let current = this.page;
+
+        let row = |id: &'static str, icon: IconName, label: &str, active: bool| {
+            div()
+                .id(id)
+                .relative()
+                .h(px(46.))
+                .w_full()
+                .px_3()
+                .flex()
+                .items_center()
+                .gap_3()
+                .rounded(px(6.))
+                .cursor_pointer()
+                .when(active, |d| d.bg(theme.blue.opacity(0.10)))
+                .hover(|d| d.bg(theme.foreground.opacity(0.05)))
+                .child(
+                    Icon::new(icon)
+                        .size(px(18.))
+                        .text_color(if active {
+                            theme.blue
+                        } else {
+                            theme.foreground.opacity(0.72)
+                        }),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .when(active, |d| d.font_weight(FontWeight::MEDIUM))
+                        .child(label.to_string()),
+                )
+                .when(active, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .left(px(-8.))
+                            .top(px(12.))
+                            .w(px(3.))
+                            .h(px(22.))
+                            .rounded_r(px(2.))
+                            .bg(theme.blue),
+                    )
+                })
+        };
+
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for page in Page::ALL {
+            let active = page == current;
+            rows.push(
+                row(OVERLAY_IDS[page as usize], page.icon(), page.label(), active)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            this.rail_expanded = false;
+                            this.select_page(page, cx);
+                        }),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .child(
+                    div()
+                        .id("rail-catcher")
+                        .absolute()
+                        .inset_0()
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            this.rail_expanded = false;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    v_flex()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(px(300.))
+                        .overflow_hidden()
+                        .px_2()
+                        .py_2()
+                        .gap_0()
+                        .bg(theme.popover.opacity(0.97))
+                        .border_r_1()
+                        .border_color(theme.border)
+                        .shadow_lg()
+                        .with_animation(
+                            "rail-panel",
+                            Animation::new(std::time::Duration::from_millis(180))
+                                .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
+                            |el, delta| {
+                                el.w(px(300.0 * delta))
+                                    .opacity(0.35 + 0.65 * delta)
+                            },
+                        )
+                        .children(rows)
+                        .child(div().flex_1())
+                        .child(div().h(px(1.)).mx_3().bg(theme.border))
+                        .child(div().h(px(4.)))
+                        .child(
+                            row("overlay-new-task", IconName::Plus, "运行新任务", false).on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, window, cx| {
+                                    this.rail_expanded = false;
+                                    this.open_run_dialog(window, cx);
+                                }),
+                            ),
+                        )
+                        .child(
+                            row(
+                                "overlay-settings",
+                                IconName::Settings,
+                                "设置",
+                                current == Page::Settings,
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    this.rail_expanded = false;
+                                    this.select_page(Page::Settings, cx);
+                                }),
+                            ),
+                        ),
+                ),
+        )
+    }
+
+impl Render for TaskManager {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let page = match self.page {
+            Page::Processes => self.render_processes(window, cx).into_any_element(),
+            Page::Performance => self.render_performance(window, cx).into_any_element(),
+            Page::Startup => self.render_startup(window, cx).into_any_element(),
+            Page::Services => self.render_services(window, cx).into_any_element(),
+            Page::Connections => self.render_connections(window, cx).into_any_element(),
+            Page::Details => self.render_details(window, cx).into_any_element(),
+            Page::Settings => self.render_settings(window, cx).into_any_element(),
+        };
+
+        div()
+            .id("root")
+            .size_full()
+            .relative()
+            .flex()
+            .flex_col()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .text_size(px(13.))
+            .child(self.render_titlebar(&theme, window, cx))
+            .child(
+                h_flex()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .items_stretch()
+                    .child(self.render_rail(&theme, cx))
+                    .child(div().flex_1().min_w_0().min_h_0().overflow_hidden().child(page))
+                    .children(rail_overlay(self, &theme, cx)),
+            )
+            .children(self.render_toast(&theme))
+            .children(self.render_run_dialog(&theme, cx))
+            .children(self.render_about(&theme, cx))
+    }
+}

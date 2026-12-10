@@ -1,0 +1,726 @@
+//! Processes page — rebuilt to mirror KTaskManager / Windows 11 Task Manager:
+//! a two-section table (应用 / 后台进程) with two-line metric headers, heat
+//! tinted memory cells and expandable application groups.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{
+    h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
+    button::{Button, ButtonVariants as _},
+    table::{Column, ColumnSort, TableDelegate, TableState},
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use gpui_kit::{ImageSource, RenderImage};
+
+use crate::app::TaskManager;
+use crate::format;
+use crate::sampler::{ProcRow, Snapshot};
+
+pub enum RowKind {
+    /// "应用 (7)" / "后台进程 (36)" band.
+    Section {
+        title: &'static str,
+        count: usize,
+        expanded: bool,
+        apps: bool,
+    },
+    /// Several processes of one executable shown as a single row.
+    Group {
+        key: String,
+        name: String,
+        procs: Vec<ProcRow>,
+        expanded: bool,
+    },
+    Proc {
+        row: ProcRow,
+        child: bool,
+    },
+}
+
+#[derive(Clone, Default)]
+pub struct Totals {
+    pub cpu: f32,
+    pub mem: f32,
+    pub disk: f32,
+    pub power: String,
+}
+
+pub struct ProcTable {
+    pub rows: Vec<RowKind>,
+    pub columns: Vec<Column>,
+    pub totals: Totals,
+    pub sort_col: Option<usize>,
+    pub sort_desc: bool,
+    pub expanded: HashSet<String>,
+    pub collapsed: HashSet<String>,
+    pub query: String,
+    pub icons: HashMap<String, Arc<RenderImage>>,
+}
+
+impl ProcTable {
+    pub fn new() -> Self {
+        let columns = vec![
+            Column::new("name", "名称")
+                .width(px(360.))
+                .min_width(px(220.))
+                .sortable(),
+            Column::new("status", "状态").width(px(170.)).sortable(),
+            Column::new("cpu", "CPU").width(px(100.)).text_right().sortable(),
+            Column::new("mem", "内存").width(px(105.)).text_right().sortable(),
+            Column::new("disk", "磁盘")
+                .width(px(105.))
+                .text_right()
+                .sortable(),
+            Column::new("net", "网络").width(px(95.)).text_right(),
+            Column::new("gpu", "GPU").width(px(80.)).text_right(),
+            Column::new("power", "电源使用情况")
+                .width(px(115.))
+                .text_right()
+                .sortable(),
+        ];
+        Self {
+            rows: Vec::new(),
+            columns,
+            totals: Totals::default(),
+            sort_col: None,
+            sort_desc: false,
+            expanded: HashSet::new(),
+            collapsed: HashSet::new(),
+            query: String::new(),
+            icons: HashMap::new(),
+        }
+    }
+
+    /// Rebuild rows from a snapshot, keeping expansion state across refreshes.
+    pub fn rebuild(&mut self, snap: &Snapshot, query: &str) {
+        self.query = query.to_string();
+        let q = query.trim().to_lowercase();
+        self.totals = Totals {
+            cpu: snap.cpu_total,
+            mem: snap.mem_percent(),
+            disk: snap.disk_percent(),
+            power: power_label(snap.cpu_total),
+        };
+
+        let matches = |p: &ProcRow| {
+            q.is_empty()
+                || p.name.to_lowercase().contains(&q)
+                || p.pid.to_string().contains(&q)
+                || p.user.to_lowercase().contains(&q)
+                || p.exe.to_lowercase().contains(&q)
+        };
+
+        let mut apps: Vec<ProcRow> = Vec::new();
+        let mut background: Vec<ProcRow> = Vec::new();
+        for p in snap.procs.iter().filter(|p| matches(p)) {
+            if p.has_window {
+                apps.push(p.clone());
+            } else {
+                background.push(p.clone());
+            }
+        }
+
+        // Processes owned by an application (same executable) belong to its
+        // group, even when they have no window of their own.
+        if !apps.is_empty() {
+            let app_keys: Vec<String> = apps.iter().map(|p| p.app_key()).collect();
+            let mut moved: Vec<(String, ProcRow)> = Vec::new();
+            background.retain(|p| {
+                if app_keys.contains(&p.app_key()) {
+                    moved.push((p.app_key(), p.clone()));
+                    false
+                } else {
+                    true
+                }
+            });
+            for (key, row) in moved {
+                if let Some(p) = apps.iter_mut().find(|p| p.app_key() == key) {
+                    let _ = p;
+                }
+                apps.push(row);
+            }
+        }
+
+        let mut rows = Vec::new();
+        self.push_section(&mut rows, "应用", apps);
+        self.push_section(&mut rows, "后台进程", background);
+        self.rows = rows;
+    }
+
+    fn push_section(&self, rows: &mut Vec<RowKind>, title: &'static str, procs: Vec<ProcRow>) {
+        if procs.is_empty() {
+            return;
+        }
+        let section_key = format!("section:{title}");
+        let expanded = !self.collapsed.contains(&section_key);
+
+        // Group by executable path; single-process groups render as one row.
+        let mut groups: Vec<(String, String, Vec<ProcRow>)> = Vec::new();
+        let mut index: HashMap<String, usize> = HashMap::new();
+        for p in procs {
+            let key = p.app_key();
+            match index.get(&key) {
+                Some(&i) => groups[i].2.push(p),
+                None => {
+                    index.insert(key.clone(), groups.len());
+                    groups.push((key, display_name(&p), vec![p]));
+                }
+            }
+        }
+
+        rows.push(RowKind::Section {
+            title,
+            count: groups.len(),
+            expanded,
+            apps: title == "应用",
+        });
+        if !expanded {
+            return;
+        }
+
+        for (key, name, mut members) in groups {
+            members.sort_by(|a, b| b.mem.cmp(&a.mem));
+            let count = members.len();
+            if count == 1 {
+                let row = members.pop().unwrap();
+                rows.push(RowKind::Proc { row, child: false });
+            } else {
+                let group_key = format!("group:{key}");
+                let is_open = self.expanded.contains(&group_key)
+                    && !self.collapsed.contains(&group_key);
+                rows.push(RowKind::Group {
+                    key: group_key.clone(),
+                    name,
+                    procs: members.clone(),
+                    expanded: is_open,
+                });
+                if is_open {
+                    for row in members {
+                        rows.push(RowKind::Proc { row, child: true });
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn pid_at(&self, row: usize) -> Option<u32> {
+        match self.rows.get(row)? {
+            RowKind::Proc { row, .. } => Some(row.pid),
+            RowKind::Group { procs, .. } => procs.first().map(|p| p.pid),
+            RowKind::Section { .. } => None,
+        }
+    }
+
+    pub fn pids_at(&self, row: usize) -> Vec<u32> {
+        match self.rows.get(row) {
+            Some(RowKind::Group { procs, .. }) => procs.iter().map(|p| p.pid).collect(),
+            Some(RowKind::Proc { row, .. }) => vec![row.pid],
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn row_at(&self, row: usize) -> Option<&ProcRow> {
+        match self.rows.get(row)? {
+            RowKind::Proc { row, .. } => Some(row),
+            RowKind::Group { procs, .. } => procs.first(),
+            RowKind::Section { .. } => None,
+        }
+    }
+
+    /// Toggle a section or group row; returns true when the row was toggled.
+    pub fn toggle_row(&mut self, row: usize) -> bool {
+        let target = match self.rows.get(row) {
+            Some(RowKind::Section { title, expanded, .. }) => {
+                Some((format!("section:{title}"), *expanded))
+            }
+            Some(RowKind::Group { key, expanded, .. }) => Some((key.clone(), *expanded)),
+            _ => None,
+        };
+        let Some((key, expanded)) = target else {
+            return false;
+        };
+        if expanded {
+            self.collapsed.insert(key.clone());
+            self.expanded.remove(&key);
+        } else {
+            self.collapsed.remove(&key);
+            if key.starts_with("group:") {
+                self.expanded.insert(key);
+            }
+        }
+        if let Some(row) = self.rows.get_mut(row) {
+            match row {
+                RowKind::Section { expanded: e, .. } => *e = !expanded,
+                RowKind::Group { expanded: e, .. } => *e = !expanded,
+                _ => {}
+            }
+        }
+        true
+    }
+
+    fn max_mem(&self) -> u64 {
+        self.rows
+            .iter()
+            .map(|r| match r {
+                RowKind::Proc { row, .. } => row.mem,
+                RowKind::Group { procs, .. } => procs.iter().map(|p| p.mem).sum(),
+                RowKind::Section { .. } => 0,
+            })
+            .max()
+            .unwrap_or(1)
+            .max(1)
+    }
+
+    fn max_disk(&self) -> u64 {
+        self.rows
+            .iter()
+            .map(|r| match r {
+                RowKind::Proc { row, .. } => row.disk_total(),
+                RowKind::Group { procs, .. } => procs.iter().map(|p| p.disk_total()).sum(),
+                RowKind::Section { .. } => 0,
+            })
+            .max()
+            .unwrap_or(1)
+            .max(1)
+    }
+}
+
+fn display_name(p: &ProcRow) -> String {
+    crate::sampler::strip_exe_suffix(&p.name)
+}
+
+fn power_label(cpu: f32) -> String {
+    if cpu < 1.0 {
+        "非常低"
+    } else if cpu < 5.0 {
+        "低"
+    } else if cpu < 20.0 {
+        "中"
+    } else if cpu < 45.0 {
+        "高"
+    } else {
+        "非常高"
+    }
+    .to_string()
+}
+
+impl ProcTable {
+    fn icon_for(&self, exe: &str, name: &str, cx: &App) -> AnyElement {
+        if !exe.is_empty() {
+            if let Some(icon) = self.icons.get(&exe.to_lowercase()) {
+                return img(ImageSource::Render(icon.clone()))
+                    .w(px(20.))
+                    .h(px(20.))
+                    .flex_shrink_0()
+                    .into_any_element();
+            }
+        }
+        app_tile(name, cx).into_any_element()
+    }
+}
+
+fn app_tile(name: &str, cx: &App) -> impl IntoElement {
+    let letter = name.chars().next().unwrap_or('?').to_uppercase().to_string();
+    let palette = [
+        cx.theme().blue,
+        cx.theme().green,
+        cx.theme().yellow,
+        cx.theme().red,
+        cx.theme().magenta,
+        cx.theme().cyan,
+    ];
+    let idx = name.bytes().fold(0usize, |a, b| a.wrapping_add(b as usize)) % palette.len();
+    div()
+        .size(px(20.))
+        .flex_shrink_0()
+        .rounded(px(4.))
+        .bg(palette[idx].opacity(0.16))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(palette[idx])
+        .child(letter)
+}
+
+fn heat(value: u64, max: u64) -> Option<Hsla> {
+    let t = (value as f32 / max.max(1) as f32).min(1.0);
+    if t < 0.04 {
+        return None;
+    }
+    // Light blue wash that deepens with the value, like Task Manager's
+    // heat-mapped memory column.
+    let lightness = 0.965 - 0.075 * t.sqrt();
+    Some(hsla(220.0 / 360.0, 0.75, lightness, 1.0))
+}
+
+impl TableDelegate for ProcTable {
+    fn columns_count(&self, _: &App) -> usize {
+        self.columns.len()
+    }
+
+    fn rows_count(&self, _: &App) -> usize {
+        self.rows.len()
+    }
+
+    fn column(&self, col_ix: usize, _: &App) -> Column {
+        self.columns[col_ix].clone()
+    }
+
+    fn perform_sort(
+        &mut self,
+        col_ix: usize,
+        sort: ColumnSort,
+        _: &mut Window,
+        _: &mut Context<TableState<Self>>,
+    ) {
+        self.sort_col = Some(col_ix);
+        self.sort_desc = matches!(sort, ColumnSort::Descending);
+    }
+
+    fn render_th(
+        &mut self,
+        col_ix: usize,
+        _: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) -> impl IntoElement {
+        let key = self.columns[col_ix].key.clone();
+        let muted = cx.theme().muted_foreground;
+        let label = self.columns[col_ix].name.clone();
+        let (value, right) = match key.as_ref() {
+            "cpu" => (format!("{:.0}%", self.totals.cpu), true),
+            "mem" => (format!("{:.0}%", self.totals.mem), true),
+            "disk" => (format!("{:.0}%", self.totals.disk), true),
+            "net" => ("0%".to_string(), true),
+            "gpu" => ("0%".to_string(), true),
+            "power" => (self.totals.power.clone(), true),
+            _ => (String::new(), false),
+        };
+
+        if right {
+            v_flex()
+                .h_full()
+                .pr_4()
+                .justify_center()
+                .items_end()
+                .gap_1()
+                .child(
+                    div()
+                        .text_size(px(15.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(value),
+                )
+                .child(div().text_size(px(10.5)).text_color(muted).child(label))
+        } else {
+            v_flex()
+                .h_full()
+                .pl_3()
+                .justify_center()
+                .gap_1()
+                .child(div().text_size(px(11.)).text_color(muted).child(label))
+        }
+    }
+
+    fn render_td(
+        &mut self,
+        row_ix: usize,
+        col_ix: usize,
+        _: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let key = self.columns[col_ix].key.clone();
+        let max_mem = self.max_mem();
+        let max_disk = self.max_disk();
+        let Some(row) = self.rows.get(row_ix) else {
+            return div().into_any_element();
+        };
+
+        match row {
+            RowKind::Section {
+                title,
+                count,
+                expanded,
+                ..
+            } => {
+                if key.as_ref() != "name" {
+                    return div().into_any_element();
+                }
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        Icon::new(if *expanded {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronRight
+                        })
+                        .size(px(15.))
+                        .text_color(muted),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format!("{title} ({count})")),
+                    )
+                    .into_any_element()
+            }
+            RowKind::Group {
+                name,
+                procs,
+                expanded,
+                ..
+            } => {
+                let cpu: f32 = procs.iter().map(|p| p.cpu).sum();
+                let mem: u64 = procs.iter().map(|p| p.mem).sum();
+                let disk: u64 = procs.iter().map(|p| p.disk_total()).sum();
+                let efficiency = procs.iter().any(|p| p.efficiency);
+                match key.as_ref() {
+                    "name" => h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            Icon::new(if *expanded {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .size(px(15.))
+                            .text_color(muted),
+                        )
+                        .child(self.icon_for(procs.first().map(|p| p.exe.as_str()).unwrap_or(""), name, cx))
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(format!("{name} ({})", procs.len())),
+                        )
+                        .into_any_element(),
+                    "status" => efficiency_cell(efficiency, muted).into_any_element(),
+                    "cpu" => metric_cell(format::percent(cpu), cpu_color(cx, cpu), None)
+                        .into_any_element(),
+                    "mem" => metric_cell(
+                        book::bytes_compact(mem),
+                        cx.theme().foreground,
+                        heat(mem, max_mem),
+                    )
+                    .into_any_element(),
+                    "disk" => metric_cell(
+                        book::rate_or_zero(disk),
+                        muted,
+                        heat(disk, max_disk),
+                    )
+                    .into_any_element(),
+                    "net" => metric_cell("—".into(), muted, None).into_any_element(),
+                    "gpu" => metric_cell("0.0%".into(), muted, None).into_any_element(),
+                    "power" => metric_cell(power_label(cpu), muted, None).into_any_element(),
+                    _ => div().into_any_element(),
+                }
+            }
+            RowKind::Proc { row, child } => match key.as_ref() {
+                "name" => h_flex()
+                    .gap_2()
+                    .items_center()
+                    .when(*child, |this| this.pl_7())
+                    .child(self.icon_for(&row.exe, &row.name, cx))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .child(if *child {
+                                row.name.clone()
+                            } else {
+                                display_name(row)
+                            }),
+                    )
+                    .into_any_element(),
+                "status" => efficiency_cell(row.efficiency, muted).into_any_element(),
+                "cpu" => metric_cell(
+                    format::percent(row.cpu),
+                    cpu_color(cx, row.cpu),
+                    None,
+                )
+                .into_any_element(),
+                "mem" => metric_cell(
+                    book::bytes_compact(row.mem),
+                    cx.theme().foreground,
+                    heat(row.mem, max_mem),
+                )
+                .into_any_element(),
+                "disk" => metric_cell(
+                    book::rate_or_zero(row.disk_total()),
+                    muted,
+                    heat(row.disk_total(), max_disk),
+                )
+                .into_any_element(),
+                "net" => metric_cell("—".into(), muted, None).into_any_element(),
+                "gpu" => metric_cell("0.0%".into(), muted, None).into_any_element(),
+                "power" => metric_cell(power_label(row.cpu), muted, None).into_any_element(),
+                _ => div().into_any_element(),
+            },
+        }
+    }
+}
+
+fn metric_cell(text: String, color: Hsla, bg: Option<Hsla>) -> impl IntoElement {
+    let mut cell = h_flex()
+        .h_full()
+        .w_full()
+        .pr_4()
+        .justify_end()
+        .items_center()
+        .text_size(px(13.))
+        .text_color(color);
+    if let Some(bg) = bg {
+        cell = cell.bg(bg);
+    }
+    cell.child(text)
+}
+
+fn efficiency_cell(on: bool, muted: Hsla) -> impl IntoElement {
+    if on {
+        h_flex()
+            .gap_2()
+            .items_center()
+            .text_size(px(12.5))
+            .child(div().child("效率模式"))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(hsla(110.0 / 360.0, 0.55, 0.42, 1.0))
+                    .child("🍃"),
+            )
+            .into_any_element()
+    } else {
+        div().text_size(px(12.)).text_color(muted).into_any_element()
+    }
+}
+
+fn cpu_color(cx: &App, cpu: f32) -> Hsla {
+    if cpu >= 50.0 {
+        cx.theme().danger
+    } else if cpu >= 15.0 {
+        cx.theme().warning
+    } else if cpu < 0.05 {
+        cx.theme().muted_foreground
+    } else {
+        cx.theme().foreground
+    }
+}
+
+// `format` is re-exported under a short alias so the long paths above stay short.
+use crate::format as book;
+
+impl TaskManager {
+    pub(crate) fn render_processes(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let table = self.proc_table.clone();
+        v_flex()
+            .size_full()
+            .min_h_0()
+            .child(
+                div().flex_1().min_h_0().child(
+                    gpui_kit::component::table::DataTable::new(&table)
+                        .with_size(px(44.))
+                        .header_row_height(px(64.)),
+                ),
+            )
+    }
+
+    pub(crate) fn sync_proc_rows(&mut self, cx: &mut Context<Self>) {
+        let snap = self.snap.clone();
+        let query = self.search_query.clone();
+        self.ensure_icons(&snap.procs);
+        let icons = self.icons.clone();
+        self.proc_table.update(cx, |t, cx| {
+            let d = t.delegate_mut();
+            d.icons = icons;
+            d.rebuild(&snap, &query);
+            cx.notify();
+        });
+    }
+
+    /// Extract shell icons for executables seen for the first time.
+    fn ensure_icons(&mut self, procs: &[ProcRow]) {
+        for p in procs {
+            if p.exe.is_empty() {
+                continue;
+            }
+            let key = p.exe.to_lowercase();
+            if self.icons.contains_key(&key) || self.icon_miss.contains(&key) {
+                continue;
+            }
+            match crate::win::icon_rgba(&p.exe) {
+                Some((w, h, bgra)) => {
+                    // `image` needs an RgbaImage container; the bytes stay BGRA,
+                    // which is what RenderImage reads.
+                    if let Some(img) = image::RgbaImage::from_raw(w, h, bgra) {
+                        let frame = image::Frame::new(img);
+                        self.icons.insert(key, Arc::new(RenderImage::new([frame])));
+                    }
+                }
+                None => {
+                    self.icon_miss.insert(key);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn handle_proc_row_click(&mut self, row_ix: usize, cx: &mut Context<Self>) {
+        let toggled = self
+            .proc_table
+            .update(cx, |t, _| t.delegate_mut().toggle_row(row_ix));
+        if toggled {
+            self.sync_proc_rows(cx);
+        } else {
+            let pid = self.proc_table.read(cx).delegate().pid_at(row_ix);
+            self.selected_pid = pid;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn end_task(&mut self, cx: &mut Context<Self>) {
+        let table = self.proc_table.read(cx);
+        let Some(ix) = table.selected_row() else {
+            return;
+        };
+        let d = table.delegate();
+        let pids = d.pids_at(ix);
+        let name = d
+            .row_at(ix)
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
+        drop(table);
+
+        if pids.is_empty() {
+            return;
+        }
+        if pids.contains(&std::process::id()) {
+            self.toast("不能结束任务管理器本身".to_string(), true, cx);
+            return;
+        }
+        let mut failed = 0;
+        for pid in &pids {
+            if crate::win::terminate_process(*pid).is_err() {
+                failed += 1;
+            }
+        }
+        if failed == 0 {
+            self.toast(format!("已结束 {name}"), false, cx);
+        } else {
+            self.toast(
+                format!("{name}: {failed} 个进程无法结束（权限不足）"),
+                true,
+                cx,
+            );
+        }
+        self.refresh_now(cx);
+    }
+}
