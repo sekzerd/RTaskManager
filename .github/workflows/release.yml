@@ -49,6 +49,31 @@ jobs:
           "ASSET_NAME=$exe" >> $env:GITHUB_ENV
           "ASSET_ZIP=RTaskManager-$tag.zip" >> $env:GITHUB_ENV
 
+      - name: Generate latest.yml (update manifest)
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = $tag.TrimStart('v')
+          $exe = "$env:ASSET_NAME"
+          $size = (Get-Item $exe).Length
+          # electron-updater expects the digest as base64, not hex.
+          $hash = (Get-FileHash $exe -Algorithm SHA512).Hash.ToLower()
+          $sha512 = [Convert]::ToBase64String([Convert]::FromHexString($hash))
+          $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+          $lines = @(
+            "version: $version",
+            "files:",
+            "  - url: $exe",
+            "    sha512: $sha512",
+            "    size: $size",
+            "path: $exe",
+            "sha512: $sha512",
+            "releaseDate: '$date'"
+          )
+          Set-Content -Path latest.yml -Value ($lines -join "`n") -Encoding utf8
+          Get-Content latest.yml
+          "ASSET_YML=latest.yml" >> $env:GITHUB_ENV
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -56,6 +81,7 @@ jobs:
           path: |
             ${{ env.ASSET_NAME }}
             ${{ env.ASSET_ZIP }}
+            ${{ env.ASSET_YML }}
           if-no-files-found: error
 
       - name: Publish GitHub release
@@ -67,4 +93,5 @@ jobs:
           files: |
             ${{ env.ASSET_NAME }}
             ${{ env.ASSET_ZIP }}
+            ${{ env.ASSET_YML }}
           fail_on_unmatched_files: true
