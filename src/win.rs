@@ -1316,7 +1316,7 @@ pub fn fetch_text(url: &str) -> Result<String, String> {
 /// Pull `version:` out of the electron-updater style `latest.yml`.
 pub fn parse_latest_version(text: &str) -> Result<String, String> {
     for line in text.lines() {
-        let line = line.trim();
+        let line = line.trim().trim_start_matches('\u{feff}');
         if let Some(value) = line.strip_prefix("version:") {
             let value = value.trim().trim_matches(|c| c == '\'' || c == '"');
             if !value.is_empty() {
@@ -1410,5 +1410,32 @@ pub fn set_task_manager_replaced(replace: bool) -> Result<(), String> {
                 &[&error.to_string()],
             )
         })
+    }
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::{parse_latest_version, version_is_newer};
+
+    const MANIFEST: &str = "version: 0.2.0\nfiles:\n  - url: RTaskManager-v0.2.0.exe\n    sha512: abc\n    size: 12\npath: RTaskManager-v0.2.0.exe\n";
+
+    #[test]
+    fn manifest_version_is_read() {
+        assert_eq!(parse_latest_version(MANIFEST).unwrap(), "0.2.0");
+        assert_eq!(
+            parse_latest_version("path: x\nversion: '1.4.2' \n").unwrap(),
+            "1.4.2"
+        );
+        assert!(parse_latest_version("no version here").is_err());
+    }
+
+    #[test]
+    fn versions_compare_numerically() {
+        assert!(version_is_newer("0.2.0", "0.1.0"));
+        assert!(version_is_newer("v0.1.1", "0.1.0"));
+        assert!(version_is_newer("1.0", "0.9.9"));
+        assert!(!version_is_newer("0.1.0", "0.1.0"));
+        assert!(!version_is_newer("0.0.9", "0.1.0"));
+        assert!(!version_is_newer("0.1.0", "0.1.0-beta"));
     }
 }

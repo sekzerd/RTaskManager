@@ -58,7 +58,11 @@ jobs:
           $size = (Get-Item $exe).Length
           # electron-updater expects the digest as base64, not hex.
           $hash = (Get-FileHash $exe -Algorithm SHA512).Hash.ToLower()
-          $sha512 = [Convert]::ToBase64String([Convert]::FromHexString($hash))
+          # Hex -> base64 without FromHexString, which PowerShell 5.1 lacks.
+          $bytes = for ($i = 0; $i -lt $hash.Length; $i += 2) {
+            [Convert]::ToByte($hash.Substring($i, 2), 16)
+          }
+          $sha512 = [Convert]::ToBase64String([byte[]]$bytes)
           $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
           $lines = @(
             "version: $version",
