@@ -228,32 +228,35 @@ impl TaskManager {
                     .min_w_0()
                     .min_h_0()
                     .overflow_hidden()
-                    .px_6()
-                    .py_5()
-                    .gap_5()
+                    .px_5()
+                    .py_4()
+                    .gap_4()
                     .child(
                         h_flex()
-                            .items_start()
-                            .gap_4()
+                            .items_baseline()
+                            .gap_3()
                             .child(
                                 div()
-                                    .text_size(px(26.))
+                                    .text_size(px(24.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(title),
                             )
                             .child(div().flex_1())
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(px(12.))
                                     .text_color(theme.muted_foreground)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
                                     .child(subtitle),
                             ),
                     )
                     .child(
                         v_flex()
-                            .rounded(px(8.))
+                            .rounded(px(10.))
                             .border_1()
-                            .border_color(theme.border)
+                            .border_color(theme.border.opacity(0.8))
+                            .bg(theme.background.opacity(0.55))
                             .p_4()
                             .gap_3()
                             .child(
@@ -262,8 +265,8 @@ impl TaskManager {
                                     .items_center()
                                     .child(
                                         div()
-                                            .text_size(px(12.))
-                                            .text_color(theme.muted_foreground)
+                                            .text_size(px(13.))
+                                            .font_weight(FontWeight::MEDIUM)
                                             .child(if tab == PerfTab::Network {
                                                 i18n::tr("Network throughput (60 s)").to_string()
                                             } else {
@@ -277,28 +280,34 @@ impl TaskManager {
                                         h_flex()
                                             .gap_2()
                                             .items_center()
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_full()
+                                            .bg(theme.tokens.table)
+                                            .border_1()
+                                            .border_color(theme.border.opacity(0.7))
                                             .child(
                                                 div()
-                                                    .size(px(8.))
+                                                    .size(px(7.))
                                                     .rounded_full()
                                                     .bg(color),
                                             )
                                             .child(
                                                 div()
                                                     .text_size(px(12.))
-                                                    .text_color(theme.muted_foreground)
+                                                    .font_weight(FontWeight::SEMIBOLD)
                                                     .child(format!("{:.0}%", self.perf_display())),
                                             ),
                                     ),
                             )
                             .child(
-                                div().h(px(300.)).w_full().min_w_0().child(
+                                div().h(px(240.)).w_full().min_w_0().child(
                                     AreaChart::new(points)
                                         .x(|d: &ChartPoint| d.x.clone())
                                         .y(|d: &ChartPoint| d.y)
                                         .y_domain(0f64, max_y)
                                         .stroke(color)
-                                        .fill(color.opacity(0.22))
+                                        .fill(color.opacity(0.20))
                                         .tooltip_value(|d: &ChartPoint, _: usize, _: f64| {
                                             SharedString::from(format!("{:.0}%", d.y))
                                         })
@@ -314,22 +323,32 @@ impl TaskManager {
                     .child(
                         h_flex()
                             .flex_wrap()
-                            .gap_4()
+                            .gap_2()
                             .children(tiles.into_iter().map(|(label, value)| {
                                 v_flex()
-                                    .w(px(210.))
-                                    .gap_1()
-                                    .py_1()
+                                    .gap_0()
+                                    .p_2()
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(theme.border.opacity(0.45))
+                                    .bg(theme.tokens.table)
+                                    .flex_basis(px(0.))
+                                    .flex_1()
+                                    .min_w(px(104.))
                                     .child(
                                         div()
-                                            .text_size(px(12.))
+                                            .text_size(px(10.5))
                                             .text_color(theme.muted_foreground)
+                                            .overflow_hidden()
+                                            .text_ellipsis()
                                             .child(label),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(20.))
+                                            .text_size(px(17.))
                                             .font_weight(FontWeight::SEMIBOLD)
+                                            .overflow_hidden()
+                                            .text_ellipsis()
                                             .child(value),
                                     )
                             })),
@@ -342,7 +361,7 @@ impl TaskManager {
                                 .px_2()
                                 .flex()
                                 .items_center()
-                                .rounded(px(5.))
+                                .rounded(px(6.))
                                 .cursor_pointer()
                                 .hover(|d| d.bg(theme.foreground.opacity(0.06)))
                                 .text_size(px(11.5))
@@ -359,12 +378,15 @@ impl TaskManager {
     fn perf_cards(&self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.perf_tab;
         v_flex()
-            .w(px(330.))
+            .w(px(308.))
             .flex_shrink_0()
             .h_full()
             .overflow_hidden()
-            .p_4()
+            .p_3()
             .gap_2()
+            .bg(theme.background.opacity(0.55))
+            .border_r_1()
+            .border_color(theme.border.opacity(0.55))
             .children([PerfTab::Cpu, PerfTab::Memory, PerfTab::Disk, PerfTab::Gpu, PerfTab::Network].into_iter().map(|tab| {
                 let active = tab == current;
                 let color = match tab {
@@ -411,29 +433,54 @@ impl TaskManager {
                 };
                 h_flex()
                     .id(("perf-card", tab as usize))
+                    .relative()
                     .items_center()
                     .gap_3()
-                    .px_2()
-                    .py_2()
-                    .rounded(px(6.))
+                    .h(px(64.))
+                    .px_3()
+                    .rounded(px(8.))
                     .cursor_pointer()
-                    .when(active, |this| this.bg(theme.foreground.opacity(0.06)))
+                    .when(active, |this| {
+                        this.bg(theme.tokens.table)
+                            .border_1()
+                            .border_color(theme.border.opacity(0.85))
+                            .shadow_sm()
+                    })
                     .hover(|s| s.bg(theme.foreground.opacity(0.035)))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                         this.perf_tab = tab;
                         cx.notify();
                     }))
+                    .when(active, |this| {
+                        this.child(
+                            div()
+                                .absolute()
+                                .left(px(0.))
+                                .top(px(18.))
+                                .w(px(3.))
+                                .h(px(28.))
+                                .rounded_r(px(2.))
+                                .bg(color),
+                        )
+                    })
                     .child(
-                        div().w(px(74.)).h(px(56.)).flex_shrink_0().overflow_hidden().child(
-                            LineChart::new(points)
-                                .x(|d: &ChartPoint| d.x.clone())
-                                .y(|d: &ChartPoint| d.y)
-                                .y_domain(0f64, 100f64)
-                                .stroke(color)
-                                .x_axis(false)
-                                .y_axis(false)
-                                .grid(false),
-                        ),
+                        div()
+                            .w(px(62.))
+                            .h(px(38.))
+                            .flex_shrink_0()
+                            .overflow_hidden()
+                            .rounded(px(5.))
+                            .bg(color.opacity(0.07))
+                            .child(
+                                LineChart::new(points)
+                                    .x(|d: &ChartPoint| d.x.clone())
+                                    .y(|d: &ChartPoint| d.y)
+                                    .y_domain(0f64, 100f64)
+                                    .stroke(color)
+                                    .x_axis(false)
+                                    .y_axis(false)
+                                    .grid(false),
+                            ),
                     )
                     .child(
                         v_flex()
@@ -442,7 +489,7 @@ impl TaskManager {
                             .gap_0()
                             .child(
                                 div()
-                                    .text_size(px(14.))
+                                    .text_size(px(13.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -450,7 +497,7 @@ impl TaskManager {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(11.))
                                     .text_color(theme.muted_foreground)
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -481,7 +528,6 @@ impl TaskManager {
                 (label("Logical processors"), self.snap.ncpus.to_string()),
                 (label("Cores"), self.snap.physical_cores.to_string()),
                 (label("Uptime"), format::uptime(self.snap.uptime)),
-                (label("Host"), format::host_label(&self.snap.host_name)),
             ],
             PerfTab::Memory => vec![
                 (label("In use"), format::bytes(self.snap.mem_used)),

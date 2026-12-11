@@ -216,14 +216,12 @@ impl TaskManager {
             .items_center()
             .gap_6()
             .py_4()
-            .border_b_1()
-            .border_color(theme.border.opacity(0.6))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
                     .gap_1()
-                    .child(div().text_size(px(14.)).child(title.to_string()))
+                    .child(div().text_size(px(13.5)).child(title.to_string()))
                     .child(
                         div()
                             .text_size(px(11.5))
@@ -232,6 +230,50 @@ impl TaskManager {
                     ),
             )
             .child(div().flex_shrink_0().child(control))
+    }
+
+    /// One group of settings rows in a rounded card, the way Windows 11
+    /// Settings groups them: a small caption above, hairline separators and a
+    /// single surface instead of one very long bare list.
+    fn setting_section(
+        theme: &gpui_kit::component::Theme,
+        title: &str,
+        rows: Vec<AnyElement>,
+    ) -> impl IntoElement {
+        let mut children: Vec<AnyElement> = Vec::new();
+        for (ix, row) in rows.into_iter().enumerate() {
+            if ix > 0 {
+                children.push(
+                    div()
+                        .h(px(1.))
+                        .w_full()
+                        .bg(theme.border.opacity(0.65))
+                        .into_any_element(),
+                );
+            }
+            children.push(row);
+        }
+        v_flex()
+            .w_full()
+            .gap_2()
+            .mb_5()
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.muted_foreground)
+                    .child(title.to_string()),
+            )
+            .child(
+                v_flex()
+                    .w_full()
+                    .px_4()
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(theme.border.opacity(0.7))
+                    .bg(theme.background.opacity(0.7))
+                    .children(children),
+            )
     }
 
     fn setting_select(id: &'static str, state: &SettingSelect) -> impl IntoElement {
@@ -258,28 +300,15 @@ impl TaskManager {
         let start_page = self.start_page_select.clone();
         let speed = self.speed_select.clone();
 
-        v_flex()
-            .id("settings-scroll")
-            .size_full()
-            .min_h_0()
-            .overflow_y_scroll()
-            .px_8()
-            .py_5()
-            .gap_0()
-            .child(
-                div()
-                    .text_size(px(26.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .pb_4()
-                    .child(i18n::tr("Settings")),
-            )
-            .child(Self::setting_row(
+        let appearance = vec![
+            Self::setting_row(
                 &theme,
                 i18n::tr("Language"),
                 i18n::tr("Interface display language; follows the system by default"),
                 Self::setting_select("settings-language", &language),
-            ))
-            .child(Self::setting_row(
+            )
+            .into_any_element(),
+            Self::setting_row(
                 &theme,
                 i18n::tr("App theme"),
                 i18n::tr("Switch between light and dark Fluent 2 themes"),
@@ -290,14 +319,16 @@ impl TaskManager {
                             this.toggle_theme(cx);
                         }
                     })),
-            ))
-            .child(Self::setting_row(
+            )
+            .into_any_element(),
+            Self::setting_row(
                 &theme,
                 i18n::tr("Interface font"),
                 i18n::tr("Choose an installed system font; text without an explicit font uses it"),
                 Self::setting_select("settings-font", &font),
-            ))
-            .child(Self::setting_row(
+            )
+            .into_any_element(),
+            Self::setting_row(
                 &theme,
                 i18n::tr("Font size"),
                 i18n::tr("Base body text size (9-28); affects tables and description text"),
@@ -308,9 +339,10 @@ impl TaskManager {
                     .gap_1()
                     .justify_between()
                     .items_center()
-                    .rounded(px(5.))
+                    .rounded(px(6.))
                     .border_1()
                     .border_color(theme.border)
+                    .bg(theme.tokens.table)
                     .child(div().text_size(px(12.)).child(format!("{font_size:.0}")))
                     .child(
                         h_flex()
@@ -346,40 +378,63 @@ impl TaskManager {
                                     ),
                             ),
                     ),
-            ))
-            .child(Self::setting_row(
+            )
+            .into_any_element(),
+            Self::setting_row(
                 &theme,
                 i18n::tr("Font weight"),
                 i18n::tr("Set the regular body weight; headings and emphasis keep their hierarchy"),
                 Self::setting_select("settings-weight", &weight),
-            ))
-            .child(Self::setting_row(
+            )
+            .into_any_element(),
+            Self::setting_row(
                 &theme,
                 i18n::tr("Window backdrop"),
                 i18n::tr("Adjust Windows 11 native Mica and solid background effects"),
                 Self::setting_select("settings-backdrop", &backdrop),
-            ))
-            .child(Self::setting_row(
+            )
+            .into_any_element(),
+        ];
+
+        let behavior = vec![
+            Self::setting_row(
                 &theme,
                 i18n::tr("Default start page"),
                 i18n::tr("Page opened by default when Task Manager starts"),
                 Self::setting_select("start-page", &start_page),
-            ))
-            .child(Self::setting_row(
+            )
+            .into_any_element(),
+            Self::setting_row(
                 &theme,
                 i18n::tr("Real-time update speed"),
                 i18n::tr("Live data sampling interval"),
                 Self::setting_select("refresh-speed", &speed),
-            ))
-            .child(Self::setting_row(
+            )
+            .into_any_element(),
+            Self::setting_row(
+                &theme,
+                i18n::tr("Keep running in the notification area"),
+                i18n::tr("Show a tray icon so the app keeps running when its window is closed"),
+                Switch::new("settings-tray")
+                    .checked(tray)
+                    .on_click(cx.listener(|this, value: &bool, _, cx| {
+                        this.set_tray(*value, cx);
+                    })),
+            )
+            .into_any_element(),
+        ];
+
+        let system = vec![
+            Self::setting_row(
                 &theme,
                 i18n::tr("Open Task Manager"),
                 i18n::tr("Start the system Task Manager"),
                 Button::new("settings-open-taskmgr")
                     .label(i18n::tr("Open"))
                     .on_click(cx.listener(|this, _, _, cx| this.open_native_task_manager(cx))),
-            ))
-            .child(Self::setting_row(
+            )
+            .into_any_element(),
+            Self::setting_row(
                 &theme,
                 if replaced {
                     i18n::tr("Restore Task Manager")
@@ -396,18 +451,9 @@ impl TaskManager {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_task_manager_replacement(!replaced, cx)
                     })),
-            ))
-            .child(Self::setting_row(
-                &theme,
-                i18n::tr("Keep running in the notification area"),
-                i18n::tr("Show a tray icon so the app keeps running when its window is closed"),
-                Switch::new("settings-tray")
-                    .checked(tray)
-                    .on_click(cx.listener(|this, value: &bool, _, cx| {
-                        this.set_tray(*value, cx);
-                    })),
-            ))
-            .child(Self::setting_row(
+            )
+            .into_any_element(),
+            Self::setting_row(
                 &theme,
                 i18n::tr("About RTaskManager"),
                 i18n::tr("Show the version, check GitHub for updates and open the release page"),
@@ -417,6 +463,31 @@ impl TaskManager {
                         this.about_open = true;
                         cx.notify();
                     })),
+            )
+            .into_any_element(),
+        ];
+
+        v_flex()
+            .id("settings-scroll")
+            .size_full()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px_6()
+            .py_5()
+            .gap_0()
+            .child(
+                div()
+                    .text_size(px(22.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .pb_5()
+                    .child(i18n::tr("Settings")),
+            )
+            .child(Self::setting_section(
+                &theme,
+                i18n::tr("Appearance"),
+                appearance,
             ))
+            .child(Self::setting_section(&theme, i18n::tr("Behavior"), behavior))
+            .child(Self::setting_section(&theme, i18n::tr("System"), system))
     }
 }

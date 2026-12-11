@@ -23,9 +23,10 @@ pub(crate) fn card_frame(theme: &Theme) -> Div {
         .gap_3()
         .p_4()
         .rounded(px(10.))
-        .bg(theme.muted)
+        .bg(theme.tokens.table)
         .border_1()
-        .border_color(theme.border.opacity(0.6))
+        .border_color(theme.border.opacity(0.75))
+        .shadow_sm()
 }
 
 /// Icon tile plus the item name and its one-line subtitle.
@@ -152,17 +153,27 @@ pub(crate) fn field_grid(theme: &Theme, rows: Vec<Vec<(String, String)>>) -> Div
 pub(crate) fn empty_panel(theme: &Theme) -> Div {
     v_flex()
         .w_full()
-        .gap_2()
-        .p_4()
+        .gap_3()
+        .p_5()
         .rounded(px(10.))
         .border_1()
         .border_color(theme.border.opacity(0.5))
+        .bg(theme.background.opacity(0.5))
         .items_center()
         .justify_center()
         .child(
-            Icon::new(IconName::Info)
-                .size(px(18.))
-                .text_color(theme.muted_foreground.opacity(0.7)),
+            div()
+                .size(px(40.))
+                .rounded_full()
+                .bg(theme.foreground.opacity(0.05))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::new(IconName::Info)
+                        .size(px(18.))
+                        .text_color(theme.muted_foreground.opacity(0.8)),
+                ),
         )
         .child(
             div()
@@ -182,7 +193,8 @@ pub(crate) fn side_panel(theme: &Theme, body: AnyElement) -> Div {
         .min_h_0()
         .p_3()
         .gap_3()
+        .bg(theme.background.opacity(0.45))
         .border_l_1()
-        .border_color(theme.border.opacity(0.7))
+        .border_color(theme.border.opacity(0.6))
         .child(body)
 }

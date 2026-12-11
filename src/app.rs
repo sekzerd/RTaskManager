@@ -200,13 +200,7 @@ impl TaskManager {
             None,
             cx,
         );
-        {
-            let theme = Theme::global_mut(cx);
-            theme.font_family = loaded.font_family.clone().into();
-            theme.font_size = px(loaded.font_size);
-            theme.colors.background = hsla(0.0, 0.0, 0.953, 1.0);
-            theme.colors.border = hsla(0.0, 0.0, 0.89, 1.0);
-        }
+        apply_shell_theme(cx, loaded.dark, &loaded.font_family, loaded.font_size);
         apply_backdrop(window, loaded.backdrop);
 
         let search = cx.new(|cx| {
@@ -321,11 +315,11 @@ impl TaskManager {
             rail_expanded: std::env::var_os("RTM_RAIL").is_some(),
             refresh: Arc::new(std::sync::atomic::AtomicU64::new(loaded.refresh_ms.max(200))),
             settings: loaded,
-            history_cpu: Vec::new(),
-            history_mem: Vec::new(),
-            history_disk: Vec::new(),
-            history_gpu: Vec::new(),
-            history_net: Vec::new(),
+            history_cpu: vec![0.0; 60],
+            history_mem: vec![0.0; 60],
+            history_disk: vec![0.0; 60],
+            history_gpu: vec![0.0; 60],
+            history_net: vec![0.0; 60],
             startup: Vec::new(),
             services: Vec::new(),
             service_filter: String::new(),
@@ -725,6 +719,12 @@ impl TaskManager {
             None,
             cx,
         );
+        apply_shell_theme(
+            cx,
+            self.dark,
+            &self.settings.font_family,
+            self.settings.font_size,
+        );
         cx.notify();
     }
 
@@ -796,12 +796,34 @@ impl TaskManager {
                 cx.quit()
             }));
 
+        // Gradient tile instead of a flat swatch: the only saturated element in
+        // the title bar, so the app reads as one brand mark next to the name.
+        let logo = div()
+            .size(px(18.))
+            .rounded(px(5.))
+            .bg(linear_gradient(
+                135.0,
+                linear_color_stop(hsla(0.60, 0.88, 0.55, 1.0), 0.0),
+                linear_color_stop(hsla(0.51, 0.82, 0.42, 1.0), 1.0),
+            ))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                Icon::new(IconName::LayoutDashboard)
+                    .size(px(11.))
+                    .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
+            );
+
         div()
             .id("titlebar")
             .relative()
             .h(px(52.))
             .flex_shrink_0()
             .w_full()
+            .bg(theme.background)
+            .border_b_1()
+            .border_color(theme.border.opacity(0.55))
             // Windows resolves the bar as the window caption, so the OS itself
             // drags the window, snaps it (Aero Snap) and maximises it on a
             // double click. Starting the move manually in `on_mouse_down` only
@@ -813,39 +835,46 @@ impl TaskManager {
                     .pl_3()
                     .gap_2()
                     .items_center()
+                    .child(logo)
                     .child(
                         div()
-                            .size(px(16.))
-                            .rounded(px(3.))
-                            .bg(theme.blue)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                Icon::new(IconName::LayoutDashboard)
-                                    .size(px(11.))
-                                    .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
-                            ),
-                    )
-                    .child(div().text_size(px(12.)).child(i18n::tr("Task Manager"))),
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.foreground.opacity(0.88))
+                            .child(i18n::tr("Task Manager")),
+                    ),
             )
             .child(
                 div()
                     .absolute()
                     .left_0()
                     .right_0()
-                    .top(px(10.))
+                    .top(px(11.))
                     .flex()
                     .justify_center()
                     .child(
                         h_flex()
-                            .w(px(330.))
-                            .h(px(32.))
-                            .px_2()
-                            .rounded(px(4.))
-                            .bg(theme.secondary.opacity(0.5))
+                            .w(px(340.))
+                            .h(px(30.))
+                            .pl_2()
+                            .pr_2()
+                            .gap_2()
+                            .rounded(px(6.))
+                            .bg(theme.tokens.table)
+                            .border_1()
+                            .border_color(theme.border.opacity(0.8))
                             .items_center()
-                            .child(Input::new(&self.search).appearance(false)),
+                            .child(
+                                Icon::new(IconName::Search)
+                                    .size(px(13.))
+                                    .text_color(theme.muted_foreground),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(Input::new(&self.search).appearance(false)),
+                            ),
                     ),
             )
             .child(right_buttons)
@@ -857,27 +886,34 @@ impl TaskManager {
             div()
                 .id(("rail-item", page as usize))
                 .relative()
-                .w(px(40.))
+                .w(px(52.))
                 .h(px(40.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(4.))
                 .cursor_pointer()
-                .when(active, |d| d.bg(hsla(0.0, 0.0, 0.918, 1.0)))
-                .hover(|d| d.bg(theme.foreground.opacity(0.05)))
+                .hover(|d| d.bg(theme.foreground.opacity(0.04)))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| this.select_page(page, cx)),
                 )
                 .child(
-                    Icon::new(page.icon())
-                        .size(px(18.))
-                        .text_color(if active {
-                            theme.foreground
-                        } else {
-                            theme.foreground.opacity(0.65)
-                        }),
+                    div()
+                        .size(px(34.))
+                        .rounded(px(7.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(active, |d| d.bg(theme.blue.opacity(0.12)))
+                        .child(
+                            Icon::new(page.icon())
+                                .size(px(17.))
+                                .text_color(if active {
+                                    theme.blue
+                                } else {
+                                    theme.foreground.opacity(0.62)
+                                }),
+                        ),
                 )
                 .when(active, |d| {
                     d.child(
@@ -899,22 +935,26 @@ impl TaskManager {
         }
 
         v_flex()
-            .w(px(48.))
+            .w(px(52.))
             .flex_shrink_0()
             .h_full()
             .items_center()
-            .pt_1()
-            .gap_0()
+            .pt_2()
+            .pb_2()
+            .gap_1()
+            .bg(theme.background)
+            .border_r_1()
+            .border_color(theme.border.opacity(0.55))
             .child(
                 div()
                     .id("rail-menu")
-                    .w(px(40.))
+                    .w(px(52.))
                     .h(px(40.))
                     .flex()
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .hover(|d| d.bg(theme.foreground.opacity(0.05)))
+                    .hover(|d| d.bg(theme.foreground.opacity(0.04)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
@@ -923,65 +963,124 @@ impl TaskManager {
                         }),
                     )
                     .child(
-                        Icon::new(IconName::Menu)
-                            .size(px(18.))
-                            .text_color(theme.foreground.opacity(0.65)),
+                        div()
+                            .size(px(34.))
+                            .rounded(px(7.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(self.rail_expanded, |d| {
+                                d.bg(theme.foreground.opacity(0.06))
+                            })
+                            .child(
+                                Icon::new(IconName::Menu)
+                                    .size(px(17.))
+                                    .text_color(theme.foreground.opacity(0.62)),
+                            ),
                     ),
             )
-            .child(div().h(px(4.)))
+            .child(div().h(px(6.)))
             .children(nav)
             .child(div().flex_1())
+            .child(div().h(px(1.)).w(px(22.)).bg(theme.border).mb_1())
             .child(
                 div()
                     .id("rail-settings")
-                    .w(px(40.))
+                    .relative()
+                    .w(px(52.))
                     .h(px(40.))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(6.))
                     .cursor_pointer()
-                    .when(current == Page::Settings, |d| d.bg(hsla(0.0, 0.0, 0.918, 1.0)))
-                    .hover(|d| d.bg(theme.foreground.opacity(0.05)))
+                    .hover(|d| d.bg(theme.foreground.opacity(0.04)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| this.select_page(Page::Settings, cx)),
                     )
                     .child(
-                        Icon::new(IconName::Settings).size(px(18.)).text_color(
-                            if current == Page::Settings {
-                                theme.foreground
-                            } else {
-                                theme.foreground.opacity(0.65)
-                            },
-                        ),
-                    ),
+                        div()
+                            .size(px(34.))
+                            .rounded(px(7.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(current == Page::Settings, |d| {
+                                d.bg(theme.blue.opacity(0.12))
+                            })
+                            .child(
+                                Icon::new(IconName::Settings).size(px(17.)).text_color(
+                                    if current == Page::Settings {
+                                        theme.blue
+                                    } else {
+                                        theme.foreground.opacity(0.62)
+                                    },
+                                ),
+                            ),
+                    )
+                    .when(current == Page::Settings, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .left(px(0.))
+                                .top(px(10.))
+                                .w(px(3.))
+                                .h(px(20.))
+                                .rounded_r(px(2.))
+                                .bg(theme.blue),
+                        )
+                    }),
             )
-            .child(div().h(px(8.)))
     }
 
     fn render_toast(&self, theme: &Theme) -> Option<impl IntoElement> {
         let (message, error) = self.toast.clone()?;
+        let accent = if error { theme.danger } else { theme.blue };
         Some(
             div()
                 .absolute()
-                .bottom(px(28.))
+                .bottom(px(26.))
                 .left(px(0.))
                 .right(px(0.))
                 .flex()
                 .justify_center()
                 .child(
-                    div()
+                    h_flex()
+                        .id("toast")
+                        .gap_2()
+                        .items_center()
                         .px_4()
                         .py_2()
-                        .rounded(px(6.))
+                        .rounded(px(8.))
                         .border_1()
-                        .border_color(if error { theme.danger } else { theme.border })
+                        .border_color(accent.opacity(0.35))
                         .bg(theme.popover)
                         .shadow_lg()
-                        .text_size(px(12.))
-                        .text_color(if error { theme.danger } else { theme.foreground })
-                        .child(message),
+                        .with_animation(
+                            "toast-in",
+                            Animation::new(Duration::from_millis(180))
+                                .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
+                            |el, d| {
+                                el.opacity(d)
+                                    .mt(px(6.0 * (1.0 - d)))
+                                    .shadow_lg()
+                            },
+                        )
+                        .child(
+                            Icon::new(if error {
+                                IconName::CircleX
+                            } else {
+                                IconName::Info
+                            })
+                            .size(px(14.))
+                            .text_color(accent),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme.foreground)
+                                .child(message),
+                        ),
                 ),
         )
     }
@@ -1201,6 +1300,20 @@ pub(crate) const FONTS: [&str; 4] = [
     "Noto Sans SC",
 ];
 
+/// Light mode gets the shell colours Task Manager uses (#F3F3F3 chrome, hairline
+/// borders). The `Theme` palette resets on every `Theme::change`, so both the
+/// font and these colours have to be re-applied after a theme switch — without
+/// this, dark mode kept the light chrome and its white icons disappeared.
+fn apply_shell_theme(cx: &mut App, dark: bool, font_family: &str, font_size: f32) {
+    let theme = Theme::global_mut(cx);
+    theme.font_family = font_family.to_string().into();
+    theme.font_size = px(font_size);
+    if !dark {
+        theme.colors.background = hsla(0.0, 0.0, 0.953, 1.0);
+        theme.colors.border = hsla(0.0, 0.0, 0.89, 1.0);
+    }
+}
+
 fn apply_backdrop(window: &mut Window, backdrop: u8) {
     let mode = match backdrop {
         1 => WindowBackgroundAppearance::MicaBackdrop,
@@ -1395,7 +1508,7 @@ fn rail_overlay(this: &TaskManager, theme: &Theme, cx: &mut Context<TaskManager>
                         .px_2()
                         .py_2()
                         .gap_0()
-                        .bg(theme.popover.opacity(0.97))
+                        .bg(theme.popover)
                         .border_r_1()
                         .border_color(theme.border)
                         .shadow_lg()

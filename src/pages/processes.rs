@@ -500,26 +500,32 @@ fn app_tile(name: &str, cx: &App) -> impl IntoElement {
 /// Task Manager paints every CPU/GPU/memory/disk cell with a pale blue wash
 /// and deepens it in proportion to the value (the column's visible maximum),
 /// so an idle machine still shows the light base tint.
-fn heat_tint(t: f32) -> Hsla {
-    // Interpolate in RGB: Task Manager's light base #D6F1FF to its deepest
-    // #79CFFF. HSL interpolation shifts the hue and looks too weak.
+fn heat_tint(t: f32, dark: bool) -> Hsla {
+    // Interpolate in RGB: the light ramp goes #D6F1FF -> #79CFFF. The dark ramp
+    // starts at a muted navy and ends at a saturated blue so the white row text
+    // keeps its contrast instead of sitting on near-white cells.
     let t = t.clamp(0.0, 1.0);
-    let lerp = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) / 255.0;
+    let (r0, g0, b0, r1, g1, b1) = if dark {
+        (30.0, 58.0, 78.0, 40.0, 125.0, 190.0)
+    } else {
+        (214.0, 241.0, 255.0, 121.0, 207.0, 255.0)
+    };
+    let lerp = |a: f32, b: f32| (a + (b - a) * t) / 255.0;
     gpui_kit::Rgba {
-        r: lerp(214, 121),
-        g: lerp(241, 207),
-        b: 1.0,
+        r: lerp(r0, r1),
+        g: lerp(g0, g1),
+        b: lerp(b0, b1),
         a: 1.0,
     }
     .into()
 }
 
-fn heat(value: u64, max: u64) -> Hsla {
-    heat_tint(value as f32 / max.max(1) as f32)
+fn heat(value: u64, max: u64, dark: bool) -> Hsla {
+    heat_tint(value as f32 / max.max(1) as f32, dark)
 }
 
-fn heat_f32(value: f32, max: f32) -> Hsla {
-    heat_tint(value / max.max(0.001))
+fn heat_f32(value: f32, max: f32, dark: bool) -> Hsla {
+    heat_tint(value / max.max(0.001), dark)
 }
 
 impl TableDelegate for ProcTable {
@@ -550,12 +556,22 @@ impl TableDelegate for ProcTable {
         &mut self,
         row_ix: usize,
         _: &mut Window,
-        _: &mut Context<TableState<Self>>,
+        cx: &mut Context<TableState<Self>>,
     ) -> Stateful<Div> {
-        // Task Manager's rows have no separator lines.
-        div()
+        // Task Manager's rows have no separator lines; section bands ("Apps" /
+        // "Background processes") sit on a slightly recessed surface so the two
+        // halves of the list read as groups.
+        let section = matches!(self.rows.get(row_ix), Some(RowKind::Section { .. }));
+        let mut row = div()
             .id(("proc-row", row_ix))
-            .border_color(gpui_kit::transparent_white())
+            .border_color(gpui_kit::transparent_white());
+        if section {
+            row = row
+                .bg(cx.theme().background.opacity(0.8))
+                .border_t_1()
+                .border_color(cx.theme().border.opacity(0.55));
+        }
+        row
     }
 
     /// Task Manager's header band is the same white as the rows; the theme's
@@ -615,6 +631,7 @@ impl TableDelegate for ProcTable {
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        let dark = cx.theme().is_dark();
         let key = self.columns[col_ix].key.clone();
         let max_mem = self.max_mem();
         let max_disk = self.max_disk();
@@ -685,26 +702,26 @@ impl TableDelegate for ProcTable {
                     "cpu" => metric_cell(
                         format::percent(cpu),
                         cpu_color(cx, cpu),
-                        Some(heat_f32(cpu, max_cpu)),
+                        Some(heat_f32(cpu, max_cpu, dark)),
                     )
                     .into_any_element(),
                     "mem" => metric_cell(
                         book::bytes_compact(mem),
                         cx.theme().foreground,
-                        Some(heat(mem, max_mem)),
+                        Some(heat(mem, max_mem, dark)),
                     )
                     .into_any_element(),
                     "disk" => metric_cell(
                         book::rate_or_zero(disk),
                         muted,
-                        Some(heat(disk, max_disk)),
+                        Some(heat(disk, max_disk, dark)),
                     )
                     .into_any_element(),
                     "net" => metric_cell("—".into(), muted, None).into_any_element(),
                     "gpu" => metric_cell(
                         format!("{:.1}%", gpu.min(100.0)),
                         muted,
-                        Some(heat_f32(gpu, max_gpu)),
+                        Some(heat_f32(gpu, max_gpu, dark)),
                     )
                     .into_any_element(),
                     "power" => metric_cell(i18n::tr(power_label(cpu)).to_string(), muted, None)
@@ -732,26 +749,26 @@ impl TableDelegate for ProcTable {
                 "cpu" => metric_cell(
                     format::percent(row.cpu),
                     cpu_color(cx, row.cpu),
-                    Some(heat_f32(row.cpu, max_cpu)),
+                    Some(heat_f32(row.cpu, max_cpu, dark)),
                 )
                 .into_any_element(),
                 "mem" => metric_cell(
                     book::bytes_compact(row.mem),
                     cx.theme().foreground,
-                    Some(heat(row.mem, max_mem)),
+                    Some(heat(row.mem, max_mem, dark)),
                 )
                 .into_any_element(),
                 "disk" => metric_cell(
                     book::rate_or_zero(row.disk_total()),
                     muted,
-                    Some(heat(row.disk_total(), max_disk)),
+                    Some(heat(row.disk_total(), max_disk, dark)),
                 )
                 .into_any_element(),
                 "net" => metric_cell("—".into(), muted, None).into_any_element(),
                 "gpu" => metric_cell(
                     format!("{:.1}%", row.gpu.min(100.0)),
                     muted,
-                    Some(heat_f32(row.gpu, max_gpu)),
+                    Some(heat_f32(row.gpu, max_gpu, dark)),
                 )
                 .into_any_element(),
                 "power" => {
@@ -908,14 +925,14 @@ impl TaskManager {
             .min_h_0()
             .child(
                 h_flex()
-                    .h(px(48.))
+                    .h(px(56.))
                     .flex_shrink_0()
-                    .px_4()
+                    .px_5()
                     .gap_2()
                     .items_center()
                     .child(
                         div()
-                            .text_size(px(20.))
+                            .text_size(px(22.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(i18n::tr("Processes")),
                     )
@@ -1205,12 +1222,12 @@ fn toolbar_button(
     };
     let mut button = div()
         .id(id)
-        .h(px(28.))
+        .h(px(30.))
         .px_2()
         .gap_1()
         .flex()
         .items_center()
-        .rounded(px(4.))
+        .rounded(px(6.))
         .text_size(px(12.))
         .text_color(color)
         .when(enabled, |this| {

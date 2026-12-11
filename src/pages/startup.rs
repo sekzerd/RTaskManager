@@ -178,7 +178,7 @@ impl TaskManager {
                             .items_center()
                             .child(
                                 div()
-                                    .text_size(px(20.))
+                                    .text_size(px(22.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(i18n::tr("Startup apps")),
                             )
