@@ -143,6 +143,10 @@ pub struct TaskManager {
     pub update_checking: bool,
     pub update_message: Option<(String, bool)>,
     pub update_available: bool,
+    /// Version reported by `latest.yml`, remembered so "Update now" knows which
+    /// release asset to download.
+    pub update_remote: Option<String>,
+    pub update_installing: bool,
     pub proc_table: Entity<TableState<ProcTable>>,
     pub detail_table: Entity<TableState<DetailTable>>,
     pub selected_pid: Option<u32>,
@@ -320,6 +324,8 @@ impl TaskManager {
             update_checking: false,
             update_message: None,
             update_available: false,
+            update_remote: None,
+            update_installing: false,
             proc_table,
             detail_table,
             selected_pid: None,
@@ -679,6 +685,7 @@ impl TaskManager {
                 match rx.try_recv() {
                     Ok(Ok(remote)) => {
                         this.update_checking = false;
+                        this.update_remote = Some(remote.clone());
                         let current = env!("CARGO_PKG_VERSION");
                         if crate::win::version_is_newer(&remote, current) {
                             this.update_available = true;
@@ -714,6 +721,59 @@ impl TaskManager {
                 }
             });
             if done.is_err() || done.unwrap_or(true) {
+                break;
+            }
+        })
+        .detach();
+    }
+
+    /// Download and apply the pending update, then restart into it.
+    pub(crate) fn install_update(&mut self, cx: &mut Context<Self>) {
+        let Some(version) = self.update_remote.clone() else {
+            return;
+        };
+        if self.update_installing {
+            return;
+        }
+        self.update_installing = true;
+        self.update_message = Some((i18n::tr("Downloading update...").to_string(), false));
+        cx.notify();
+
+        let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::win::install_update(&version));
+        });
+
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(200))
+                .await;
+            let done = this.update(cx, |this, cx| match rx.try_recv() {
+                Ok(Ok(())) => {
+                    this.update_installing = false;
+                    this.update_message = Some((
+                        i18n::tr("Update installed, restarting...").to_string(),
+                        false,
+                    ));
+                    cx.notify();
+                    true
+                }
+                Ok(Err(error)) => {
+                    this.update_installing = false;
+                    let text = i18n::tr_args("Update failed: {}", &[&error]);
+                    this.update_message = Some((text.clone(), true));
+                    this.toast(text, true, cx);
+                    true
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => false,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    this.update_installing = false;
+                    true
+                }
+            });
+            if done.is_err() || done.unwrap_or(true) {
+                // The replacement started a new instance; this one steps aside.
+                let _ = cx.update(|cx| cx.quit());
                 break;
             }
         })
@@ -862,7 +922,11 @@ impl TaskManager {
             .h(zp(52.))
             .flex_shrink_0()
             .w_full()
-            .bg(theme.background)
+            .bg(theme.background.opacity(if self.settings.backdrop == 0 {
+                1.0
+            } else {
+                0.62
+            }))
             .border_b_1()
             .border_color(theme.border.opacity(0.55))
             // Windows resolves the bar as the window caption, so the OS itself
@@ -983,7 +1047,11 @@ impl TaskManager {
             .pt_2()
             .pb_2()
             .gap_1()
-            .bg(theme.background)
+            .bg(theme.background.opacity(if self.settings.backdrop == 0 {
+                1.0
+            } else {
+                0.62
+            }))
             .border_r_1()
             .border_color(theme.border.opacity(0.55))
             .child(
@@ -1023,6 +1091,34 @@ impl TaskManager {
             .child(div().h(zp(6.)))
             .children(nav)
             .child(div().flex_1())
+            .child(
+                div()
+                    .id("rail-run")
+                    .w(zp(52.))
+                    .h(zp(40.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme.foreground.opacity(0.04)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| this.open_run_dialog(window, cx)),
+                    )
+                    .child(
+                        div()
+                            .size(zp(34.))
+                            .rounded(zp(7.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                Icon::new(IconName::Plus)
+                                    .size(zp(17.))
+                                    .text_color(theme.foreground.opacity(0.62)),
+                            ),
+                    ),
+            )
             .child(div().h(zp(1.)).w(zp(22.)).bg(theme.border).mb_1())
             .child(
                 div()
@@ -1311,6 +1407,21 @@ impl TaskManager {
                                 .child(
                                     h_flex()
                                         .gap_2()
+                                        .when(self.update_available, |row| {
+                                            row.child(
+                                                Button::new("about-update")
+                                                    .primary()
+                                                    .disabled(self.update_installing)
+                                                    .label(if self.update_installing {
+                                                        i18n::tr("Downloading update...")
+                                                    } else {
+                                                        i18n::tr("Update now")
+                                                    })
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.install_update(cx)
+                                                    })),
+                                            )
+                                        })
                                         .child(
                                             Button::new("about-release")
                                                 .label(i18n::tr("Open the release page"))
@@ -1579,6 +1690,35 @@ fn rail_overlay(this: &TaskManager, theme: &Theme, cx: &mut Context<TaskManager>
                                     .opacity(0.35 + 0.65 * delta)
                             },
                         )
+                        .child(
+                            h_flex()
+                                .h(zp(44.))
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .id("overlay-toggle")
+                                        .size(zp(34.))
+                                        .rounded(zp(7.))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .cursor_pointer()
+                                        .hover(|d| d.bg(theme.foreground.opacity(0.06)))
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(|this, _, _, cx| {
+                                                this.rail_expanded = false;
+                                                cx.notify();
+                                            }),
+                                        )
+                                        .child(
+                                            Icon::new(IconName::Menu)
+                                                .size(zp(17.))
+                                                .text_color(theme.foreground.opacity(0.72)),
+                                        ),
+                                ),
+                        )
                         .children(rows)
                         .child(div().flex_1())
                         .child(div().h(zp(1.)).mx_3().bg(theme.border))
@@ -1677,7 +1817,11 @@ impl Render for TaskManager {
                             .min_w_0()
                             .min_h_0()
                             .overflow_hidden()
-                            .bg(theme.tokens.table)
+                            .bg(theme.tokens.table.opacity(if self.settings.backdrop == 0 {
+                                1.0
+                            } else {
+                                0.82
+                            }))
                             .child(page),
                     )
                     .children(rail_overlay(self, &theme, cx)),

@@ -1424,6 +1424,63 @@ pub fn fetch_latest_version() -> Result<String, String> {
 }
 
 /// Whether `remote` is a newer dotted version than `current`.
+/// Download the release executable for `version`, swap it in for the running
+/// binary and start it. Windows allows renaming a running exe, so the running
+/// file is moved aside before the new one takes its place.
+pub fn install_update(version: &str) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::path::PathBuf;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let url = format!(
+        "https://github.com/sekzerd/RTaskManager/releases/latest/download/RTaskManager-v{version}.exe"
+    );
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .ok_or_else(|| "LOCALAPPDATA is not set".to_string())?
+        .join("RTaskManager")
+        .join("update");
+    std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    let download = base.join("rtaskmanager-new.exe");
+    let _ = std::fs::remove_file(&download);
+
+    let mut command = std::process::Command::new("curl.exe");
+    command.args(["-fL", "--max-time", "300", "--silent", "--show-error", "-o"]);
+    command.arg(&download).arg(&url);
+    if let Some(proxy) = system_proxy() {
+        command.args(["--proxy", &proxy]);
+    }
+    let output = command
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("curl: {e}"))?;
+    if !output.status.success() {
+        let error = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if error.is_empty() {
+            format!("HTTP {}", output.status)
+        } else {
+            error
+        });
+    }
+    let size = std::fs::metadata(&download).map(|m| m.len()).unwrap_or(0);
+    if size < 1_000_000 {
+        return Err(format!("downloaded file is too small ({size} bytes)"));
+    }
+
+    let current = std::env::current_exe().map_err(|e| e.to_string())?;
+    let backup = current.with_extension("old.exe");
+    let _ = std::fs::remove_file(&backup);
+    std::fs::rename(&current, &backup).map_err(|e| format!("rename current exe: {e}"))?;
+    if let Err(error) = std::fs::copy(&download, &current) {
+        let _ = std::fs::rename(&backup, &current);
+        return Err(format!("replace exe: {error}"));
+    }
+    std::process::Command::new(&current)
+        .spawn()
+        .map_err(|e| format!("start updated exe: {e}"))?;
+    Ok(())
+}
+
 pub fn version_is_newer(remote: &str, current: &str) -> bool {
     fn parts(version: &str) -> Vec<u64> {
         version
