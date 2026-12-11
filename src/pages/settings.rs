@@ -19,6 +19,7 @@ use gpui_kit::*;
 
 use crate::app::{Page, TaskManager};
 use crate::i18n::{self, Language};
+use crate::z::zp;
 
 /// One entry of a settings dropdown: a stable value plus the text to draw.
 ///
@@ -76,6 +77,7 @@ pub(crate) enum Setting {
     Backdrop,
     StartPage,
     Speed,
+    Zoom,
 }
 
 pub(crate) fn build_select(
@@ -137,6 +139,22 @@ pub(crate) fn page_choices() -> Vec<Choice> {
         .into_iter()
         .map(|page| Choice::tr(page.id(), page.label_key()))
         .collect()
+}
+
+pub(crate) fn zoom_choices() -> Vec<Choice> {
+    const LABELS: [&str; 7] = ["50%", "75%", "100%", "125%", "150%", "175%", "200%"];
+    crate::z::ZOOM_STEPS
+        .iter()
+        .zip(LABELS)
+        .map(|(percent, label)| Choice::literal(format!("{percent}%"), label))
+        .collect()
+}
+
+pub(crate) fn zoom_select_index(percent: u32) -> usize {
+    crate::z::ZOOM_STEPS
+        .iter()
+        .position(|step| *step == percent)
+        .unwrap_or(2)
 }
 
 pub(crate) fn speed_choices() -> Vec<Choice> {
@@ -201,6 +219,7 @@ impl TaskManager {
             Setting::Backdrop => self.set_backdrop(value.parse().unwrap_or(0), window, cx),
             Setting::StartPage => self.set_start_page(Page::from_label(&value), cx),
             Setting::Speed => self.set_refresh_ms(value.parse().unwrap_or(1000), cx),
+            Setting::Zoom => self.set_zoom(value.trim_end_matches('%').parse().unwrap_or(100), window, cx),
         }
     }
 
@@ -221,15 +240,22 @@ impl TaskManager {
                     .flex_1()
                     .min_w_0()
                     .gap_1()
-                    .child(div().text_size(px(13.5)).child(title.to_string()))
+                    .child(div().text_size(zp(13.5)).child(title.to_string()))
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(zp(11.5))
                             .text_color(theme.muted_foreground)
                             .child(description.to_string()),
                     ),
             )
-            .child(div().flex_shrink_0().child(control))
+            .child(
+                div()
+                    .w(zp(232.))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_end()
+                    .child(control),
+            )
     }
 
     /// One group of settings rows in a rounded card, the way Windows 11
@@ -245,7 +271,7 @@ impl TaskManager {
             if ix > 0 {
                 children.push(
                     div()
-                        .h(px(1.))
+                        .h(zp(1.))
                         .w_full()
                         .bg(theme.border.opacity(0.65))
                         .into_any_element(),
@@ -259,7 +285,7 @@ impl TaskManager {
             .mb_5()
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(zp(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.muted_foreground)
                     .child(title.to_string()),
@@ -268,7 +294,7 @@ impl TaskManager {
                 v_flex()
                     .w_full()
                     .px_4()
-                    .rounded(px(10.))
+                    .rounded(zp(10.))
                     .border_1()
                     .border_color(theme.border.opacity(0.7))
                     .bg(theme.background.opacity(0.7))
@@ -280,7 +306,7 @@ impl TaskManager {
         Select::new(state)
             .id(id)
             .with_size(Size::Small)
-            .w(px(220.))
+            .w(zp(220.))
     }
 
     pub(crate) fn render_settings(
@@ -299,6 +325,8 @@ impl TaskManager {
         let backdrop = self.backdrop_select.clone();
         let start_page = self.start_page_select.clone();
         let speed = self.speed_select.clone();
+        let zoom = self.zoom_select.clone();
+        let animations = self.settings.animations;
 
         let appearance = vec![
             Self::setting_row(
@@ -333,17 +361,17 @@ impl TaskManager {
                 i18n::tr("Font size"),
                 i18n::tr("Base body text size (9-28); affects tables and description text"),
                 h_flex()
-                    .w(px(120.))
-                    .h(px(32.))
+                    .w(zp(196.))
+                    .h(zp(32.))
                     .px_2()
                     .gap_1()
                     .justify_between()
                     .items_center()
-                    .rounded(px(6.))
+                    .rounded(zp(6.))
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.tokens.table)
-                    .child(div().text_size(px(12.)).child(format!("{font_size:.0}")))
+                    .child(div().text_size(zp(12.)).child(format!("{font_size:.0}")))
                     .child(
                         h_flex()
                             .gap_2()
@@ -358,7 +386,7 @@ impl TaskManager {
                                     }))
                                     .child(
                                         Icon::new(IconName::ChevronDown)
-                                            .size(px(11.))
+                                            .size(zp(11.))
                                             .text_color(theme.muted_foreground),
                                     ),
                             )
@@ -373,7 +401,7 @@ impl TaskManager {
                                     }))
                                     .child(
                                         Icon::new(IconName::ChevronUp)
-                                            .size(px(11.))
+                                            .size(zp(11.))
                                             .text_color(theme.muted_foreground),
                                     ),
                             ),
@@ -394,6 +422,13 @@ impl TaskManager {
                 Self::setting_select("settings-backdrop", &backdrop),
             )
             .into_any_element(),
+            Self::setting_row(
+                &theme,
+                i18n::tr("Page zoom"),
+                i18n::tr("Scale the whole interface from 50% to 200%"),
+                Self::setting_select("settings-zoom", &zoom),
+            )
+            .into_any_element(),
         ];
 
         let behavior = vec![
@@ -409,6 +444,17 @@ impl TaskManager {
                 i18n::tr("Real-time update speed"),
                 i18n::tr("Live data sampling interval"),
                 Self::setting_select("refresh-speed", &speed),
+            )
+            .into_any_element(),
+            Self::setting_row(
+                &theme,
+                i18n::tr("Animations"),
+                i18n::tr("Animate the navigation flyout, page changes and notifications"),
+                Switch::new("settings-animations")
+                    .checked(animations)
+                    .on_click(cx.listener(|this, value: &bool, _, cx| {
+                        this.set_animations(*value, cx);
+                    })),
             )
             .into_any_element(),
             Self::setting_row(
@@ -477,7 +523,7 @@ impl TaskManager {
             .gap_0()
             .child(
                 div()
-                    .text_size(px(22.))
+                    .text_size(zp(22.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .pb_5()
                     .child(i18n::tr("Settings")),

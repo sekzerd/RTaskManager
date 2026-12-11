@@ -12,6 +12,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::i18n;
+use crate::z::zp;
 
 /// Width of the right-hand detail column on the list pages.
 pub(crate) const SIDE_PANEL_WIDTH: f32 = 288.0;
@@ -22,7 +23,7 @@ pub(crate) fn card_frame(theme: &Theme) -> Div {
         .w_full()
         .gap_3()
         .p_4()
-        .rounded(px(10.))
+        .rounded(zp(10.))
         .bg(theme.tokens.table)
         .border_1()
         .border_color(theme.border.opacity(0.75))
@@ -40,14 +41,14 @@ pub(crate) fn card_header(
     if let Some(icon) = icon {
         head = head.child(
             div()
-                .size(px(32.))
+                .size(zp(32.))
                 .flex_shrink_0()
-                .rounded(px(8.))
+                .rounded(zp(8.))
                 .bg(theme.blue.opacity(0.12))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(Icon::new(icon).size(px(17.)).text_color(theme.blue)),
+                .child(Icon::new(icon).size(zp(17.)).text_color(theme.blue)),
         );
     }
     head.child(
@@ -57,7 +58,7 @@ pub(crate) fn card_header(
             .gap_1()
             .child(
                 div()
-                    .text_size(px(14.))
+                    .text_size(zp(14.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .overflow_hidden()
                     .text_ellipsis()
@@ -66,7 +67,7 @@ pub(crate) fn card_header(
             .when(!subtitle.is_empty(), |this| {
                 this.child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(zp(11.))
                         .text_color(theme.muted_foreground)
                         .overflow_hidden()
                         .text_ellipsis()
@@ -83,14 +84,14 @@ pub(crate) fn field_row(theme: &Theme, label: impl Into<String>, value: impl Int
         .gap_0()
         .child(
             div()
-                .text_size(px(10.5))
+                .text_size(zp(10.5))
                 .text_color(theme.muted_foreground)
                 .child(label.into()),
         )
         .child(
             div()
                 .w_full()
-                .text_size(px(12.))
+                .text_size(zp(12.))
                 .overflow_hidden()
                 .text_ellipsis()
                 .child(value.into()),
@@ -105,14 +106,14 @@ pub(crate) fn field_block(theme: &Theme, label: impl Into<String>, value: impl I
         .gap_1()
         .child(
             div()
-                .text_size(px(10.5))
+                .text_size(zp(10.5))
                 .text_color(theme.muted_foreground)
                 .child(label.into()),
         )
         .child(
             div()
                 .w_full()
-                .text_size(px(11.5))
+                .text_size(zp(11.5))
                 .text_color(theme.foreground.opacity(0.9))
                 .child(value.into()),
         )
@@ -129,18 +130,18 @@ pub(crate) fn field_grid(theme: &Theme, rows: Vec<Vec<(String, String)>>) -> Div
             .children(row.into_iter().map(|(label, value)| {
                 v_flex()
                     .gap_1()
-                    .flex_basis(px(0.))
+                    .flex_basis(zp(0.))
                     .flex_1()
-                    .min_w(px(140.))
+                    .min_w(zp(140.))
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(zp(11.))
                             .text_color(theme.muted_foreground)
                             .child(label),
                     )
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(zp(13.))
                             .overflow_hidden()
                             .text_ellipsis()
                             .child(value),
@@ -155,7 +156,7 @@ pub(crate) fn empty_panel(theme: &Theme) -> Div {
         .w_full()
         .gap_3()
         .p_5()
-        .rounded(px(10.))
+        .rounded(zp(10.))
         .border_1()
         .border_color(theme.border.opacity(0.5))
         .bg(theme.background.opacity(0.5))
@@ -163,7 +164,7 @@ pub(crate) fn empty_panel(theme: &Theme) -> Div {
         .justify_center()
         .child(
             div()
-                .size(px(40.))
+                .size(zp(40.))
                 .rounded_full()
                 .bg(theme.foreground.opacity(0.05))
                 .flex()
@@ -171,13 +172,13 @@ pub(crate) fn empty_panel(theme: &Theme) -> Div {
                 .justify_center()
                 .child(
                     Icon::new(IconName::Info)
-                        .size(px(18.))
+                        .size(zp(18.))
                         .text_color(theme.muted_foreground.opacity(0.8)),
                 ),
         )
         .child(
             div()
-                .text_size(px(11.5))
+                .text_size(zp(11.5))
                 .text_color(theme.muted_foreground)
                 .text_center()
                 .child(i18n::tr("Select a row to see its details")),
@@ -187,7 +188,7 @@ pub(crate) fn empty_panel(theme: &Theme) -> Div {
 /// The right-hand column a list page puts next to its table.
 pub(crate) fn side_panel(theme: &Theme, body: AnyElement) -> Div {
     v_flex()
-        .w(px(SIDE_PANEL_WIDTH))
+        .w(zp(SIDE_PANEL_WIDTH))
         .flex_shrink_0()
         .h_full()
         .min_h_0()

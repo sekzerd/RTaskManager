@@ -109,36 +109,36 @@ impl ProcTable {
     pub fn new() -> Self {
         let columns = vec![
             Column::new("name", i18n::tr("Name"))
-                .width(px(260.))
-                .min_width(px(160.))
+                .width(zp(260.))
+                .min_width(zp(160.))
                 .sortable(),
-            Column::new("status", i18n::tr("Status")).width(px(108.)).sortable(),
+            Column::new("status", i18n::tr("Status")).width(zp(108.)).sortable(),
             Column::new("cpu", i18n::tr("CPU"))
-                .width(px(76.))
-                .paddings(gpui_kit::Edges { top: px(0.), bottom: px(0.), left: px(0.), right: px(6.) })
+                .width(zp(76.))
+                .paddings(gpui_kit::Edges { top: zp(0.), bottom: zp(0.), left: zp(0.), right: zp(6.) })
                 .text_right()
                 .sortable(),
             Column::new("gpu", i18n::tr("GPU"))
-                .width(px(72.))
-                .paddings(gpui_kit::Edges { top: px(0.), bottom: px(0.), left: px(0.), right: px(6.) })
+                .width(zp(72.))
+                .paddings(gpui_kit::Edges { top: zp(0.), bottom: zp(0.), left: zp(0.), right: zp(6.) })
                 .text_right()
                 .sortable(),
             Column::new("mem", i18n::tr("Memory"))
-                .width(px(76.))
-                .paddings(gpui_kit::Edges { top: px(0.), bottom: px(0.), left: px(0.), right: px(6.) })
+                .width(zp(76.))
+                .paddings(gpui_kit::Edges { top: zp(0.), bottom: zp(0.), left: zp(0.), right: zp(6.) })
                 .text_right()
                 .sortable(),
             Column::new("disk", i18n::tr("Disk"))
-                .width(px(76.))
-                .paddings(gpui_kit::Edges { top: px(0.), bottom: px(0.), left: px(0.), right: px(6.) })
+                .width(zp(76.))
+                .paddings(gpui_kit::Edges { top: zp(0.), bottom: zp(0.), left: zp(0.), right: zp(6.) })
                 .text_right()
                 .sortable(),
             Column::new("net", i18n::tr("Network"))
-                .width(px(76.))
-                .paddings(gpui_kit::Edges { top: px(0.), bottom: px(0.), left: px(0.), right: px(6.) })
+                .width(zp(76.))
+                .paddings(gpui_kit::Edges { top: zp(0.), bottom: zp(0.), left: zp(0.), right: zp(6.) })
                 .text_right(),
             Column::new("power", i18n::tr("Power usage"))
-                .width(px(100.))
+                .width(zp(100.))
                 .text_right()
                 .sortable(),
         ];
@@ -462,8 +462,8 @@ impl ProcTable {
         if !exe.is_empty() {
             if let Some(icon) = self.icons.get(&exe.to_lowercase()) {
                 return img(ImageSource::Render(icon.clone()))
-                    .w(px(20.))
-                    .h(px(20.))
+                    .w(zp(20.))
+                    .h(zp(20.))
                     .flex_shrink_0()
                     .into_any_element();
             }
@@ -484,14 +484,14 @@ fn app_tile(name: &str, cx: &App) -> impl IntoElement {
     ];
     let idx = name.bytes().fold(0usize, |a, b| a.wrapping_add(b as usize)) % palette.len();
     div()
-        .size(px(20.))
+        .size(zp(20.))
         .flex_shrink_0()
-        .rounded(px(4.))
+        .rounded(zp(4.))
         .bg(palette[idx].opacity(0.16))
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(11.))
+        .text_size(zp(11.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(palette[idx])
         .child(letter)
@@ -608,18 +608,18 @@ impl TableDelegate for ProcTable {
                 .gap_1()
                 .child(
                     div()
-                        .text_size(px(13.5))
+                        .text_size(zp(13.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(value),
                 )
-                .child(div().text_size(px(11.)).text_color(muted).child(label))
+                .child(div().text_size(zp(11.)).text_color(muted).child(label))
         } else {
             v_flex()
                 .h_full()
                 .pl_3()
                 .justify_center()
                 .gap_1()
-                .child(div().text_size(px(11.5)).text_color(muted).child(label))
+                .child(div().text_size(zp(11.5)).text_color(muted).child(label))
         }
     }
 
@@ -655,12 +655,12 @@ impl TableDelegate for ProcTable {
                         } else {
                             IconName::ChevronRight
                         })
-                        .size(px(15.))
+                        .size(zp(15.))
                         .text_color(muted),
                     )
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(zp(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(i18n::tr(*title).to_string()),
                     )
@@ -687,13 +687,13 @@ impl TableDelegate for ProcTable {
                             } else {
                                 IconName::ChevronRight
                             })
-                            .size(px(15.))
+                            .size(zp(15.))
                             .text_color(muted),
                         )
                         .child(self.icon_for(procs.first().map(|p| p.exe.as_str()).unwrap_or(""), name, cx))
                         .child(
                             div()
-                                .text_size(px(12.5))
+                                .text_size(zp(12.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(format!("{name} ({})", procs.len())),
                         )
@@ -737,7 +737,7 @@ impl TableDelegate for ProcTable {
                     .child(self.icon_for(&row.exe, &row.name, cx))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(zp(12.5))
                             .child(if *child {
                                 row.name.clone()
                             } else {
@@ -833,7 +833,7 @@ fn metric_cell(text: String, color: Hsla, bg: Option<Hsla>) -> impl IntoElement 
         .pr_4()
         .justify_end()
         .items_center()
-        .text_size(px(12.5))
+        .text_size(zp(12.5))
         .text_color(color);
     if let Some(bg) = bg {
         cell = cell.bg(bg);
@@ -846,17 +846,17 @@ fn efficiency_cell(on: bool, muted: Hsla) -> impl IntoElement {
         h_flex()
             .gap_2()
             .items_center()
-            .text_size(px(12.5))
+            .text_size(zp(12.5))
             .child(div().child(i18n::tr("Efficiency mode")))
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(zp(13.))
                     .text_color(hsla(110.0 / 360.0, 0.55, 0.42, 1.0))
                     .child("🍃"),
             )
             .into_any_element()
     } else {
-        div().text_size(px(12.)).text_color(muted).into_any_element()
+        div().text_size(zp(12.)).text_color(muted).into_any_element()
     }
 }
 
@@ -874,6 +874,7 @@ fn cpu_color(cx: &App, cpu: f32) -> Hsla {
 
 // `format` is re-exported under a short alias so the long paths above stay short.
 use crate::format as book;
+use crate::z::zp;
 
 impl TaskManager {
     pub(crate) fn render_processes(
@@ -925,14 +926,14 @@ impl TaskManager {
             .min_h_0()
             .child(
                 h_flex()
-                    .h(px(56.))
+                    .h(zp(56.))
                     .flex_shrink_0()
                     .px_5()
                     .gap_2()
                     .items_center()
                     .child(
                         div()
-                            .text_size(px(22.))
+                            .text_size(zp(22.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(i18n::tr("Processes")),
                     )
@@ -944,8 +945,8 @@ impl TaskManager {
             .child(
                 div().flex_1().min_w_0().min_h_0().child(
                     gpui_kit::component::table::DataTable::new(&table)
-                        .with_size(px(28.))
-                        .header_row_height(px(52.)),
+                        .with_size(zp(28.))
+                        .header_row_height(zp(52.)),
                 ),
             )
             .when_some(selected, |this, p| {
@@ -1222,19 +1223,19 @@ fn toolbar_button(
     };
     let mut button = div()
         .id(id)
-        .h(px(30.))
+        .h(zp(30.))
         .px_2()
         .gap_1()
         .flex()
         .items_center()
-        .rounded(px(6.))
-        .text_size(px(12.))
+        .rounded(zp(6.))
+        .text_size(zp(12.))
         .text_color(color)
         .when(enabled, |this| {
             this.cursor_pointer()
                 .hover(move |this| this.bg(theme.foreground.opacity(0.06)))
         })
-        .child(Icon::new(icon).size(px(14.)).text_color(color))
+        .child(Icon::new(icon).size(zp(14.)).text_color(color))
         .child(div().child(label));
     if !enabled {
         button = button.opacity(0.6);

@@ -27,6 +27,20 @@ pub struct AppSettings {
     /// Keep a notification-area icon (and keep running when the window closes).
     #[serde(default)]
     pub tray: bool,
+    /// Interface zoom percentage (50-200).
+    #[serde(default = "default_zoom")]
+    pub zoom: u32,
+    /// Interface animations (rail flyout, page transitions, toasts).
+    #[serde(default = "default_animations")]
+    pub animations: bool,
+}
+
+fn default_zoom() -> u32 {
+    100
+}
+
+fn default_animations() -> bool {
+    true
 }
 
 fn default_weight() -> f32 {
@@ -49,6 +63,8 @@ impl Default for AppSettings {
             font_family: default_font(),
             font_weight: default_weight(),
             tray: false,
+            zoom: default_zoom(),
+            animations: default_animations(),
         }
     }
 }

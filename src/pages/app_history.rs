@@ -5,15 +5,18 @@
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon};
+use gpui_kit::component::{
+    h_flex, v_flex, ActiveTheme as _, Icon,
+    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::{row_bg, row_hover, TaskManager};
 use crate::format;
 use crate::i18n;
-use crate::pages::card;
 use crate::srum::HistoryRange;
+use crate::z::zp;
 
 impl TaskManager {
     pub(crate) fn load_app_history(&mut self, cx: &mut Context<Self>) {
@@ -86,9 +89,7 @@ impl TaskManager {
         let loading = self.history_loading;
         let range = self.history_range;
         let selected_key = self.selected_history.clone();
-        let selected_entry = selected_key
-            .as_deref()
-            .and_then(|key| entries.iter().find(|entry| entry.name == key));
+        let weak = cx.entity().downgrade();
         let header = crate::app::list_header(
             &theme,
             [
@@ -104,9 +105,11 @@ impl TaskManager {
             let tile = app_tile(&entry.name, &theme);
             let row_key = entry.name.clone();
             let selected = selected_key.as_deref() == Some(row_key.as_str());
+            let menu_name = entry.name.clone();
+            let menu_app = weak.clone();
             h_flex()
                 .id(SharedString::from(format!("history-row-{ix}")))
-                .h(px(34.))
+                .h(zp(34.))
                 .flex_shrink_0()
                 .items_center()
                 .gap_2()
@@ -128,6 +131,9 @@ impl TaskManager {
                         cx.notify();
                     }),
                 )
+                .context_menu(move |menu, _, _| {
+                    history_menu(menu, menu_name.clone(), Some(menu_app.clone()))
+                })
                 .child(
                     h_flex()
                         .flex_1()
@@ -139,7 +145,7 @@ impl TaskManager {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(12.5))
+                                .text_size(zp(12.5))
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .child(entry.name.clone()),
@@ -158,48 +164,11 @@ impl TaskManager {
         .map(|el| el.into_any_element())
         .collect();
 
-        let body = match selected_entry {
-            Some(entry) => {
-                card::card_frame(&theme)
-                    .child(card::card_header(
-                        &theme,
-                        Some(IconName::Calendar),
-                        entry.name.clone(),
-                        i18n::tr(range.label_key()).to_string(),
-                    ))
-                    .child(card::field_row(
-                        &theme,
-                        i18n::tr("CPU time"),
-                        format::cpu_time(entry.cpu_seconds as u64),
-                    ))
-                    .child(card::field_row(
-                        &theme,
-                        i18n::tr("Network"),
-                        format::bytes(entry.network_bytes),
-                    ))
-                    .child(card::field_row(
-                        &theme,
-                        i18n::tr("Metered network"),
-                        format::bytes(entry.metered_bytes),
-                    ))
-                    .child(card::field_row(
-                        &theme,
-                        i18n::tr("Tile updates"),
-                        format::bytes(entry.tile_updates),
-                    ))
-                    .into_any_element()
-            }
-            None => card::empty_panel(&theme).into_any_element(),
-        };
-
-        h_flex()
+        v_flex()
             .size_full()
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            // `h_flex()` centres its children vertically; the table column and
-            // the detail panel must stretch to the full height instead.
-            .items_stretch()
             .child(
                 v_flex()
                     .flex_1()
@@ -214,13 +183,13 @@ impl TaskManager {
                             .items_center()
                             .child(
                                 div()
-                                    .text_size(px(22.))
+                                    .text_size(zp(22.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(i18n::tr("App history")),
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(zp(12.))
                                     .text_color(theme.muted_foreground)
                                     .child(if loading {
                                         i18n::tr("Loading...").to_string()
@@ -235,12 +204,12 @@ impl TaskManager {
                             .child(
                                 div()
                                     .id("history-range")
-                                    .h(px(32.))
+                                    .h(zp(32.))
                                     .px_3()
                                     .gap_2()
                                     .flex()
                                     .items_center()
-                                    .rounded(px(5.))
+                                    .rounded(zp(5.))
                                     .border_1()
                                     .border_color(theme.border)
                                     .cursor_pointer()
@@ -255,12 +224,12 @@ impl TaskManager {
                                     }))
                                     .child(
                                         div()
-                                            .text_size(px(12.))
+                                            .text_size(zp(12.))
                                             .child(i18n::tr(range.label_key())),
                                     )
                                     .child(
                                         Icon::new(IconName::ChevronDown)
-                                            .size(px(12.))
+                                            .size(zp(12.))
                                             .text_color(theme.muted_foreground),
                                     ),
                             ),
@@ -288,7 +257,6 @@ impl TaskManager {
                             .children(rows),
                     ),
             )
-            .child(card::side_panel(&theme, body))
     }
 }
 
@@ -299,11 +267,11 @@ fn cell(
     theme: &gpui_kit::component::Theme,
 ) -> impl IntoElement {
     div()
-        .w(px(width))
+        .w(zp(width))
         .flex_shrink_0()
         .pr_4()
         .text_right()
-        .text_size(px(12.))
+        .text_size(zp(12.))
         .when(muted, |d| d.text_color(theme.muted_foreground))
         .child(text)
 }
@@ -311,15 +279,27 @@ fn cell(
 fn app_tile(name: &str, theme: &gpui_kit::component::Theme) -> impl IntoElement {
     let letter = name.chars().next().unwrap_or('?').to_uppercase().to_string();
     div()
-        .size(px(20.))
+        .size(zp(20.))
         .flex_shrink_0()
-        .rounded(px(4.))
+        .rounded(zp(4.))
         .bg(theme.blue.opacity(0.16))
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(11.))
+        .text_size(zp(11.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.blue)
         .child(letter)
+}
+
+/// App-history rows have no file path (SRUM stores an app id), so the menu
+/// offers the two actions that do not need one.
+fn history_menu(menu: PopupMenu, name: String, _app: Option<WeakEntity<TaskManager>>) -> PopupMenu {
+    let search = name.clone();
+    menu.item(PopupMenuItem::new(i18n::tr("Search online")).on_click(move |_, _, _| {
+        let _ = crate::win::search_online(&search);
+    }))
+    .item(PopupMenuItem::new(i18n::tr("Copy name")).on_click(move |_, _, cx: &mut App| {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(name.clone()));
+    }))
 }

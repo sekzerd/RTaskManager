@@ -14,6 +14,7 @@ use crate::app::ChartPoint;
 use crate::app::TaskManager;
 use crate::format;
 use crate::i18n;
+use crate::z::zp;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PerfTab {
@@ -237,14 +238,14 @@ impl TaskManager {
                             .gap_3()
                             .child(
                                 div()
-                                    .text_size(px(24.))
+                                    .text_size(zp(24.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(title),
                             )
                             .child(div().flex_1())
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(zp(12.))
                                     .text_color(theme.muted_foreground)
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -253,7 +254,7 @@ impl TaskManager {
                     )
                     .child(
                         v_flex()
-                            .rounded(px(10.))
+                            .rounded(zp(10.))
                             .border_1()
                             .border_color(theme.border.opacity(0.8))
                             .bg(theme.background.opacity(0.55))
@@ -265,7 +266,7 @@ impl TaskManager {
                                     .items_center()
                                     .child(
                                         div()
-                                            .text_size(px(13.))
+                                            .text_size(zp(13.))
                                             .font_weight(FontWeight::MEDIUM)
                                             .child(if tab == PerfTab::Network {
                                                 i18n::tr("Network throughput (60 s)").to_string()
@@ -288,20 +289,20 @@ impl TaskManager {
                                             .border_color(theme.border.opacity(0.7))
                                             .child(
                                                 div()
-                                                    .size(px(7.))
+                                                    .size(zp(7.))
                                                     .rounded_full()
                                                     .bg(color),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(12.))
+                                                    .text_size(zp(12.))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .child(format!("{:.0}%", self.perf_display())),
                                             ),
                                     ),
                             )
                             .child(
-                                div().h(px(240.)).w_full().min_w_0().child(
+                                div().h(zp(240.)).w_full().min_w_0().child(
                                     AreaChart::new(points)
                                         .x(|d: &ChartPoint| d.x.clone())
                                         .y(|d: &ChartPoint| d.y)
@@ -328,16 +329,16 @@ impl TaskManager {
                                 v_flex()
                                     .gap_0()
                                     .p_2()
-                                    .rounded(px(6.))
+                                    .rounded(zp(6.))
                                     .border_1()
                                     .border_color(theme.border.opacity(0.45))
                                     .bg(theme.tokens.table)
-                                    .flex_basis(px(0.))
+                                    .flex_basis(zp(0.))
                                     .flex_1()
-                                    .min_w(px(104.))
+                                    .min_w(zp(104.))
                                     .child(
                                         div()
-                                            .text_size(px(10.5))
+                                            .text_size(zp(10.5))
                                             .text_color(theme.muted_foreground)
                                             .overflow_hidden()
                                             .text_ellipsis()
@@ -345,7 +346,7 @@ impl TaskManager {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(17.))
+                                            .text_size(zp(17.))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .overflow_hidden()
                                             .text_ellipsis()
@@ -357,14 +358,14 @@ impl TaskManager {
                         h_flex().justify_end().child(
                             div()
                                 .id("open-resource-monitor")
-                                .h(px(28.))
+                                .h(zp(28.))
                                 .px_2()
                                 .flex()
                                 .items_center()
-                                .rounded(px(6.))
+                                .rounded(zp(6.))
                                 .cursor_pointer()
                                 .hover(|d| d.bg(theme.foreground.opacity(0.06)))
-                                .text_size(px(11.5))
+                                .text_size(zp(11.5))
                                 .text_color(theme.blue)
                                 .child(i18n::tr("Open Resource Monitor"))
                                 .on_mouse_down(MouseButton::Left, |_, _, _| {
@@ -378,7 +379,7 @@ impl TaskManager {
     fn perf_cards(&self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.perf_tab;
         v_flex()
-            .w(px(308.))
+            .w(zp(308.))
             .flex_shrink_0()
             .h_full()
             .overflow_hidden()
@@ -436,9 +437,9 @@ impl TaskManager {
                     .relative()
                     .items_center()
                     .gap_3()
-                    .h(px(64.))
+                    .h(zp(64.))
                     .px_3()
-                    .rounded(px(8.))
+                    .rounded(zp(8.))
                     .cursor_pointer()
                     .when(active, |this| {
                         this.bg(theme.tokens.table)
@@ -455,21 +456,21 @@ impl TaskManager {
                         this.child(
                             div()
                                 .absolute()
-                                .left(px(0.))
-                                .top(px(18.))
-                                .w(px(3.))
-                                .h(px(28.))
-                                .rounded_r(px(2.))
+                                .left(zp(0.))
+                                .top(zp(18.))
+                                .w(zp(3.))
+                                .h(zp(28.))
+                                .rounded_r(zp(2.))
                                 .bg(color),
                         )
                     })
                     .child(
                         div()
-                            .w(px(62.))
-                            .h(px(38.))
+                            .w(zp(62.))
+                            .h(zp(38.))
                             .flex_shrink_0()
                             .overflow_hidden()
-                            .rounded(px(5.))
+                            .rounded(zp(5.))
                             .bg(color.opacity(0.07))
                             .child(
                                 LineChart::new(points)
@@ -489,7 +490,7 @@ impl TaskManager {
                             .gap_0()
                             .child(
                                 div()
-                                    .text_size(px(13.5))
+                                    .text_size(zp(13.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -497,7 +498,7 @@ impl TaskManager {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(zp(11.))
                                     .text_color(theme.muted_foreground)
                                     .overflow_hidden()
                                     .text_ellipsis()

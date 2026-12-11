@@ -32,6 +32,7 @@ use crate::pages::processes::ProcTable;
 use crate::sampler::{Sampler, Snapshot};
 use crate::settings::{self, AppSettings};
 use crate::win::ConnInfo;
+use crate::z::zp;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -139,6 +140,7 @@ pub struct TaskManager {
     pub backdrop_select: SettingSelect,
     pub start_page_select: SettingSelect,
     pub speed_select: SettingSelect,
+    pub zoom_select: SettingSelect,
     pub update_checking: bool,
     pub update_message: Option<(String, bool)>,
     pub update_available: bool,
@@ -188,6 +190,14 @@ pub struct TaskManager {
 impl TaskManager {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let loaded = settings::load();
+        crate::z::set_zoom_percent(loaded.zoom);
+        if loaded.zoom != 100 {
+            let bounds = window.bounds();
+            let target = zoomed_window_size(window, cx, bounds.size, loaded.zoom as f32 / 100.0);
+            // The caller applies the window's initial bounds after this
+            // constructor returns, so defer the zoom resize past that.
+            window.defer(cx, move |window, _| window.resize(target));
+        }
         let loaded_dark = loaded.dark;
         let tray_on_start = loaded.tray;
         i18n::set_language(Language::from_index(loaded.language as usize));
@@ -274,6 +284,12 @@ impl TaskManager {
             window,
             cx,
         );
+        let zoom_select = crate::pages::settings::build_select(
+            crate::pages::settings::zoom_choices(),
+            crate::pages::settings::zoom_select_index(loaded.zoom),
+            window,
+            cx,
+        );
 
         let mut this = Self {
             snap: Snapshot::default(),
@@ -303,6 +319,7 @@ impl TaskManager {
             backdrop_select,
             start_page_select,
             speed_select,
+            zoom_select,
             update_checking: false,
             update_message: None,
             update_available: false,
@@ -358,6 +375,7 @@ impl TaskManager {
             (Setting::Backdrop, this.backdrop_select.clone()),
             (Setting::StartPage, this.start_page_select.clone()),
             (Setting::Speed, this.speed_select.clone()),
+            (Setting::Zoom, this.zoom_select.clone()),
         ] {
             cx.subscribe_in(
                 &select,
@@ -481,6 +499,33 @@ impl TaskManager {
         self.toast(i18n::tr_args("Refresh interval: {} ms", &[&ms.to_string()]), false, cx);
     }
 
+    pub(crate) fn set_zoom(&mut self, percent: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let percent = if crate::z::ZOOM_STEPS.contains(&percent) {
+            percent
+        } else {
+            100
+        };
+        let old = self.settings.zoom.max(50);
+        self.settings.zoom = percent;
+        crate::z::set_zoom_percent(percent);
+        settings::save(&self.settings);
+        // Table columns are fixed logical widths, so a bigger zoom needs a
+        // bigger window or the rightmost columns run off screen. Scale the
+        // window by the same ratio to keep the composition identical.
+        if old != percent {
+            let bounds = window.bounds();
+            let factor = percent as f32 / old as f32;
+            window.resize(size(bounds.size.width * factor, bounds.size.height * factor));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_animations(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.settings.animations = enabled;
+        settings::save(&self.settings);
+        cx.notify();
+    }
+
     pub(crate) fn set_start_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.settings.start_page = page.id().to_string();
         self.start_page_label = page.label().to_string();
@@ -517,7 +562,7 @@ impl TaskManager {
         let size = size.clamp(9.0, 28.0);
         self.settings.font_size = size;
         self.font_size = size;
-        Theme::global_mut(cx).font_size = px(size);
+        Theme::global_mut(cx).font_size = zp(size);
         settings::save(&self.settings);
         cx.notify();
     }
@@ -778,7 +823,7 @@ impl TaskManager {
             .absolute()
             .right_0()
             .top_0()
-            .h(px(52.))
+            .h(zp(52.))
             .items_center()
             .child(window_button(
                 IconName::Minus,
@@ -799,8 +844,8 @@ impl TaskManager {
         // Gradient tile instead of a flat swatch: the only saturated element in
         // the title bar, so the app reads as one brand mark next to the name.
         let logo = div()
-            .size(px(18.))
-            .rounded(px(5.))
+            .size(zp(18.))
+            .rounded(zp(5.))
             .bg(linear_gradient(
                 135.0,
                 linear_color_stop(hsla(0.60, 0.88, 0.55, 1.0), 0.0),
@@ -811,14 +856,14 @@ impl TaskManager {
             .justify_center()
             .child(
                 Icon::new(IconName::LayoutDashboard)
-                    .size(px(11.))
+                    .size(zp(11.))
                     .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
             );
 
         div()
             .id("titlebar")
             .relative()
-            .h(px(52.))
+            .h(zp(52.))
             .flex_shrink_0()
             .w_full()
             .bg(theme.background)
@@ -838,7 +883,7 @@ impl TaskManager {
                     .child(logo)
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(zp(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.foreground.opacity(0.88))
                             .child(i18n::tr("Task Manager")),
@@ -849,24 +894,24 @@ impl TaskManager {
                     .absolute()
                     .left_0()
                     .right_0()
-                    .top(px(11.))
+                    .top(zp(11.))
                     .flex()
                     .justify_center()
                     .child(
                         h_flex()
-                            .w(px(340.))
-                            .h(px(30.))
+                            .w(zp(340.))
+                            .h(zp(30.))
                             .pl_2()
                             .pr_2()
                             .gap_2()
-                            .rounded(px(6.))
+                            .rounded(zp(6.))
                             .bg(theme.tokens.table)
                             .border_1()
                             .border_color(theme.border.opacity(0.8))
                             .items_center()
                             .child(
                                 Icon::new(IconName::Search)
-                                    .size(px(13.))
+                                    .size(zp(13.))
                                     .text_color(theme.muted_foreground),
                             )
                             .child(
@@ -886,8 +931,8 @@ impl TaskManager {
             div()
                 .id(("rail-item", page as usize))
                 .relative()
-                .w(px(52.))
-                .h(px(40.))
+                .w(zp(52.))
+                .h(zp(40.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -899,15 +944,15 @@ impl TaskManager {
                 )
                 .child(
                     div()
-                        .size(px(34.))
-                        .rounded(px(7.))
+                        .size(zp(34.))
+                        .rounded(zp(7.))
                         .flex()
                         .items_center()
                         .justify_center()
                         .when(active, |d| d.bg(theme.blue.opacity(0.12)))
                         .child(
                             Icon::new(page.icon())
-                                .size(px(17.))
+                                .size(zp(17.))
                                 .text_color(if active {
                                     theme.blue
                                 } else {
@@ -919,11 +964,11 @@ impl TaskManager {
                     d.child(
                         div()
                             .absolute()
-                            .left(px(0.))
-                            .top(px(10.))
-                            .w(px(3.))
-                            .h(px(20.))
-                            .rounded_r(px(2.))
+                            .left(zp(0.))
+                            .top(zp(10.))
+                            .w(zp(3.))
+                            .h(zp(20.))
+                            .rounded_r(zp(2.))
                             .bg(theme.blue),
                     )
                 })
@@ -935,7 +980,7 @@ impl TaskManager {
         }
 
         v_flex()
-            .w(px(52.))
+            .w(zp(52.))
             .flex_shrink_0()
             .h_full()
             .items_center()
@@ -948,8 +993,8 @@ impl TaskManager {
             .child(
                 div()
                     .id("rail-menu")
-                    .w(px(52.))
-                    .h(px(40.))
+                    .w(zp(52.))
+                    .h(zp(40.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -964,8 +1009,8 @@ impl TaskManager {
                     )
                     .child(
                         div()
-                            .size(px(34.))
-                            .rounded(px(7.))
+                            .size(zp(34.))
+                            .rounded(zp(7.))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -974,21 +1019,21 @@ impl TaskManager {
                             })
                             .child(
                                 Icon::new(IconName::Menu)
-                                    .size(px(17.))
+                                    .size(zp(17.))
                                     .text_color(theme.foreground.opacity(0.62)),
                             ),
                     ),
             )
-            .child(div().h(px(6.)))
+            .child(div().h(zp(6.)))
             .children(nav)
             .child(div().flex_1())
-            .child(div().h(px(1.)).w(px(22.)).bg(theme.border).mb_1())
+            .child(div().h(zp(1.)).w(zp(22.)).bg(theme.border).mb_1())
             .child(
                 div()
                     .id("rail-settings")
                     .relative()
-                    .w(px(52.))
-                    .h(px(40.))
+                    .w(zp(52.))
+                    .h(zp(40.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1000,8 +1045,8 @@ impl TaskManager {
                     )
                     .child(
                         div()
-                            .size(px(34.))
-                            .rounded(px(7.))
+                            .size(zp(34.))
+                            .rounded(zp(7.))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1009,7 +1054,7 @@ impl TaskManager {
                                 d.bg(theme.blue.opacity(0.12))
                             })
                             .child(
-                                Icon::new(IconName::Settings).size(px(17.)).text_color(
+                                Icon::new(IconName::Settings).size(zp(17.)).text_color(
                                     if current == Page::Settings {
                                         theme.blue
                                     } else {
@@ -1022,11 +1067,11 @@ impl TaskManager {
                         d.child(
                             div()
                                 .absolute()
-                                .left(px(0.))
-                                .top(px(10.))
-                                .w(px(3.))
-                                .h(px(20.))
-                                .rounded_r(px(2.))
+                                .left(zp(0.))
+                                .top(zp(10.))
+                                .w(zp(3.))
+                                .h(zp(20.))
+                                .rounded_r(zp(2.))
                                 .bg(theme.blue),
                         )
                     }),
@@ -1039,9 +1084,9 @@ impl TaskManager {
         Some(
             div()
                 .absolute()
-                .bottom(px(26.))
-                .left(px(0.))
-                .right(px(0.))
+                .bottom(zp(26.))
+                .left(zp(0.))
+                .right(zp(0.))
                 .flex()
                 .justify_center()
                 .child(
@@ -1051,7 +1096,7 @@ impl TaskManager {
                         .items_center()
                         .px_4()
                         .py_2()
-                        .rounded(px(8.))
+                        .rounded(zp(8.))
                         .border_1()
                         .border_color(accent.opacity(0.35))
                         .bg(theme.popover)
@@ -1062,7 +1107,7 @@ impl TaskManager {
                                 .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
                             |el, d| {
                                 el.opacity(d)
-                                    .mt(px(6.0 * (1.0 - d)))
+                                    .mt(zp(6.0 * (1.0 - d)))
                                     .shadow_lg()
                             },
                         )
@@ -1072,12 +1117,12 @@ impl TaskManager {
                             } else {
                                 IconName::Info
                             })
-                            .size(px(14.))
+                            .size(zp(14.))
                             .text_color(accent),
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(zp(12.))
                                 .text_color(theme.foreground)
                                 .child(message),
                         ),
@@ -1098,10 +1143,10 @@ impl TaskManager {
                 .bg(hsla(0.0, 0.0, 0.0, 0.28))
                 .child(
                     v_flex()
-                        .w(px(520.))
+                        .w(zp(520.))
                         .gap_3()
                         .p_5()
-                        .rounded(px(10.))
+                        .rounded(zp(10.))
                         .bg(theme.popover)
                         .border_1()
                         .border_color(theme.border)
@@ -1111,17 +1156,17 @@ impl TaskManager {
                             h_flex()
                                 .gap_2()
                                 .items_center()
-                                .child(Icon::new(IconName::SquareTerminal).size(px(16.)))
+                                .child(Icon::new(IconName::SquareTerminal).size(zp(16.)))
                                 .child(
                                     div()
-                                        .text_size(px(15.))
+                                        .text_size(zp(15.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(i18n::tr("Run new task")),
                                 ),
                         )
                         .child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(zp(11.))
                                 .text_color(theme.muted_foreground)
                                 .child(i18n::tr(
                                     "Create a new process with the current user's privileges. Supports program paths, arguments, or URLs.",
@@ -1169,10 +1214,10 @@ impl TaskManager {
                 .bg(hsla(0.0, 0.0, 0.0, 0.28))
                 .child(
                     v_flex()
-                        .w(px(460.))
+                        .w(zp(460.))
                         .gap_3()
                         .p_5()
-                        .rounded(px(10.))
+                        .rounded(zp(10.))
                         .bg(theme.popover)
                         .border_1()
                         .border_color(theme.border)
@@ -1184,15 +1229,15 @@ impl TaskManager {
                                 .gap_3()
                                 .child(
                                     div()
-                                        .size(px(36.))
-                                        .rounded(px(8.))
+                                        .size(zp(36.))
+                                        .rounded(zp(8.))
                                         .bg(theme.blue)
                                         .flex()
                                         .items_center()
                                         .justify_center()
                                         .child(
                                             Icon::new(IconName::LayoutDashboard)
-                                                .size(px(20.))
+                                                .size(zp(20.))
                                                 .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
                                         ),
                                 )
@@ -1201,13 +1246,13 @@ impl TaskManager {
                                         .gap_0()
                                         .child(
                                             div()
-                                                .text_size(px(18.))
+                                                .text_size(zp(18.))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .child("RTaskManager"),
                                         )
                                         .child(
                                             div()
-                                                .text_size(px(11.5))
+                                                .text_size(zp(11.5))
                                                 .text_color(theme.muted_foreground)
                                                 .child(i18n::tr_args("Version {}", &[version])),
                                         ),
@@ -1215,7 +1260,7 @@ impl TaskManager {
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(zp(12.))
                                 .text_color(theme.muted_foreground)
                                 .child(i18n::tr(
                                     "A Windows task manager built with Rust + GPUI Kit, following the UI and interactions of KTaskManager.",
@@ -1223,7 +1268,7 @@ impl TaskManager {
                         )
                         .child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(zp(11.))
                                 .text_color(theme.muted_foreground)
                                 .child(i18n::tr_args(
                                     "Host {} · {} logical processors · {} memory",
@@ -1236,7 +1281,7 @@ impl TaskManager {
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(zp(11.5))
                                 .text_color(if let Some((_, true)) = message {
                                     theme.danger
                                 } else {
@@ -1307,11 +1352,28 @@ pub(crate) const FONTS: [&str; 4] = [
 fn apply_shell_theme(cx: &mut App, dark: bool, font_family: &str, font_size: f32) {
     let theme = Theme::global_mut(cx);
     theme.font_family = font_family.to_string().into();
-    theme.font_size = px(font_size);
+    theme.font_size = zp(font_size);
     if !dark {
         theme.colors.background = hsla(0.0, 0.0, 0.953, 1.0);
         theme.colors.border = hsla(0.0, 0.0, 0.89, 1.0);
     }
+}
+
+
+/// Scale the window with the zoom, but never past the display's work area.
+fn zoomed_window_size(
+    window: &Window,
+    cx: &App,
+    current: Size<Pixels>,
+    factor: f32,
+) -> Size<Pixels> {
+    let mut target = size(current.width * factor, current.height * factor);
+    if let Some(display) = window.display(cx) {
+        let visible = display.visible_bounds().size;
+        target.width = target.width.min(visible.width);
+        target.height = target.height.min(visible.height);
+    }
+    target
 }
 
 fn apply_backdrop(window: &mut Window, backdrop: u8) {
@@ -1341,15 +1403,15 @@ fn window_button(
         theme.foreground.opacity(0.72)
     };
     div()
-        .w(px(40.))
-        .h(px(52.))
+        .w(zp(40.))
+        .h(zp(52.))
         .flex_shrink_0()
         .flex()
         .items_center()
         .justify_center()
         .hover(move |s| s.bg(hover_bg))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| action(window, cx))
-        .child(Icon::new(icon).size(px(12.)).text_color(fg))
+        .child(Icon::new(icon).size(zp(12.)).text_color(fg))
 }
 
 
@@ -1366,7 +1428,7 @@ pub(crate) fn list_header(
         h_flex()
             .w_full()
             .min_w_0()
-            .h(px(34.))
+            .h(zp(34.))
             .flex_shrink_0()
             .px_3()
             .items_center()
@@ -1375,13 +1437,13 @@ pub(crate) fn list_header(
             .children(cols.into_iter().map(|(label, w)| {
                 let column = div()
                     .flex_shrink_0()
-                    .text_size(px(11.))
+                    .text_size(zp(11.))
                     .text_color(theme.muted_foreground)
                     .child(label.to_string());
                 if w <= 0.0 {
                     column.flex_1().min_w_0()
                 } else {
-                    column.w(px(w))
+                    column.w(zp(w))
                 }
             }))
     }
@@ -1428,19 +1490,19 @@ fn rail_overlay(this: &TaskManager, theme: &Theme, cx: &mut Context<TaskManager>
             div()
                 .id(id)
                 .relative()
-                .h(px(46.))
+                .h(zp(46.))
                 .w_full()
                 .px_3()
                 .flex()
                 .items_center()
                 .gap_3()
-                .rounded(px(6.))
+                .rounded(zp(6.))
                 .cursor_pointer()
                 .when(active, |d| d.bg(theme.blue.opacity(0.10)))
                 .hover(|d| d.bg(theme.foreground.opacity(0.05)))
                 .child(
                     Icon::new(icon)
-                        .size(px(18.))
+                        .size(zp(18.))
                         .text_color(if active {
                             theme.blue
                         } else {
@@ -1449,7 +1511,7 @@ fn rail_overlay(this: &TaskManager, theme: &Theme, cx: &mut Context<TaskManager>
                 )
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(zp(13.))
                         .when(active, |d| d.font_weight(FontWeight::MEDIUM))
                         .child(label.to_string()),
                 )
@@ -1457,11 +1519,11 @@ fn rail_overlay(this: &TaskManager, theme: &Theme, cx: &mut Context<TaskManager>
                     d.child(
                         div()
                             .absolute()
-                            .left(px(-8.))
-                            .top(px(12.))
-                            .w(px(3.))
-                            .h(px(22.))
-                            .rounded_r(px(2.))
+                            .left(zp(-8.))
+                            .top(zp(12.))
+                            .w(zp(3.))
+                            .h(zp(22.))
+                            .rounded_r(zp(2.))
                             .bg(theme.blue),
                     )
                 })
@@ -1503,7 +1565,7 @@ fn rail_overlay(this: &TaskManager, theme: &Theme, cx: &mut Context<TaskManager>
                         .left_0()
                         .top_0()
                         .bottom_0()
-                        .w(px(300.))
+                        .w(zp(300.))
                         .overflow_hidden()
                         .px_2()
                         .py_2()
@@ -1517,14 +1579,14 @@ fn rail_overlay(this: &TaskManager, theme: &Theme, cx: &mut Context<TaskManager>
                             Animation::new(std::time::Duration::from_millis(180))
                                 .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
                             |el, delta| {
-                                el.w(px(300.0 * delta))
+                                el.w(zp(300.0 * delta))
                                     .opacity(0.35 + 0.65 * delta)
                             },
                         )
                         .children(rows)
                         .child(div().flex_1())
-                        .child(div().h(px(1.)).mx_3().bg(theme.border))
-                        .child(div().h(px(4.)))
+                        .child(div().h(zp(1.)).mx_3().bg(theme.border))
+                        .child(div().h(zp(4.)))
                         .child(
                             row("overlay-new-task", IconName::Plus, i18n::tr("Run new task"), false).on_mouse_down(
                                 MouseButton::Left,
@@ -1601,7 +1663,7 @@ impl Render for TaskManager {
                 0.72
             }))
             .text_color(theme.foreground)
-            .text_size(px(13.))
+            .text_size(zp(13.))
             .font_weight(FontWeight(self.settings.font_weight))
             .child(self.render_titlebar(&theme, window, cx))
             .child(

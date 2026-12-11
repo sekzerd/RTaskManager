@@ -1046,6 +1046,33 @@ fn session_state_label(state: u32) -> &'static str {
 /// class registry key, ordered by dedicated memory so the discrete adapter
 /// comes first.
 #[cfg(windows)]
+/// The WTS session this process itself runs in (used to guard logoff).
+pub fn current_session_id() -> u32 {
+    use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    let mut id = 0u32;
+    unsafe {
+        let _ = ProcessIdToSessionId(GetCurrentProcessId(), &mut id);
+    }
+    id
+}
+
+/// Disconnect a remote-desktop session without ending its processes.
+pub fn disconnect_session(session_id: u32) -> Result<(), String> {
+    use windows::Win32::System::RemoteDesktop::{
+        WTSDisconnectSession, WTS_CURRENT_SERVER_HANDLE,
+    };
+    unsafe { WTSDisconnectSession(Some(WTS_CURRENT_SERVER_HANDLE), session_id, false) }
+        .map_err(|e| e.to_string())
+}
+
+/// Sign a session off (ends every process in it).
+pub fn logoff_session(session_id: u32) -> Result<(), String> {
+    use windows::Win32::System::RemoteDesktop::{WTSLogoffSession, WTS_CURRENT_SERVER_HANDLE};
+    unsafe { WTSLogoffSession(Some(WTS_CURRENT_SERVER_HANDLE), session_id, false) }
+        .map_err(|e| e.to_string())
+}
+
 pub fn gpu_adapters() -> Vec<GpuAdapter> {
     use winreg::enums::*;
     use winreg::RegKey;

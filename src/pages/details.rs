@@ -16,6 +16,7 @@ use std::sync::Arc;
 use crate::app::TaskManager;
 use crate::i18n::{self, Language};
 use crate::sampler::ProcRow;
+use crate::z::zp;
 
 pub struct DetailTable {
     pub rows: Vec<ProcRow>,
@@ -47,47 +48,47 @@ const COLUMN_LABELS: [&str; 12] = [
 impl DetailTable {
     pub fn new() -> Self {
         let columns = vec![
-            Column::new("name", i18n::tr("Name")).width(px(190.)).min_width(px(150.)).sortable(),
+            Column::new("name", i18n::tr("Name")).width(zp(190.)).min_width(zp(150.)).sortable(),
             Column::new("pid", i18n::tr("PID"))
-                .width(px(60.))
+                .width(zp(60.))
                 .text_right()
                 .sortable(),
             Column::new("status", i18n::tr("Status"))
-                .width(px(85.))
+                .width(zp(85.))
                 .sortable(),
             Column::new("user", i18n::tr("User name"))
-                .width(px(100.))
+                .width(zp(100.))
                 .sortable(),
             Column::new("cpu", i18n::tr("CPU"))
-                .width(px(60.))
+                .width(zp(60.))
                 .text_right()
                 .sortable(),
             Column::new("mem", i18n::tr("Memory"))
-                .width(px(105.))
+                .width(zp(105.))
                 .text_right()
                 .sortable(),
             Column::new("disk", i18n::tr("Disk"))
-                .width(px(85.))
+                .width(zp(85.))
                 .text_right()
                 .sortable(),
             Column::new("net", i18n::tr("Network"))
-                .width(px(60.))
+                .width(zp(60.))
                 .text_right(),
             Column::new("gpu", i18n::tr("GPU"))
-                .width(px(55.))
+                .width(zp(55.))
                 .text_right()
                 .sortable(),
             Column::new("threads", i18n::tr("Threads"))
-                .width(px(60.))
+                .width(zp(60.))
                 .text_right()
                 .sortable(),
             Column::new("handles", i18n::tr("Handles"))
-                .width(px(60.))
+                .width(zp(60.))
                 .text_right()
                 .sortable(),
             Column::new("path", i18n::tr("Command line"))
-                .width(px(230.))
-                .min_width(px(140.)),
+                .width(zp(230.))
+                .min_width(zp(140.)),
         ];
         Self {
             rows: Vec::new(),
@@ -202,7 +203,7 @@ impl TableDelegate for DetailTable {
                 .child(div().child(p.name.clone())),
             "pid" => div().text_color(muted).child(p.pid.to_string()),
             "status" => div().text_color(muted).child(i18n::tr_owned(&p.status)),
-            "user" => div().text_size(px(12.)).text_color(muted).child(p.user.clone()),
+            "user" => div().text_size(zp(12.)).text_color(muted).child(p.user.clone()),
             "cpu" => div().child(crate::format::percent(p.cpu)),
             "mem" => div().child(crate::format::bytes(p.mem)),
             "disk" => div().text_color(muted).child(crate::format::rate_or_zero(p.disk_total())),
@@ -215,7 +216,7 @@ impl TableDelegate for DetailTable {
                 p.threads.to_string()
             }),
             "path" => div()
-                .text_size(px(12.))
+                .text_size(zp(12.))
                 .text_color(muted)
                 .overflow_hidden()
                 .text_ellipsis()
@@ -231,15 +232,15 @@ impl DetailTable {
         if !p.exe.is_empty() {
             if let Some(icon) = self.icons.get(&p.exe.to_lowercase()) {
                 return img(ImageSource::Render(icon.clone()))
-                    .w(px(18.))
-                    .h(px(18.))
+                    .w(zp(18.))
+                    .h(zp(18.))
                     .flex_shrink_0()
                     .into_any_element();
             }
         }
         let theme = cx.theme();
         Icon::new(IconName::File)
-            .size(px(14.))
+            .size(zp(14.))
             .text_color(theme.muted_foreground)
             .into_any_element()
     }
@@ -270,10 +271,10 @@ impl TaskManager {
                 h_flex()
                     .items_center()
                     .gap_3()
-                    .child(div().text_size(px(22.)).font_weight(gpui_kit::FontWeight::SEMIBOLD).child(i18n::tr("Details")))
+                    .child(div().text_size(zp(22.)).font_weight(gpui_kit::FontWeight::SEMIBOLD).child(i18n::tr("Details")))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(zp(13.))
                             .text_color(theme.muted_foreground)
                             .child(i18n::tr_args(
                                 "{} processes",
@@ -306,7 +307,7 @@ impl TaskManager {
             .child(
                 div().flex_1().min_w_0().min_h_0().child(
                     gpui_kit::component::table::DataTable::new(&table)
-                        .with_size(px(34.))
+                        .with_size(zp(34.))
                         .stripe(true),
                 ),
             )

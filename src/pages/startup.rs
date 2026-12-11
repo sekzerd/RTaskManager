@@ -3,14 +3,18 @@
 //! the selected item, matching the Details page.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, switch::Switch};
+use gpui_kit::component::{
+    h_flex, v_flex, ActiveTheme as _, Icon,
+    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    switch::Switch,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::{row_bg, row_hover, TaskManager};
 use crate::i18n;
-use crate::pages::card;
 use crate::win::StartupItem;
+use crate::z::zp;
 
 fn startup_key(item: &StartupItem) -> String {
     format!("{}|{}", item.location, item.name)
@@ -30,9 +34,7 @@ impl TaskManager {
         let theme = cx.theme().clone();
         let items = self.startup.clone();
         let selected_key = self.selected_startup.clone();
-        let selected_item = selected_key
-            .as_deref()
-            .and_then(|key| items.iter().find(|item| startup_key(item) == key));
+        let weak = cx.entity().downgrade();
         let header = crate::app::list_header(
             &theme,
             [
@@ -45,6 +47,8 @@ impl TaskManager {
 
         let rows: Vec<AnyElement> = items.iter().enumerate().map(|(ix, item)| {
             let item = item.clone();
+            let menu_item = item.clone();
+            let menu_app = weak.clone();
             let StartupItem {
                 name,
                 command,
@@ -56,7 +60,7 @@ impl TaskManager {
             let selected = selected_key.as_deref() == Some(row_key.as_str());
             h_flex()
                 .id(SharedString::from(format!("startup-row-{ix}")))
-                .h(px(34.))
+                .h(zp(34.))
                 .flex_shrink_0()
                 .items_center()
                 .gap_2()
@@ -78,20 +82,23 @@ impl TaskManager {
                         cx.notify();
                     }),
                 )
+                .context_menu(move |menu, _, _| {
+                    startup_menu(menu, menu_item.clone(), Some(menu_app.clone()))
+                })
                 .child(
                     h_flex()
-                        .w(px(190.))
+                        .w(zp(190.))
                         .flex_shrink_0()
                         .gap_3()
                         .items_center()
                         .child(
                             Icon::new(IconName::Play)
-                                .size(px(16.))
+                                .size(zp(16.))
                                 .text_color(theme.blue),
                         )
                         .child(
                             div()
-                                .text_size(px(13.))
+                                .text_size(zp(13.))
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .child(name.clone()),
@@ -99,9 +106,9 @@ impl TaskManager {
                 )
                 .child(
                     div()
-                        .w(px(140.))
+                        .w(zp(140.))
                         .flex_shrink_0()
-                        .text_size(px(12.))
+                        .text_size(zp(12.))
                         .text_color(theme.muted_foreground)
                         .overflow_hidden()
                         .text_ellipsis()
@@ -113,7 +120,7 @@ impl TaskManager {
                 )
                 .child(
                     h_flex()
-                        .w(px(96.))
+                        .w(zp(96.))
                         .flex_shrink_0()
                         .gap_2()
                         .items_center()
@@ -128,7 +135,7 @@ impl TaskManager {
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(zp(11.5))
                                 .text_color(theme.muted_foreground)
                                 .child(if enabled {
                                     i18n::tr("Enabled")
@@ -141,7 +148,7 @@ impl TaskManager {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(11.5))
+                        .text_size(zp(11.5))
                         .text_color(theme.muted_foreground)
                         .overflow_hidden()
                         .text_ellipsis()
@@ -151,19 +158,11 @@ impl TaskManager {
         .map(|el| el.into_any_element())
         .collect();
 
-        let body = match selected_item {
-            Some(item) => self.startup_card(item, &theme).into_any_element(),
-            None => card::empty_panel(&theme).into_any_element(),
-        };
-
-        h_flex()
+        v_flex()
             .size_full()
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            // `h_flex()` centres its children vertically; the table column and
-            // the detail panel must stretch to the full height instead.
-            .items_stretch()
             .child(
                 v_flex()
                     .flex_1()
@@ -178,13 +177,13 @@ impl TaskManager {
                             .items_center()
                             .child(
                                 div()
-                                    .text_size(px(22.))
+                                    .text_size(zp(22.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(i18n::tr("Startup apps")),
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(zp(12.))
                                     .text_color(theme.muted_foreground)
                                     .child(i18n::tr_args(
                                         "{} apps",
@@ -213,38 +212,6 @@ impl TaskManager {
                             .children(rows),
                     ),
             )
-            .child(card::side_panel(&theme, body))
-    }
-
-    fn startup_card(&self, item: &StartupItem, theme: &gpui_kit::component::Theme) -> impl IntoElement {
-        let publisher = if item.publisher.is_empty() {
-            "-".to_string()
-        } else {
-            item.publisher.clone()
-        };
-        card::card_frame(theme)
-            .child(card::card_header(
-                theme,
-                Some(IconName::Play),
-                item.name.clone(),
-                publisher.clone(),
-            ))
-            .child(card::field_row(
-                theme,
-                i18n::tr("Status"),
-                i18n::tr(if item.enabled { "Enabled" } else { "Disabled" }),
-            ))
-            .child(card::field_row(theme, i18n::tr("Publisher"), publisher))
-            .child(card::field_row(
-                theme,
-                i18n::tr("Location"),
-                item.location.clone(),
-            ))
-            .child(card::field_block(
-                theme,
-                i18n::tr("Command line"),
-                item.command.clone(),
-            ))
     }
 
     fn toggle_startup(&mut self, item: StartupItem, enabled: bool, cx: &mut Context<Self>) {
@@ -264,4 +231,57 @@ impl TaskManager {
             Err(e) => self.toast(e, true, cx),
         }
     }
+}
+
+/// Windows 11's startup-app right-click menu: enable/disable, shell actions.
+fn startup_menu(menu: PopupMenu, item: StartupItem, app: Option<WeakEntity<TaskManager>>) -> PopupMenu {
+    let app_item = item.clone();
+    let toggle = PopupMenuItem::new(if item.enabled {
+        i18n::tr("Disable")
+    } else {
+        i18n::tr("Enable")
+    })
+    .on_click(move |_, _, cx: &mut App| {
+        if let Some(app) = app.as_ref().and_then(|weak| weak.upgrade()) {
+            let item = app_item.clone();
+            app.update(cx, |this, cx| {
+                let enabled = !item.enabled;
+                this.toggle_startup(item, enabled, cx)
+            });
+        }
+    });
+    let exe = crate::win::exe_from_command(&item.command).unwrap_or_default();
+    let exe_loc = exe.clone();
+    let name = item.name.clone();
+    let exe_props = exe.clone();
+    menu.item(toggle)
+        .separator()
+        .item(
+            PopupMenuItem::new(i18n::tr("Open file location")).on_click(move |_, _, cx: &mut App| {
+                if !exe_loc.is_empty() {
+                    let _ = crate::win::open_file_location(&exe_loc);
+                }
+                let _ = cx;
+            }),
+        )
+        .item(
+            PopupMenuItem::new(i18n::tr("Search online")).on_click(move |_, _, _| {
+                let _ = crate::win::search_online(&name);
+            }),
+        )
+        .item(
+            PopupMenuItem::new(i18n::tr("Properties")).on_click(move |_, _, _| {
+                if !exe_props.is_empty() {
+                    let _ = crate::win::show_properties(&exe_props);
+                }
+            }),
+        )
+        .separator()
+        .item(
+            PopupMenuItem::new(i18n::tr("Copy name")).on_click(move |_, _, cx: &mut App| {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                    item.name.clone(),
+                ));
+            }),
+        )
 }

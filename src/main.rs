@@ -13,6 +13,7 @@ mod settings;
 mod srum;
 mod tray;
 mod win;
+mod z;
 
 use gpui_kit::*;
 
