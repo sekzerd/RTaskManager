@@ -965,16 +965,18 @@ impl TaskManager {
         let Some(ix) = self.proc_table.read(cx).selected_row() else {
             return;
         };
-        let table = self.proc_table.read(cx);
-        let Some(target) = table.delegate().menu_target(ix) else {
-            return;
+        let (target, on) = {
+            let table = self.proc_table.read(cx);
+            let Some(target) = table.delegate().menu_target(ix) else {
+                return;
+            };
+            let on = table
+                .delegate()
+                .row_at(ix)
+                .map(|p| !p.efficiency)
+                .unwrap_or(true);
+            (target, on)
         };
-        let on = table
-            .delegate()
-            .row_at(ix)
-            .map(|p| !p.efficiency)
-            .unwrap_or(true);
-        drop(table);
         self.proc_menu_action(RowAction::Efficiency(on), target, cx);
     }
 

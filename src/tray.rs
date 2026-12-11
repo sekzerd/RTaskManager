@@ -66,7 +66,8 @@ mod imp {
             found: HWND,
         }
         unsafe extern "system" fn callback(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
-            let find = &mut *(lparam.0 as *mut Find);
+            unsafe {
+                let find = &mut *(lparam.0 as *mut Find);
             let mut pid = 0u32;
             let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
             if pid == find.pid {
@@ -86,7 +87,8 @@ mod imp {
                     return windows::core::BOOL(0);
                 }
             }
-            windows::core::BOOL(1)
+                windows::core::BOOL(1)
+            }
         }
 
         let mut find = Find {
@@ -191,7 +193,8 @@ mod imp {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
-        match message {
+        unsafe {
+            match message {
             WM_SHOW => {
                 show_main_window();
                 LRESULT(0)
@@ -213,7 +216,8 @@ mod imp {
                 PostQuitMessage(0);
                 LRESULT(0)
             }
-            _ => DefWindowProcW(hwnd, message, wparam, lparam),
+                _ => DefWindowProcW(hwnd, message, wparam, lparam),
+            }
         }
     }
 
@@ -262,7 +266,7 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{hide_main_window, is_enabled, set_enabled, show_main_window};
+pub use imp::{hide_main_window, is_enabled, set_enabled};
 
 #[cfg(not(windows))]
 pub fn is_enabled() -> bool {

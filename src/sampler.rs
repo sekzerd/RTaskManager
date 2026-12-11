@@ -26,7 +26,6 @@ pub struct ProcRow {
     pub run_secs: u64,
     pub threads: usize,
     pub handles: u32,
-    pub session_id: u32,
     /// GPU engine utilisation, percent, summed across engines.
     pub gpu: f32,
     /// Owns a visible top-level window (shown under "Apps").
@@ -72,7 +71,6 @@ pub struct NetInfo {
 pub struct Snapshot {
     pub procs: Vec<ProcRow>,
     pub cpu_total: f32,
-    pub cpu_cores: Vec<f32>,
     pub cpu_brand: String,
     pub cpu_freq_mhz: u64,
     pub ncpus: usize,
@@ -80,13 +78,10 @@ pub struct Snapshot {
     pub mem_used: u64,
     pub mem_total: u64,
     pub mem_available: u64,
-    pub swap_used: u64,
-    pub swap_total: u64,
     pub disks: Vec<DiskInfo>,
     pub nets: Vec<NetInfo>,
     pub uptime: u64,
     pub host_name: String,
-    pub load_avg: f32,
     pub thread_count: usize,
     pub gpu_util: f32,
     pub gpu_dedicated_used: u64,
@@ -244,7 +239,6 @@ impl Sampler {
                 run_secs: process.run_time(),
                 threads: threads.get(&pid.as_u32()).copied().unwrap_or(0),
                 handles: extras.get(&pid.as_u32()).map(|e| e.handles).unwrap_or(0),
-                session_id: extras.get(&pid.as_u32()).map(|e| e.session_id).unwrap_or(0),
                 gpu: pdh.gpu_by_pid.get(&pid.as_u32()).copied().unwrap_or(0.0),
                 has_window: windows.contains(&pid.as_u32())
                     && !crate::win::is_host_process(&process.name().to_string_lossy()),
@@ -255,7 +249,6 @@ impl Sampler {
         }
         procs.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
 
-        let cpu_cores = self.system.cpus().iter().map(|c| c.usage()).collect();
         let cpu_brand = self
             .system
             .cpus()
@@ -308,7 +301,6 @@ impl Sampler {
         Snapshot {
             procs,
             cpu_total: self.system.global_cpu_usage(),
-            cpu_cores,
             cpu_brand,
             cpu_freq_mhz,
             ncpus: ncpus as usize,
@@ -316,13 +308,10 @@ impl Sampler {
             mem_used: self.system.used_memory(),
             mem_total: self.system.total_memory(),
             mem_available: self.system.available_memory(),
-            swap_used: self.system.used_swap(),
-            swap_total: self.system.total_swap(),
             disks,
             nets,
             uptime: System::uptime().unwrap_or(0),
             host_name: System::host_name().unwrap_or_default(),
-            load_avg: System::load_average().map(|l| l.one as f32).unwrap_or(0.0),
             thread_count,
             gpu_util: pdh.gpu_util,
             gpu_dedicated_used: pdh.gpu_dedicated_used,
@@ -360,9 +349,4 @@ fn status_label(status: sysinfo::ProcessStatus) -> String {
         _ => "Unknown",
     }
     .to_string()
-}
-
-/// Kill a process by pid, returning a human readable error on failure.
-pub fn kill_process(pid: u32) -> Result<(), String> {
-    crate::win::terminate_process(pid)
 }

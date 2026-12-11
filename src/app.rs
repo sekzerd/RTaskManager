@@ -129,7 +129,6 @@ pub struct TaskManager {
     /// Focus target for the window root, so `TaskManager` key bindings fire
     /// without a click first.
     pub focus: FocusHandle,
-    pub group_mode: bool,
     pub paused: bool,
     pub dark: bool,
     pub search_query: String,
@@ -160,7 +159,6 @@ pub struct TaskManager {
     pub history_net: Vec<f32>,
     pub startup: Vec<crate::win::StartupItem>,
     pub services: Vec<crate::win::ServiceItem>,
-    pub service_filter: String,
     pub connections: Vec<ConnInfo>,
     pub sessions: Vec<crate::win::SessionInfo>,
     pub users_collapsed: std::collections::HashSet<String>,
@@ -306,7 +304,6 @@ impl TaskManager {
                 None => Page::from_label(&loaded.start_page),
                 _ => Page::Processes,
             },
-            group_mode: true,
             paused: false,
             dark: loaded_dark,
             // RTM_FILTER preloads the table filter; a screenshot can then be
@@ -339,7 +336,6 @@ impl TaskManager {
             history_net: vec![0.0; 60],
             startup: Vec::new(),
             services: Vec::new(),
-            service_filter: String::new(),
             connections: Vec::new(),
             sessions: Vec::new(),
             users_collapsed: std::collections::HashSet::new(),

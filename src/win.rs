@@ -22,11 +22,9 @@ pub struct ServiceItem {
 pub struct SessionInfo {
     pub id: u32,
     pub user: String,
-    pub domain: String,
     pub client: String,
     /// English source key for the connection state.
     pub state: String,
-    pub active: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -41,7 +39,6 @@ pub struct GpuAdapter {
 pub struct ProcExtra {
     pub private_ws: u64,
     pub handles: u32,
-    pub session_id: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -937,7 +934,6 @@ pub fn process_extras() -> std::collections::HashMap<u32, ProcExtra> {
                     ProcExtra {
                         private_ws,
                         handles: info.HandleCount,
-                        session_id: info.SessionId,
                     },
                 );
                 if info.NextEntryOffset == 0 {
@@ -958,7 +954,7 @@ pub fn process_extras() -> std::collections::HashMap<u32, ProcExtra> {
 pub fn list_sessions() -> Vec<SessionInfo> {
     use windows::Win32::System::RemoteDesktop::{
         WTSEnumerateSessionsW, WTSFreeMemory, WTSQuerySessionInformationW, WTS_CURRENT_SERVER_HANDLE,
-        WTSClientName, WTSConnectState, WTSDomainName, WTSUserName, WTS_SESSION_INFOW,
+        WTSClientName, WTSConnectState, WTSUserName, WTS_SESSION_INFOW,
     };
 
     let mut out = Vec::new();
@@ -994,7 +990,6 @@ pub fn list_sessions() -> Vec<SessionInfo> {
                 }
             };
             let user = query_string(WTSUserName);
-            let domain = query_string(WTSDomainName);
             let client = query_string(WTSClientName);
             if WTSQuerySessionInformationW(
                 Some(WTS_CURRENT_SERVER_HANDLE),
@@ -1012,10 +1007,8 @@ pub fn list_sessions() -> Vec<SessionInfo> {
             out.push(SessionInfo {
                 id: item.SessionId,
                 user,
-                domain,
                 client,
                 state: session_state_label(state).to_string(),
-                active: item.State.0 == 0,
             });
         }
         WTSFreeMemory(sessions as *mut _);

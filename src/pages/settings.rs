@@ -9,12 +9,11 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     h_flex, v_flex, ActiveTheme as _, Icon, Size, Sizable as _,
-    button::{Button, ButtonVariants as _},
+    button::Button,
     searchable_list::{SearchableListItem, SearchableVec},
     select::{Select, SelectState},
     switch::Switch,
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::{Page, TaskManager};
@@ -305,8 +304,8 @@ impl TaskManager {
     fn setting_select(id: &'static str, state: &SettingSelect) -> impl IntoElement {
         Select::new(state)
             .id(id)
-            .with_size(Size::Small)
-            .w(zp(220.))
+            .with_size(Size::Medium)
+            .w(zp(232.))
     }
 
     pub(crate) fn render_settings(
@@ -361,8 +360,8 @@ impl TaskManager {
                 i18n::tr("Font size"),
                 i18n::tr("Base body text size (9-28); affects tables and description text"),
                 h_flex()
-                    .w(zp(196.))
-                    .h(zp(32.))
+                    .w(zp(232.))
+                    .h(zp(36.))
                     .px_2()
                     .gap_1()
                     .justify_between()

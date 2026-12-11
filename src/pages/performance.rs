@@ -2,7 +2,6 @@
 //! with sparklines on the left, a large title, an area chart in a card, and a
 //! grid of labelled statistics underneath.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     h_flex, v_flex, ActiveTheme as _,
     chart::{AreaChart, LineChart},
@@ -39,16 +38,6 @@ impl PerfTab {
 
     pub fn label(self) -> &'static str {
         i18n::tr(self.label_key())
-    }
-
-    pub fn icon(self) -> IconName {
-        match self {
-            PerfTab::Cpu => IconName::Cpu,
-            PerfTab::Memory => IconName::MemoryStick,
-            PerfTab::Disk => IconName::HardDrive,
-            PerfTab::Gpu => IconName::ChartLine,
-            PerfTab::Network => IconName::Network,
-        }
     }
 }
 

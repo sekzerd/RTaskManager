@@ -3,7 +3,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _,
+    h_flex, v_flex, ActiveTheme as _, Icon,
     button::{Button, ButtonVariants as _},
     menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
 };

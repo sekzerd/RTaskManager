@@ -104,6 +104,3 @@ pub fn start_time(epoch: u64) -> String {
     }
 }
 
-pub fn host_label(host: &str) -> String {
-    if host.is_empty() { "localhost".into() } else { host.to_string() }
-}
