@@ -89,10 +89,19 @@ pub(crate) fn list_page(
         .overflow_hidden()
         .child(heading)
         .child(
+            // The list is one framed surface, the way `DataTable` frames the
+            // Details table: one hairline border, the palette's radius and the
+            // header band capped into the top edge, so the header's border is
+            // closed on all four sides instead of trailing off at the page edge.
             v_flex()
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
+                .overflow_hidden()
+                .rounded(theme.radius)
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.tokens.table)
                 .child(header)
                 .child(
                     v_flex()
@@ -146,8 +155,11 @@ pub(crate) fn list_header(
         .px_2()
         .items_center()
         // Same tinted band the Details table gets from `DataTable`, so a list
-        // header reads as a table header rather than page chrome.
+        // header reads as a table header rather than page chrome. Its top
+        // corners follow the frame's radius, as `DataTable`'s header does.
         .bg(theme.tokens.table_head)
+        .rounded_tl(theme.radius)
+        .rounded_tr(theme.radius)
         .border_b_1()
         .border_color(theme.tokens.table_row_border.color)
         .children(

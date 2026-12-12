@@ -250,13 +250,7 @@ impl TaskManager {
                             ),
                     )
                     .child(
-                        v_flex()
-                            .rounded(zp(10.))
-                            .border_1()
-                            .border_color(theme.border.opacity(0.8))
-                            .bg(theme.background.opacity(0.55))
-                            .p_4()
-                            .gap_3()
+                        crate::pages::card::card_frame(&theme)
                             .child(
                                 h_flex()
                                     .justify_between()
@@ -281,9 +275,9 @@ impl TaskManager {
                                             .px_2()
                                             .py_1()
                                             .rounded_full()
-                                            .bg(theme.tokens.table)
+                                            .bg(theme.background.opacity(0.5))
                                             .border_1()
-                                            .border_color(theme.border.opacity(0.7))
+                                            .border_color(theme.border.opacity(0.6))
                                             .child(
                                                 div()
                                                     .size(zp(7.))
@@ -318,39 +312,8 @@ impl TaskManager {
                                 ),
                             ),
                     )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .children(tiles.into_iter().map(|(label, value)| {
-                                v_flex()
-                                    .gap_0()
-                                    .p_2()
-                                    .rounded(zp(6.))
-                                    .border_1()
-                                    .border_color(theme.border.opacity(0.45))
-                                    .bg(theme.tokens.table)
-                                    .flex_basis(zp(0.))
-                                    .flex_1()
-                                    .min_w(zp(104.))
-                                    .child(
-                                        div()
-                                            .text_size(zp(10.5))
-                                            .text_color(theme.muted_foreground)
-                                            .overflow_hidden()
-                                            .text_ellipsis()
-                                            .child(label),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(zp(17.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .overflow_hidden()
-                                            .text_ellipsis()
-                                            .child(value),
-                                    )
-                            })),
-                    )
+                    .child(crate::pages::card::card_divider(&theme))
+                    .child(crate::pages::card::stat_grid(&theme, tiles))
                     .child(
                         h_flex().justify_end().child(
                             div()
@@ -437,12 +400,12 @@ impl TaskManager {
                     .gap_3()
                     .h(zp(64.))
                     .px_3()
-                    .rounded(zp(8.))
+                    .rounded(zp(10.))
                     .cursor_pointer()
                     .when(active, |this| {
                         this.bg(theme.tokens.table)
                             .border_1()
-                            .border_color(theme.border.opacity(0.85))
+                            .border_color(theme.border.opacity(0.75))
                             .shadow_sm()
                     })
                     .hover(|s| s.bg(theme.foreground.opacity(0.035)))

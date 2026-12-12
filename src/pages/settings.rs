@@ -257,7 +257,7 @@ impl TaskManager {
             )
     }
 
-    /// One group of settings rows in a rounded card, the way Windows 11
+    /// One group of settings rows in the app's card surface, the way Windows 11
     /// Settings groups them: a small caption above, hairline separators and a
     /// single surface instead of one very long bare list.
     fn setting_section(
@@ -268,13 +268,7 @@ impl TaskManager {
         let mut children: Vec<AnyElement> = Vec::new();
         for (ix, row) in rows.into_iter().enumerate() {
             if ix > 0 {
-                children.push(
-                    div()
-                        .h(zp(1.))
-                        .w_full()
-                        .bg(theme.border.opacity(0.65))
-                        .into_any_element(),
-                );
+                children.push(crate::pages::card::card_divider(theme).into_any_element());
             }
             children.push(row);
         }
@@ -282,21 +276,10 @@ impl TaskManager {
             .w_full()
             .gap_2()
             .mb_5()
+            .child(crate::pages::card::card_caption(theme, title.to_string()))
             .child(
-                div()
-                    .text_size(zp(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.muted_foreground)
-                    .child(title.to_string()),
-            )
-            .child(
-                v_flex()
-                    .w_full()
+                crate::pages::card::card_shell(theme)
                     .px_4()
-                    .rounded(zp(10.))
-                    .border_1()
-                    .border_color(theme.border.opacity(0.7))
-                    .bg(theme.background.opacity(0.7))
                     .children(children),
             )
     }
