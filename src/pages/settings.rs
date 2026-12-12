@@ -105,7 +105,7 @@ pub(crate) fn language_choices() -> Vec<Choice> {
 }
 
 pub(crate) fn font_choices() -> Vec<Choice> {
-    crate::app::FONTS
+    crate::theme::FONTS
         .iter()
         .map(|font| Choice::literal(*font, font))
         .collect()
@@ -193,7 +193,7 @@ pub(crate) fn speed_select_index(ms: u64) -> usize {
 }
 
 pub(crate) fn font_select_index(font: &str) -> usize {
-    crate::app::FONTS
+    crate::theme::FONTS
         .iter()
         .position(|f| *f == font)
         .unwrap_or(0)

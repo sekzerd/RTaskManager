@@ -10,8 +10,11 @@ mod pages;
 mod pdh;
 mod sampler;
 mod settings;
+mod shell;
 mod srum;
+mod theme;
 mod tray;
+mod ui;
 mod win;
 mod z;
 

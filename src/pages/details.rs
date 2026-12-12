@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::app::TaskManager;
+use crate::ui::{page_heading, page_subtitle};
 use crate::i18n::{self, Language};
 use crate::sampler::ProcRow;
 use crate::z::zp;
@@ -267,8 +268,8 @@ impl TaskManager {
             .min_w_0()
             .min_h_0()
             .child(
-                crate::app::page_heading(i18n::tr("Details"))
-                    .child(crate::app::page_subtitle(
+                page_heading(i18n::tr("Details"))
+                    .child(page_subtitle(
                         &theme,
                         i18n::tr_args(
                             "{} processes",

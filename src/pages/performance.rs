@@ -11,6 +11,7 @@ use gpui_kit::*;
 
 use crate::app::ChartPoint;
 use crate::app::TaskManager;
+use crate::ui::page_heading;
 use crate::format;
 use crate::i18n;
 use crate::z::zp;
@@ -211,7 +212,7 @@ impl TaskManager {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .child(crate::app::page_heading(i18n::tr("Performance")))
+            .child(page_heading(i18n::tr("Performance")))
             .child(
                 h_flex()
                     .flex_1()

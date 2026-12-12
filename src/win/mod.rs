@@ -33,13 +33,9 @@ pub use services::{ServiceItem, list_services, service_control};
 pub use sessions::{
     SessionInfo, current_session_id, disconnect_session, list_sessions, logoff_session,
 };
-pub use shell::{
-    open_file_location, open_url, run_new_task, search_online, show_properties,
-};
+pub use shell::{open_file_location, open_url, run_new_task, search_online, show_properties};
 pub use startup::{StartupItem, list_startup, set_startup_enabled};
 pub use system::{set_task_manager_replaced, task_manager_replaced};
 pub use text::{exe_from_command, nt_path_to_win};
-pub use update::{
-    RELEASES_URL, fetch_latest_version, install_update, version_is_newer,
-};
+pub use update::{RELEASES_URL, fetch_latest_version, install_update, version_is_newer};
 pub use window::{main_window, set_window_topmost, window_is_topmost, window_owners};

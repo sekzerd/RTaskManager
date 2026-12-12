@@ -17,12 +17,13 @@ pub struct ServiceItem {
 }
 
 pub fn list_services() -> Vec<ServiceItem> {
-    use windows::core::PCWSTR;
     use windows::Win32::System::Services::*;
+    use windows::core::PCWSTR;
 
     let mut out = Vec::new();
     unsafe {
-        let scm = match OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_ENUMERATE_SERVICE) {
+        let scm = match OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_ENUMERATE_SERVICE)
+        {
             Ok(h) => h,
             Err(_) => return out,
         };
@@ -59,8 +60,7 @@ pub fn list_services() -> Vec<ServiceItem> {
             let display = item.lpDisplayName.to_string().unwrap_or_default();
             let status = item.ServiceStatusProcess;
             let running = status.dwCurrentState == SERVICE_RUNNING;
-            let (start_type, description, group) =
-                query_config(scm, &name).unwrap_or_default();
+            let (start_type, description, group) = query_config(scm, &name).unwrap_or_default();
             out.push(ServiceItem {
                 name,
                 description,
@@ -78,7 +78,9 @@ pub fn list_services() -> Vec<ServiceItem> {
     out
 }
 
-fn service_state_label(state: windows::Win32::System::Services::SERVICE_STATUS_CURRENT_STATE) -> &'static str {
+fn service_state_label(
+    state: windows::Win32::System::Services::SERVICE_STATUS_CURRENT_STATE,
+) -> &'static str {
     use windows::Win32::System::Services::*;
     // English source keys; the page translates them for display.
     if state == SERVICE_RUNNING {
@@ -104,8 +106,8 @@ unsafe fn query_config(
     scm: windows::Win32::System::Services::SC_HANDLE,
     name: &str,
 ) -> Option<(String, String, String)> {
-    use windows::core::PCWSTR;
     use windows::Win32::System::Services::*;
+    use windows::core::PCWSTR;
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     let handle = OpenServiceW(scm, PCWSTR(wide.as_ptr()), SERVICE_QUERY_CONFIG).ok()?;
     let mut needed = 0u32;
@@ -154,22 +156,26 @@ unsafe fn query_config(
 }
 
 pub fn service_control(name: &str, start: bool) -> Result<(), String> {
-    use windows::core::PCWSTR;
     use windows::Win32::System::Services::*;
+    use windows::core::PCWSTR;
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
-        let scm = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT)
-            .map_err(|e| crate::i18n::tr_args("Failed to open the service manager: {}", &[&e.to_string()]))?;
+        let scm =
+            OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT).map_err(|e| {
+                crate::i18n::tr_args("Failed to open the service manager: {}", &[&e.to_string()])
+            })?;
         let access = if start {
             SERVICE_START
         } else {
             SERVICE_STOP | SERVICE_QUERY_STATUS
         };
-        let handle = OpenServiceW(scm, PCWSTR(wide.as_ptr()), access)
-            .map_err(|e| crate::i18n::tr_args("Failed to open the service: {}", &[&e.to_string()]))?;
+        let handle = OpenServiceW(scm, PCWSTR(wide.as_ptr()), access).map_err(|e| {
+            crate::i18n::tr_args("Failed to open the service: {}", &[&e.to_string()])
+        })?;
         let res = if start {
-            StartServiceW(handle, None)
-                .map_err(|e| crate::i18n::tr_args("Failed to start the service: {}", &[&e.to_string()]))
+            StartServiceW(handle, None).map_err(|e| {
+                crate::i18n::tr_args("Failed to start the service: {}", &[&e.to_string()])
+            })
         } else {
             let mut status = SERVICE_STATUS::default();
             ControlService(handle, SERVICE_CONTROL_STOP, &mut status).map_err(|e| {

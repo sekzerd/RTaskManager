@@ -8,9 +8,7 @@ pub fn open_file_location(path: &str) -> Result<(), String> {
     std::process::Command::new("explorer.exe")
         .arg(format!("/select,{path}"))
         .spawn()
-        .map_err(|e| {
-            crate::i18n::tr_args("Cannot open File Explorer: {}", &[&e.to_string()])
-        })?;
+        .map_err(|e| crate::i18n::tr_args("Cannot open File Explorer: {}", &[&e.to_string()]))?;
     Ok(())
 }
 
@@ -33,9 +31,9 @@ pub fn run_new_task(command: &str) -> Result<(), String> {
 }
 
 pub fn search_online(name: &str) -> Result<(), String> {
-    use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR};
 
     let mut encoded = String::with_capacity(name.len());
     for byte in name.bytes() {
@@ -50,7 +48,14 @@ pub fn search_online(name: &str) -> Result<(), String> {
     let url = HSTRING::from(format!("https://www.bing.com/search?q={encoded}"));
     let verb = HSTRING::from("open");
     unsafe {
-        let result = ShellExecuteW(None, &verb, &url, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+        let result = ShellExecuteW(
+            None,
+            &verb,
+            &url,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
         if result.0 as usize <= 32 {
             return Err(crate::i18n::tr("Cannot open the browser").to_owned());
         }
@@ -59,11 +64,9 @@ pub fn search_online(name: &str) -> Result<(), String> {
 }
 
 pub fn show_properties(path: &str) -> Result<(), String> {
-    use windows::core::{HSTRING, PCWSTR};
-    use windows::Win32::UI::Shell::{
-        ShellExecuteExW, SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW,
-    };
+    use windows::Win32::UI::Shell::{SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW, ShellExecuteExW};
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR};
 
     if path.is_empty() {
         return Err(crate::i18n::tr("This process has no executable path").to_owned());
@@ -86,9 +89,9 @@ pub fn show_properties(path: &str) -> Result<(), String> {
 }
 
 pub fn open_url(target: &str) -> Result<(), String> {
-    use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR};
     let verb = HSTRING::from("open");
     let url = HSTRING::from(target);
     let result = unsafe {

@@ -12,8 +12,8 @@ pub struct GpuAdapter {
 /// comes first.
 
 pub fn gpu_adapters() -> Vec<GpuAdapter> {
-    use winreg::enums::*;
     use winreg::RegKey;
+    use winreg::enums::*;
 
     let mut out = Vec::new();
     let Ok(class) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(
@@ -36,7 +36,9 @@ pub fn gpu_adapters() -> Vec<GpuAdapter> {
         out.push(GpuAdapter {
             name,
             driver: key.get_value("DriverVersion").unwrap_or_default(),
-            memory: key.get_value("HardwareInformation.qwMemorySize").unwrap_or(0),
+            memory: key
+                .get_value("HardwareInformation.qwMemorySize")
+                .unwrap_or(0),
         });
     }
     out.sort_by(|a, b| b.memory.cmp(&a.memory));

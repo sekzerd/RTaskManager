@@ -12,7 +12,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::app::{row_bg, row_hover, TaskManager};
+use crate::app::TaskManager;
+use crate::ui::{list_header, page_heading, page_subtitle, row_bg, row_hover};
 use crate::format;
 use crate::i18n;
 use crate::srum::HistoryRange;
@@ -90,7 +91,7 @@ impl TaskManager {
         let range = self.history_range;
         let selected_key = self.selected_history.clone();
         let weak = cx.entity().downgrade();
-        let header = crate::app::list_header(
+        let header = list_header(
             &theme,
             [
                 (i18n::tr("Name"), 0.),
@@ -175,8 +176,8 @@ impl TaskManager {
                     .min_w_0()
                     .min_h_0()
                     .child(
-                        crate::app::page_heading(i18n::tr("App history"))
-                            .child(crate::app::page_subtitle(
+                        page_heading(i18n::tr("App history"))
+                            .child(page_subtitle(
                                 &theme,
                                 if loading {
                                     i18n::tr("Loading...").to_string()

@@ -10,7 +10,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::app::{row_bg, row_hover, Page, TaskManager};
+use crate::app::{Page, TaskManager};
+use crate::ui::{list_header, page_heading, row_bg, row_hover};
 use crate::i18n;
 use crate::z::zp;
 
@@ -30,7 +31,7 @@ impl TaskManager {
         let services = self.services.clone();
         let selected_key = self.selected_service.clone();
         let weak = cx.entity().downgrade();
-        let header = crate::app::list_header(
+        let header = list_header(
             &theme,
             [
                 (i18n::tr("Name"), 175.),
@@ -179,7 +180,7 @@ impl TaskManager {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .child(crate::app::page_heading(i18n::tr("Services")))
+            .child(page_heading(i18n::tr("Services")))
             .child(
                 v_flex()
                     .flex_1()

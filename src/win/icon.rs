@@ -3,13 +3,13 @@
 pub fn icon_rgba(exe: &str) -> Option<(u32, u32, Vec<u8>)> {
     use std::mem::size_of;
 
-    use windows::core::PCWSTR;
     use windows::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP,
-        BITMAPINFOHEADER, DIB_RGB_COLORS,
+        BITMAP, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject,
+        GetDIBits, GetObjectW,
     };
-    use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
+    use windows::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
     use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
+    use windows::core::PCWSTR;
 
     if exe.is_empty() || !std::path::Path::new(exe).exists() {
         return None;

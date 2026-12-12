@@ -5,15 +5,17 @@
 
 pub fn window_owners() -> std::collections::HashSet<u32> {
     use std::collections::HashSet;
-    use windows::core::BOOL;
     use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible,
     };
+    use windows::core::BOOL;
 
     unsafe extern "system" fn callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
-        use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW};
+        use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_EXSTYLE, GetWindowLongW, WS_EX_TOOLWINDOW,
+        };
 
         let set = &mut *(lparam.0 as *mut HashSet<u32>);
         if !IsWindowVisible(hwnd).as_bool() || GetWindowTextLengthW(hwnd) <= 1 {
@@ -51,13 +53,13 @@ pub fn window_owners() -> std::collections::HashSet<u32> {
 }
 
 pub fn main_window(pid: u32) -> Option<windows::Win32::Foundation::HWND> {
-    use windows::core::BOOL;
     use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId,
-        IsWindowVisible, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
+        EnumWindows, GWL_EXSTYLE, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
+        GetWindowThreadProcessId, IsWindowVisible, WS_EX_TOOLWINDOW,
     };
+    use windows::core::BOOL;
 
     struct Search {
         pid: u32,
@@ -109,7 +111,7 @@ pub fn main_window(pid: u32) -> Option<windows::Win32::Foundation::HWND> {
 }
 
 pub fn window_is_topmost(pid: u32) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, GWL_EXSTYLE, WS_EX_TOPMOST};
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongW, WS_EX_TOPMOST};
 
     let Some(hwnd) = main_window(pid) else {
         return false;
@@ -119,11 +121,11 @@ pub fn window_is_topmost(pid: u32) -> bool {
 
 pub fn set_window_topmost(pid: u32, on: bool) -> Result<(), String> {
     use windows::Win32::UI::WindowsAndMessaging::{
-        SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
     };
 
-    let hwnd = main_window(pid)
-        .ok_or_else(|| crate::i18n::tr("This process has no window").to_owned())?;
+    let hwnd =
+        main_window(pid).ok_or_else(|| crate::i18n::tr("This process has no window").to_owned())?;
     unsafe {
         SetWindowPos(
             hwnd,

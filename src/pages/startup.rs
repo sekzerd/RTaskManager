@@ -11,7 +11,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::app::{row_bg, row_hover, TaskManager};
+use crate::app::TaskManager;
+use crate::ui::{list_header, page_heading, page_subtitle, row_bg, row_hover};
 use crate::i18n;
 use crate::win::StartupItem;
 use crate::z::zp;
@@ -35,7 +36,7 @@ impl TaskManager {
         let items = self.startup.clone();
         let selected_key = self.selected_startup.clone();
         let weak = cx.entity().downgrade();
-        let header = crate::app::list_header(
+        let header = list_header(
             &theme,
             [
                 (i18n::tr("Name"), 190.),
@@ -169,8 +170,8 @@ impl TaskManager {
                     .min_w_0()
                     .min_h_0()
                     .child(
-                        crate::app::page_heading(i18n::tr("Startup apps")).child(
-                            crate::app::page_subtitle(
+                        page_heading(i18n::tr("Startup apps")).child(
+                            page_subtitle(
                                 &theme,
                                 i18n::tr_args("{} apps", &[&items.len().to_string()]),
                             ),

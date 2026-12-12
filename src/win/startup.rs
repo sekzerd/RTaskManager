@@ -16,9 +16,9 @@ pub struct StartupItem {
 }
 
 pub fn list_startup() -> Vec<StartupItem> {
+    use winreg::RegKey;
     use winreg::enums::*;
     use winreg::types::FromRegValue;
-    use winreg::RegKey;
 
     let mut out = Vec::new();
     let sources: [(bool, &str, &str); 3] = [
@@ -53,9 +53,7 @@ pub fn list_startup() -> Vec<StartupItem> {
         } else {
             r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run".to_string()
         };
-        let approved = root
-            .open_subkey_with_flags(&approved_path, KEY_READ)
-            .ok();
+        let approved = root.open_subkey_with_flags(&approved_path, KEY_READ).ok();
 
         for (name, value) in key.enum_values().flatten() {
             let command = String::from_reg_value(&value)
@@ -83,9 +81,9 @@ pub fn list_startup() -> Vec<StartupItem> {
 }
 
 pub fn set_startup_enabled(item: &StartupItem, enabled: bool) -> Result<(), String> {
-    use winreg::enums::*;
     use winreg::RegKey;
     use winreg::RegValue;
+    use winreg::enums::*;
 
     let root = if item.hive_user {
         RegKey::predef(HKEY_CURRENT_USER)
@@ -95,7 +93,10 @@ pub fn set_startup_enabled(item: &StartupItem, enabled: bool) -> Result<(), Stri
     let key = root
         .create_subkey(&item.approved_key)
         .map_err(|e| {
-            crate::i18n::tr_args("Failed to write the startup item state: {}", &[&e.to_string()])
+            crate::i18n::tr_args(
+                "Failed to write the startup item state: {}",
+                &[&e.to_string()],
+            )
         })?
         .0;
 
@@ -105,10 +106,15 @@ pub fn set_startup_enabled(item: &StartupItem, enabled: bool) -> Result<(), Stri
     if !enabled {
         bytes[4] = 0x01; // arbitrary non-zero timestamp marks the disable event
     }
-    key.set_raw_value(&item.name, &RegValue {
-        bytes: bytes.into(),
-        vtype: REG_BINARY,
-    })
-    .map_err(|e| crate::i18n::tr_args("Failed to write the registry value: {}", &[&e.to_string()]))?;
+    key.set_raw_value(
+        &item.name,
+        &RegValue {
+            bytes: bytes.into(),
+            vtype: REG_BINARY,
+        },
+    )
+    .map_err(|e| {
+        crate::i18n::tr_args("Failed to write the registry value: {}", &[&e.to_string()])
+    })?;
     Ok(())
 }

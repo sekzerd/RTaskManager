@@ -11,8 +11,8 @@ pub const LATEST_RELEASE_API_URL: &str =
     "https://api.github.com/repos/sekzerd/RTaskManager/releases/latest";
 
 fn system_proxy() -> Option<String> {
-    use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
     let key = RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
         .ok()?;
@@ -28,7 +28,11 @@ fn system_proxy() -> Option<String> {
     let entry = server
         .split(';')
         .find_map(|part| part.trim().strip_prefix("https="))
-        .or_else(|| server.split(';').find_map(|part| part.trim().strip_prefix("http=")))
+        .or_else(|| {
+            server
+                .split(';')
+                .find_map(|part| part.trim().strip_prefix("http="))
+        })
         .unwrap_or(server);
     Some(if entry.contains("://") {
         entry.to_string()
@@ -52,9 +56,7 @@ pub fn fetch_text(url: &str) -> Result<String, String> {
         .arg(url)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| {
-            crate::i18n::tr_args("Update check failed: {}", &[&e.to_string()])
-        })?;
+        .map_err(|e| crate::i18n::tr_args("Update check failed: {}", &[&e.to_string()]))?;
     if !output.status.success() {
         let error = String::from_utf8_lossy(&output.stderr).trim().to_string();
         let error = if error.is_empty() {

@@ -11,7 +11,7 @@ pub struct ProcExtra {
 
 pub fn terminate_process(pid: u32) -> Result<(), String> {
     use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
     unsafe {
         let handle = OpenProcess(PROCESS_TERMINATE, false, pid).map_err(|e| {
             crate::i18n::tr_args(
@@ -30,9 +30,8 @@ pub fn terminate_process(pid: u32) -> Result<(), String> {
 pub fn efficiency_mode(pid: u32) -> bool {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{
-        GetProcessInformation, OpenProcess, ProcessPowerThrottling,
-        PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
-        PROCESS_QUERY_LIMITED_INFORMATION,
+        GetProcessInformation, OpenProcess, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION, ProcessPowerThrottling,
     };
     unsafe {
         let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
@@ -60,9 +59,9 @@ const PROCESS_POWER_THROTTLING_CURRENT_VERSION: u32 = 1;
 pub fn set_efficiency(pid: u32, on: bool) -> Result<(), String> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{
-        OpenProcess, ProcessPowerThrottling, SetProcessInformation,
-        PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
-        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION,
+        OpenProcess, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, ProcessPowerThrottling,
+        SetProcessInformation,
     };
     unsafe {
         let handle = OpenProcess(
@@ -103,15 +102,15 @@ pub fn set_efficiency(pid: u32, on: bool) -> Result<(), String> {
 }
 
 pub fn create_dump(pid: u32, name: &str) -> Result<std::path::PathBuf, String> {
-    use windows::core::HSTRING;
     use windows::Win32::Foundation::{CloseHandle, GENERIC_WRITE};
     use windows::Win32::Storage::FileSystem::{
-        CreateFileW, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        CREATE_ALWAYS, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE,
     };
     use windows::Win32::System::Diagnostics::Debug::{MiniDumpNormal, MiniDumpWriteDump};
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
     };
+    use windows::core::HSTRING;
 
     // Task Manager drops `<exe> (PID).DMP` in %TEMP%; invalid path characters
     // in a process name must not break the write.
@@ -139,18 +138,8 @@ pub fn create_dump(pid: u32, name: &str) -> Result<std::path::PathBuf, String> {
             FILE_ATTRIBUTE_NORMAL,
             None,
         )
-        .map_err(|e| {
-            crate::i18n::tr_args("Cannot write the dump file: {}", &[&e.to_string()])
-        })?;
-        let result = MiniDumpWriteDump(
-            process,
-            pid,
-            file,
-            MiniDumpNormal,
-            None,
-            None,
-            None,
-        );
+        .map_err(|e| crate::i18n::tr_args("Cannot write the dump file: {}", &[&e.to_string()]))?;
+        let result = MiniDumpWriteDump(process, pid, file, MiniDumpNormal, None, None, None);
         let _ = CloseHandle(file);
         let _ = CloseHandle(process);
         result.map_err(|e| {
@@ -188,7 +177,7 @@ pub fn is_host_process(name: &str) -> bool {
 
 pub fn thread_counts() -> std::collections::HashMap<u32, usize> {
     use windows::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
     };
     let mut map = std::collections::HashMap::new();
     unsafe {

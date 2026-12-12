@@ -10,7 +10,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::app::{row_bg, row_hover, TaskManager};
+use crate::app::TaskManager;
+use crate::ui::{list_header, page_heading, page_subtitle, row_bg, row_hover};
 use crate::format;
 use crate::i18n;
 use crate::sampler::ProcRow;
@@ -95,7 +96,7 @@ impl TaskManager {
         let weak = cx.entity().downgrade();
         let own_session = crate::win::current_session_id();
         let total: usize = groups.iter().map(|g| g.procs.len()).sum();
-        let header = crate::app::list_header(
+        let header = list_header(
             &theme,
             [
                 (i18n::tr("User"), 0.),
@@ -278,8 +279,8 @@ impl TaskManager {
                     .min_w_0()
                     .min_h_0()
                     .child(
-                        crate::app::page_heading(i18n::tr("Users")).child(
-                            crate::app::page_subtitle(
+                        page_heading(i18n::tr("Users")).child(
+                            page_subtitle(
                                 &theme,
                                 i18n::tr_args("{} processes", &[&total.to_string()]),
                             ),

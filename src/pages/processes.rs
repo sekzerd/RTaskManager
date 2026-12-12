@@ -16,6 +16,7 @@ use gpui_kit::*;
 use gpui_kit::{ImageSource, RenderImage};
 
 use crate::app::{Page, TaskManager};
+use crate::ui::page_heading;
 use crate::format;
 use crate::i18n::{self, Language};
 use crate::sampler::{ProcRow, Snapshot};
@@ -966,7 +967,7 @@ impl TaskManager {
             .min_w_0()
             .min_h_0()
             .child(
-                crate::app::page_heading(i18n::tr("Processes"))
+                page_heading(i18n::tr("Processes"))
                     .gap_2()
                     .child(div().flex_1())
                     .child(run)

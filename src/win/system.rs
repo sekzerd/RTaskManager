@@ -5,8 +5,8 @@ const TM_IFEO_KEY: &str =
     r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe";
 
 pub fn task_manager_replaced() -> bool {
-    use winreg::enums::HKEY_LOCAL_MACHINE;
     use winreg::RegKey;
+    use winreg::enums::HKEY_LOCAL_MACHINE;
     RegKey::predef(HKEY_LOCAL_MACHINE)
         .open_subkey(TM_IFEO_KEY)
         .and_then(|key| key.get_value::<String, _>("Debugger"))
@@ -15,8 +15,8 @@ pub fn task_manager_replaced() -> bool {
 }
 
 pub fn set_task_manager_replaced(replace: bool) -> Result<(), String> {
-    use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_WRITE};
     use winreg::RegKey;
+    use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_WRITE};
 
     let machine = RegKey::predef(HKEY_LOCAL_MACHINE);
     if replace {

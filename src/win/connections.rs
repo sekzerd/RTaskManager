@@ -19,14 +19,7 @@ pub fn list_connections() -> Vec<ConnInfo> {
     unsafe {
         // TCP endpoints.
         let mut size = 0u32;
-        let _ = GetExtendedTcpTable(
-            None,
-            &mut size,
-            false,
-            af,
-            TCP_TABLE_OWNER_PID_ALL,
-            0,
-        );
+        let _ = GetExtendedTcpTable(None, &mut size, false, af, TCP_TABLE_OWNER_PID_ALL, 0);
         if size > 0 {
             let mut buf = vec![0u8; size as usize];
             if GetExtendedTcpTable(
@@ -39,10 +32,8 @@ pub fn list_connections() -> Vec<ConnInfo> {
             ) == 0
             {
                 let table = &*(buf.as_ptr() as *const MIB_TCPTABLE_OWNER_PID);
-                let rows = std::slice::from_raw_parts(
-                    table.table.as_ptr(),
-                    table.dwNumEntries as usize,
-                );
+                let rows =
+                    std::slice::from_raw_parts(table.table.as_ptr(), table.dwNumEntries as usize);
                 for row in rows {
                     out.push(ConnInfo {
                         protocol: "TCP".into(),
@@ -62,14 +53,7 @@ pub fn list_connections() -> Vec<ConnInfo> {
 
         // UDP listeners.
         let mut size = 0u32;
-        let _ = GetExtendedUdpTable(
-            None,
-            &mut size,
-            false,
-            af,
-            UDP_TABLE_OWNER_PID,
-            0,
-        );
+        let _ = GetExtendedUdpTable(None, &mut size, false, af, UDP_TABLE_OWNER_PID, 0);
         if size > 0 {
             let mut buf = vec![0u8; size as usize];
             if GetExtendedUdpTable(
@@ -82,10 +66,8 @@ pub fn list_connections() -> Vec<ConnInfo> {
             ) == 0
             {
                 let table = &*(buf.as_ptr() as *const MIB_UDPTABLE_OWNER_PID);
-                let rows = std::slice::from_raw_parts(
-                    table.table.as_ptr(),
-                    table.dwNumEntries as usize,
-                );
+                let rows =
+                    std::slice::from_raw_parts(table.table.as_ptr(), table.dwNumEntries as usize);
                 for row in rows {
                     out.push(ConnInfo {
                         protocol: "UDP".into(),

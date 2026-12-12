@@ -1,10 +1,10 @@
 //! Version-resource metadata of an executable (its publisher).
 
 pub fn file_publisher(exe: &str) -> String {
-    use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{
         GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
     };
+    use windows::core::PCWSTR;
 
     if exe.is_empty() || !std::path::Path::new(exe).exists() {
         return String::new();
@@ -16,7 +16,14 @@ pub fn file_publisher(exe: &str) -> String {
             return String::new();
         }
         let mut data = vec![0u8; size as usize];
-        if GetFileVersionInfoW(PCWSTR(wide.as_ptr()), Some(0), size, data.as_mut_ptr() as *mut _).is_err() {
+        if GetFileVersionInfoW(
+            PCWSTR(wide.as_ptr()),
+            Some(0),
+            size,
+            data.as_mut_ptr() as *mut _,
+        )
+        .is_err()
+        {
             return String::new();
         }
 

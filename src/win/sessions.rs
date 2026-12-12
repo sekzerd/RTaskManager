@@ -11,15 +11,23 @@ pub struct SessionInfo {
 
 pub fn list_sessions() -> Vec<SessionInfo> {
     use windows::Win32::System::RemoteDesktop::{
-        WTSEnumerateSessionsW, WTSFreeMemory, WTSQuerySessionInformationW, WTS_CURRENT_SERVER_HANDLE,
-        WTSClientName, WTSConnectState, WTSUserName, WTS_SESSION_INFOW,
+        WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW, WTSClientName, WTSConnectState,
+        WTSEnumerateSessionsW, WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName,
     };
 
     let mut out = Vec::new();
     let mut sessions: *mut WTS_SESSION_INFOW = std::ptr::null_mut();
     let mut count = 0u32;
     unsafe {
-        if WTSEnumerateSessionsW(Some(WTS_CURRENT_SERVER_HANDLE), 0, 1, &mut sessions, &mut count).is_err() {
+        if WTSEnumerateSessionsW(
+            Some(WTS_CURRENT_SERVER_HANDLE),
+            0,
+            1,
+            &mut sessions,
+            &mut count,
+        )
+        .is_err()
+        {
             return out;
         }
         let items = std::slice::from_raw_parts(sessions, count as usize);
@@ -104,15 +112,13 @@ pub fn current_session_id() -> u32 {
 }
 
 pub fn disconnect_session(session_id: u32) -> Result<(), String> {
-    use windows::Win32::System::RemoteDesktop::{
-        WTSDisconnectSession, WTS_CURRENT_SERVER_HANDLE,
-    };
+    use windows::Win32::System::RemoteDesktop::{WTS_CURRENT_SERVER_HANDLE, WTSDisconnectSession};
     unsafe { WTSDisconnectSession(Some(WTS_CURRENT_SERVER_HANDLE), session_id, false) }
         .map_err(|e| e.to_string())
 }
 
 pub fn logoff_session(session_id: u32) -> Result<(), String> {
-    use windows::Win32::System::RemoteDesktop::{WTSLogoffSession, WTS_CURRENT_SERVER_HANDLE};
+    use windows::Win32::System::RemoteDesktop::{WTS_CURRENT_SERVER_HANDLE, WTSLogoffSession};
     unsafe { WTSLogoffSession(Some(WTS_CURRENT_SERVER_HANDLE), session_id, false) }
         .map_err(|e| e.to_string())
 }
