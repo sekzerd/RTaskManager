@@ -140,16 +140,47 @@ pub(crate) fn list_header(
         .min_w_0()
         .h(zp(34.))
         .flex_shrink_0()
-        .px_3()
+        // The row shell already insets its cells by 12px, so the band insets 8px
+        // and every header label gets 4px of its own: label and body text share
+        // one left edge instead of drifting 4px apart.
+        .px_2()
         .items_center()
+        // Same tinted band the Details table gets from `DataTable`, so a list
+        // header reads as a table header rather than page chrome.
+        .bg(theme.tokens.table_head)
         .border_b_1()
-        .border_color(theme.border)
+        .border_color(theme.tokens.table_row_border.color)
         .children(
             ordered
                 .into_iter()
                 .map(|column| header_cell(theme, table, column, &sort, app)),
         )
         .into_any_element()
+}
+
+/// One column-header label: the single definition of the header type every
+/// table in the app shares, so the hand-drawn lists and the Details page's
+/// `DataTable` cannot drift apart again.
+///
+/// Unsorted labels are muted; the column being sorted turns solid and semibold,
+/// which reads as "this list is ordered by me" without a second accent colour.
+pub(crate) fn header_label(theme: &Theme, label: impl Into<SharedString>, sorted: bool) -> Div {
+    div()
+        .min_w_0()
+        .overflow_hidden()
+        .text_ellipsis()
+        .text_size(zp(12.))
+        .text_color(if sorted {
+            theme.foreground
+        } else {
+            theme.table_head_foreground
+        })
+        .font_weight(if sorted {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::MEDIUM
+        })
+        .child(label.into())
 }
 
 fn header_cell(
@@ -159,22 +190,26 @@ fn header_cell(
     sort: &Option<(String, bool)>,
     app: &Option<WeakEntity<TaskManager>>,
 ) -> AnyElement {
-    let dir = sort
+    let descending = sort
         .as_ref()
         .filter(|(key, _)| key == column.key)
         .map(|(_, descending)| *descending);
-    let color = if dir.is_some() {
-        theme.foreground
-    } else {
-        theme.muted_foreground
-    };
     let highlight = theme.blue.opacity(0.12);
     let click_app = app.clone();
     let drop_app = app.clone();
     let key = column.key;
+    let label = header_label(theme, i18n::tr(column.label), descending.is_some());
+    let glyph = descending.map(|descending| {
+        Icon::new(if descending {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronUp
+        })
+        .size(zp(12.))
+        .text_color(theme.blue)
+    });
 
-    let mut cell = h_flex()
-        .id(SharedString::from(format!("{table}-head-{key}")))
+    let mut inner = h_flex()
         .flex_shrink_0()
         .h_full()
         .min_w_0()
@@ -182,25 +217,17 @@ fn header_cell(
         .gap_1()
         .items_center()
         .cursor_pointer()
-        .when(column.right, |this| this.justify_end())
-        .text_size(zp(11.))
-        .text_color(color)
-        .child(
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis()
-                .child(i18n::tr(column.label)),
-        )
-        .children(dir.map(|descending| {
-            Icon::new(if descending {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronUp
-            })
-            .size(zp(11.))
-            .text_color(theme.blue)
-        }))
+        .when(column.right, |this| this.justify_end().pr_5());
+    // A right-aligned column keeps its numbers flush with the digits below it,
+    // so the sort arrow sits to the left of the label instead of pushing it in.
+    inner = if column.right {
+        inner.children(glyph).child(label)
+    } else {
+        inner.child(label).children(glyph)
+    };
+
+    let mut cell = inner
+        .id(SharedString::from(format!("{table}-head-{key}")))
         .on_click(move |_, _, cx: &mut App| {
             if let Some(app) = click_app.as_ref().and_then(|weak| weak.upgrade()) {
                 app.update(cx, |this, cx| this.toggle_column_sort(table, key, cx));

@@ -465,6 +465,19 @@ impl TableDelegate for DetailTable {
         cx.notify();
     }
 
+    fn render_th(
+        &mut self,
+        col_ix: usize,
+        _: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) -> impl IntoElement {
+        // The band, border and height come from `DataTable`; the label type is
+        // the app's one header style, shared with the hand-drawn list pages.
+        let column = &self.columns[col_ix];
+        let sorted = self.sort_key.as_deref() == Some(column.key.as_ref());
+        crate::pages::list::header_label(cx.theme(), column.name.clone(), sorted)
+    }
+
     fn render_td(
         &mut self,
         row_ix: usize,
