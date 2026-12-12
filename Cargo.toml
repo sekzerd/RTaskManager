@@ -1,6 +1,6 @@
 [package]
 name = "rtaskmanager"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 description = "A modern Windows 11 style task manager written in Rust with GPUI Kit"
 license = "MIT"
