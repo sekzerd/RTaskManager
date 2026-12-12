@@ -10,9 +10,25 @@ use gpui_kit::*;
 
 use crate::app::TaskManager;
 use crate::i18n;
-use crate::pages::list::{copy_item, list_page, list_row, menu_item, muted_cell, name_cell};
-use crate::ui::{list_header, page_heading};
+use crate::pages::list::{
+    ListColumn, copy_item, list_header, list_page, list_row, menu_item, muted_cell, name_cell,
+    order_cells,
+};
+use crate::ui::page_heading;
 use crate::z::zp;
+
+pub(crate) const TABLE: &str = "connections";
+
+pub(crate) const COLUMNS: &[ListColumn] = &[
+    ListColumn::new("process", "Process", 130., false),
+    ListColumn::new("pid", "PID", 50., false),
+    ListColumn::new("protocol", "Protocol", 50., false),
+    ListColumn::new("local", "Local address", 95., false),
+    ListColumn::new("lport", "Local port", 56., false),
+    ListColumn::new("remote", "Remote address", 100., false),
+    ListColumn::new("rport", "Remote port", 56., false),
+    ListColumn::new("state", "Status", 0., false),
+];
 
 fn conn_key(conn: &crate::win::ConnInfo) -> String {
     format!(
@@ -87,22 +103,27 @@ impl TaskManager {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let conns = self.connections.clone();
+        let order = self.column_order(TABLE);
+        let sort = self.column_sort(TABLE);
+        let mut conns = self.connections.clone();
         let selected_key = self.selected_connection.clone();
         let weak = cx.entity().downgrade();
-        let header = list_header(
-            &theme,
-            [
-                (i18n::tr("Process"), 130.),
-                (i18n::tr("PID"), 50.),
-                (i18n::tr("Protocol"), 50.),
-                (i18n::tr("Local address"), 95.),
-                (i18n::tr("Local port"), 56.),
-                (i18n::tr("Remote address"), 100.),
-                (i18n::tr("Remote port"), 56.),
-                (i18n::tr("Status"), 0.),
-            ],
-        );
+        let app = Some(weak.clone());
+        let header = list_header(&theme, TABLE, COLUMNS, &order, sort.clone(), &app);
+
+        if let Some((key, descending)) = &sort {
+            conns.sort_by(|a, b| {
+                let ord = match key.as_str() {
+                    "pid" => a.pid.cmp(&b.pid),
+                    "protocol" => a.protocol.cmp(&b.protocol),
+                    "local" | "lport" => a.local.cmp(&b.local),
+                    "remote" | "rport" => a.remote.cmp(&b.remote),
+                    "state" => a.state.cmp(&b.state),
+                    _ => a.process.to_lowercase().cmp(&b.process.to_lowercase()),
+                };
+                if *descending { ord.reverse() } else { ord }
+            });
+        }
 
         let rows: Vec<AnyElement> = conns
             .iter()
@@ -135,34 +156,64 @@ impl TaskManager {
                 .context_menu(move |menu, _, _| {
                     connection_menu(menu, menu_conn.clone(), Some(menu_app.clone()))
                 })
-                .child(name_cell(
-                    IconName::Globe,
-                    theme.blue,
-                    14.,
-                    130.,
-                    12.,
-                    conn.process.clone(),
+                .children(order_cells(
+                    &order,
+                    vec![
+                        (
+                            "process",
+                            name_cell(
+                                IconName::Globe,
+                                theme.blue,
+                                14.,
+                                130.,
+                                12.,
+                                conn.process.clone(),
+                            )
+                            .into_any_element(),
+                        ),
+                        (
+                            "pid",
+                            muted_cell(&theme, conn.pid.to_string(), 50.).into_any_element(),
+                        ),
+                        (
+                            "protocol",
+                            muted_cell(&theme, i18n::tr_owned(&conn.protocol), 50.)
+                                .into_any_element(),
+                        ),
+                        (
+                            "local",
+                            muted_cell(&theme, local_addr, 95.).into_any_element(),
+                        ),
+                        (
+                            "lport",
+                            muted_cell(&theme, local_port, 56.).into_any_element(),
+                        ),
+                        (
+                            "remote",
+                            muted_cell(&theme, remote_addr, 100.).into_any_element(),
+                        ),
+                        (
+                            "rport",
+                            muted_cell(&theme, remote_port, 56.).into_any_element(),
+                        ),
+                        (
+                            "state",
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(zp(11.))
+                                .text_color(if established {
+                                    theme.green
+                                } else {
+                                    theme.muted_foreground
+                                })
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(i18n::tr_owned(&conn.state))
+                                .into_any_element(),
+                        ),
+                    ],
                 ))
-                .child(muted_cell(&theme, conn.pid.to_string(), 50.))
-                .child(muted_cell(&theme, i18n::tr_owned(&conn.protocol), 50.))
-                .child(muted_cell(&theme, local_addr, 95.))
-                .child(muted_cell(&theme, local_port, 56.))
-                .child(muted_cell(&theme, remote_addr, 100.))
-                .child(muted_cell(&theme, remote_port, 56.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(zp(11.))
-                        .text_color(if established {
-                            theme.green
-                        } else {
-                            theme.muted_foreground
-                        })
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(i18n::tr_owned(&conn.state)),
-                )
                 .into_any_element()
             })
             .collect();

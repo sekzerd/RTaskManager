@@ -227,10 +227,16 @@ impl TaskManager {
         })
         .detach();
 
+        let mut proc_delegate = ProcTable::new();
+        if let Some(prefs) = loaded.columns.get(crate::pages::columns::PROCESSES) {
+            proc_delegate.apply_layout(prefs);
+        }
         let proc_table = cx.new(|cx| {
-            TableState::new(ProcTable::new(), window, cx)
+            TableState::new(proc_delegate, window, cx)
                 .sortable(true)
                 .row_selectable(true)
+                .col_movable(true)
+                .col_resizable(true)
         });
         cx.subscribe(&proc_table, |this, _, ev: &TableEvent, cx| match ev {
             TableEvent::SelectRow(ix) => this.handle_proc_row_click(*ix, cx),
@@ -239,15 +245,33 @@ impl TaskManager {
                     let _ = crate::win::open_file_location(&p.exe);
                 }
             }
+            // A resize drag: remember the widths so they survive a restart.
+            TableEvent::ColumnWidthsChanged(widths) => {
+                let keys = this.proc_table.read(cx).delegate().column_order();
+                this.persist_widths(crate::pages::columns::PROCESSES, keys, widths);
+            }
             _ => {}
         })
         .detach();
 
+        let mut detail_delegate = DetailTable::new();
+        if let Some(prefs) = loaded.columns.get(crate::pages::columns::DETAILS) {
+            detail_delegate.apply_layout(prefs);
+        }
         let detail_table = cx.new(|cx| {
-            TableState::new(DetailTable::new(), window, cx)
+            TableState::new(detail_delegate, window, cx)
                 .sortable(true)
                 .row_selectable(true)
+                .col_movable(true)
+                .col_resizable(true)
         });
+        cx.subscribe(&detail_table, |this, _, ev: &TableEvent, cx| {
+            if let TableEvent::ColumnWidthsChanged(widths) = ev {
+                let keys = this.detail_table.read(cx).delegate().column_order();
+                this.persist_widths(crate::pages::columns::DETAILS, keys, widths);
+            }
+        })
+        .detach();
 
         let language_select = crate::pages::settings::build_select(
             crate::pages::settings::language_choices(),
@@ -367,7 +391,9 @@ impl TaskManager {
         this.start_sampler(cx);
         let app = cx.entity().downgrade();
         this.proc_table
-            .update(cx, |table, _| table.delegate_mut().app = Some(app));
+            .update(cx, |table, _| table.delegate_mut().app = Some(app.clone()));
+        this.detail_table
+            .update(cx, |table, _| table.delegate_mut().app = Some(app.clone()));
         // One subscription per settings dropdown; the listener reports which
         // setting changed so the confirmations share one handler.
         for (setting, select) in [
@@ -777,6 +803,19 @@ impl TaskManager {
             }
         })
         .detach();
+    }
+
+    /// Persist the widths a resize drag left. The table reports them in display
+    /// order, so they are paired with the column ids before they are stored.
+    pub(crate) fn persist_widths(&mut self, table: &str, keys: Vec<String>, widths: &[Pixels]) {
+        if keys.len() != widths.len() {
+            return;
+        }
+        let pairs: Vec<(String, f32)> = keys
+            .into_iter()
+            .zip(widths.iter().map(|width| f32::from(*width)))
+            .collect();
+        self.set_column_widths(table, pairs);
     }
 
     /// Keep the table column labels in sync with the interface language.

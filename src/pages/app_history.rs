@@ -13,10 +13,23 @@ use gpui_kit::*;
 use crate::app::TaskManager;
 use crate::format;
 use crate::i18n;
-use crate::pages::list::{copy_item, letter_tile, list_page, list_row, menu_item, num_cell};
+use crate::pages::list::{
+    ListColumn, copy_item, letter_tile, list_header, list_page, list_row, menu_item, num_cell,
+    order_cells,
+};
 use crate::srum::HistoryRange;
-use crate::ui::{list_header, page_heading, page_subtitle};
+use crate::ui::{page_heading, page_subtitle};
 use crate::z::zp;
+
+pub(crate) const TABLE: &str = "app_history";
+
+pub(crate) const COLUMNS: &[ListColumn] = &[
+    ListColumn::new("name", "Name", 0., false),
+    ListColumn::new("cpu_time", "CPU time", 120., true),
+    ListColumn::new("network", "Network", 105., true),
+    ListColumn::new("metered", "Metered network", 110., true),
+    ListColumn::new("tiles", "Tile updates", 105., true),
+];
 
 impl TaskManager {
     pub(crate) fn load_app_history(&mut self, cx: &mut Context<Self>) {
@@ -83,21 +96,28 @@ impl TaskManager {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let entries = self.app_history.clone();
+        let order = self.column_order(TABLE);
+        let sort = self.column_sort(TABLE);
+        let mut entries = self.app_history.clone();
         let loading = self.history_loading;
         let range = self.history_range;
         let selected_key = self.selected_history.clone();
         let weak = cx.entity().downgrade();
-        let header = list_header(
-            &theme,
-            [
-                (i18n::tr("Name"), 0.),
-                (i18n::tr("CPU time"), 120.),
-                (i18n::tr("Network"), 105.),
-                (i18n::tr("Metered network"), 110.),
-                (i18n::tr("Tile updates"), 105.),
-            ],
-        );
+        let app = Some(weak.clone());
+        let header = list_header(&theme, TABLE, COLUMNS, &order, sort.clone(), &app);
+
+        if let Some((key, descending)) = &sort {
+            entries.sort_by(|a, b| {
+                let ord = match key.as_str() {
+                    "cpu_time" => a.cpu_seconds.total_cmp(&b.cpu_seconds),
+                    "network" => a.network_bytes.cmp(&b.network_bytes),
+                    "metered" => a.metered_bytes.cmp(&b.metered_bytes),
+                    "tiles" => a.tile_updates.cmp(&b.tile_updates),
+                    _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+                };
+                if *descending { ord.reverse() } else { ord }
+            });
+        }
 
         let subtitle = if loading {
             i18n::tr("Loading...").to_string()
@@ -131,36 +151,53 @@ impl TaskManager {
                 .context_menu(move |menu, _, _| {
                     history_menu(menu, menu_name.clone(), Some(menu_app.clone()))
                 })
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_3()
-                        .items_center()
-                        .child(letter_tile(&entry.name, theme.blue, 20.))
-                        .child(
-                            div()
+                .children(order_cells(
+                    &order,
+                    vec![
+                        (
+                            "name",
+                            h_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(zp(12.5))
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(entry.name.clone()),
+                                .gap_3()
+                                .items_center()
+                                .child(letter_tile(&entry.name, theme.blue, 20.))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_size(zp(12.5))
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .child(entry.name.clone()),
+                                )
+                                .into_any_element(),
                         ),
-                )
-                .child(num_cell(format::cpu_time(entry.cpu_seconds as u64), 120.))
-                .child(
-                    num_cell(format::bytes(entry.network_bytes), 105.)
-                        .text_color(theme.muted_foreground),
-                )
-                .child(
-                    num_cell(format::bytes(entry.metered_bytes), 110.)
-                        .text_color(theme.muted_foreground),
-                )
-                .child(
-                    num_cell(format::bytes(entry.tile_updates), 105.)
-                        .text_color(theme.muted_foreground),
-                )
+                        (
+                            "cpu_time",
+                            num_cell(format::cpu_time(entry.cpu_seconds as u64), 120.)
+                                .into_any_element(),
+                        ),
+                        (
+                            "network",
+                            num_cell(format::bytes(entry.network_bytes), 105.)
+                                .text_color(theme.muted_foreground)
+                                .into_any_element(),
+                        ),
+                        (
+                            "metered",
+                            num_cell(format::bytes(entry.metered_bytes), 110.)
+                                .text_color(theme.muted_foreground)
+                                .into_any_element(),
+                        ),
+                        (
+                            "tiles",
+                            num_cell(format::bytes(entry.tile_updates), 105.)
+                                .text_color(theme.muted_foreground)
+                                .into_any_element(),
+                        ),
+                    ],
+                ))
                 .into_any_element()
             })
             .collect();

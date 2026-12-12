@@ -12,9 +12,21 @@ use gpui_kit::*;
 
 use crate::app::{Page, TaskManager};
 use crate::i18n;
-use crate::pages::list::{list_page, list_row, menu_item, muted_cell, name_cell};
-use crate::ui::{list_header, page_heading};
+use crate::pages::list::{
+    ListColumn, list_header, list_page, list_row, menu_item, muted_cell, name_cell, order_cells,
+};
+use crate::ui::page_heading;
 use crate::z::zp;
+
+pub(crate) const TABLE: &str = "services";
+
+pub(crate) const COLUMNS: &[ListColumn] = &[
+    ListColumn::new("name", "Name", 175., false),
+    ListColumn::new("pid", "PID", 50., false),
+    ListColumn::new("description", "Description", 0., false),
+    ListColumn::new("status", "Status", 105., false),
+    ListColumn::new("group", "Group", 78., false),
+];
 
 impl TaskManager {
     pub(crate) fn reload_services(&mut self, cx: &mut Context<Self>) {
@@ -28,19 +40,29 @@ impl TaskManager {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let services = self.services.clone();
+        let order = self.column_order(TABLE);
+        let sort = self.column_sort(TABLE);
         let selected_key = self.selected_service.clone();
         let weak = cx.entity().downgrade();
-        let header = list_header(
-            &theme,
-            [
-                (i18n::tr("Name"), 175.),
-                (i18n::tr("PID"), 50.),
-                (i18n::tr("Description"), 0.),
-                (i18n::tr("Status"), 105.),
-                (i18n::tr("Group"), 78.),
-            ],
-        );
+        let app = Some(weak.clone());
+        let header = list_header(&theme, TABLE, COLUMNS, &order, sort.clone(), &app);
+
+        let mut services = self.services.clone();
+        if let Some((key, descending)) = &sort {
+            services.sort_by(|a, b| {
+                let ord = match key.as_str() {
+                    "pid" => a.pid.cmp(&b.pid),
+                    "description" => a
+                        .description
+                        .to_lowercase()
+                        .cmp(&b.description.to_lowercase()),
+                    "status" => a.status.cmp(&b.status),
+                    "group" => a.group.to_lowercase().cmp(&b.group.to_lowercase()),
+                    _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+                };
+                if *descending { ord.reverse() } else { ord }
+            });
+        }
 
         let rows: Vec<AnyElement> = services
             .iter()
@@ -59,6 +81,83 @@ impl TaskManager {
                     theme.muted_foreground
                 };
 
+                let cells: Vec<(&'static str, AnyElement)> = vec![
+                    (
+                        "name",
+                        name_cell(
+                            IconName::Settings2,
+                            if running {
+                                theme.green
+                            } else {
+                                theme.muted_foreground
+                            },
+                            15.,
+                            175.,
+                            12.5,
+                            name.clone(),
+                        )
+                        .into_any_element(),
+                    ),
+                    (
+                        "pid",
+                        muted_cell(
+                            &theme,
+                            if service.pid > 0 {
+                                service.pid.to_string()
+                            } else {
+                                "-".to_string()
+                            },
+                            50.,
+                        )
+                        .into_any_element(),
+                    ),
+                    (
+                        "description",
+                        muted_cell(
+                            &theme,
+                            if service.description.is_empty() {
+                                service.display.clone()
+                            } else {
+                                service.description.clone()
+                            },
+                            0.,
+                        )
+                        .into_any_element(),
+                    ),
+                    (
+                        "status",
+                        v_flex()
+                            .w(zp(105.))
+                            .flex_shrink_0()
+                            .gap_0()
+                            .child(
+                                div()
+                                    .text_size(zp(12.))
+                                    .text_color(status_color)
+                                    .child(i18n::tr_owned(&service.status)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(zp(10.5))
+                                    .text_color(theme.muted_foreground)
+                                    .child(i18n::tr_owned(&service.start_type)),
+                            )
+                            .into_any_element(),
+                    ),
+                    (
+                        "group",
+                        div()
+                            .w(zp(78.))
+                            .flex_shrink_0()
+                            .text_size(zp(11.))
+                            .text_color(theme.muted_foreground)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(service.group.clone())
+                            .into_any_element(),
+                    ),
+                ];
+
                 list_row(
                     &theme,
                     SharedString::from(format!("service-row-{ix}")),
@@ -74,72 +173,9 @@ impl TaskManager {
                     }),
                 )
                 .context_menu(move |menu, _, _| {
-                    service_menu(
-                        menu,
-                        menu_name.clone(),
-                        running,
-                        menu_pid,
-                        Some(menu_app.clone()),
-                    )
+                    service_menu(menu, menu_name.clone(), running, menu_pid, Some(menu_app.clone()))
                 })
-                .child(name_cell(
-                    IconName::Settings2,
-                    if running {
-                        theme.green
-                    } else {
-                        theme.muted_foreground
-                    },
-                    15.,
-                    175.,
-                    12.5,
-                    name.clone(),
-                ))
-                .child(muted_cell(
-                    &theme,
-                    if service.pid > 0 {
-                        service.pid.to_string()
-                    } else {
-                        "-".to_string()
-                    },
-                    50.,
-                ))
-                .child(muted_cell(
-                    &theme,
-                    if service.description.is_empty() {
-                        service.display.clone()
-                    } else {
-                        service.description.clone()
-                    },
-                    0.,
-                ))
-                .child(
-                    v_flex()
-                        .w(zp(105.))
-                        .flex_shrink_0()
-                        .gap_0()
-                        .child(
-                            div()
-                                .text_size(zp(12.))
-                                .text_color(status_color)
-                                .child(i18n::tr_owned(&service.status)),
-                        )
-                        .child(
-                            div()
-                                .text_size(zp(10.5))
-                                .text_color(theme.muted_foreground)
-                                .child(i18n::tr_owned(&service.start_type)),
-                        ),
-                )
-                .child(
-                    div()
-                        .w(zp(78.))
-                        .flex_shrink_0()
-                        .text_size(zp(11.))
-                        .text_color(theme.muted_foreground)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(service.group.clone()),
-                )
+                .children(order_cells(&order, cells))
                 .child(
                     Button::new(SharedString::from(format!("svc-{name}")))
                         .ghost()

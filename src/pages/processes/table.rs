@@ -113,10 +113,38 @@ impl TableDelegate for ProcTable {
         col_ix: usize,
         sort: ColumnSort,
         _: &mut Window,
-        _: &mut Context<TableState<Self>>,
+        cx: &mut Context<TableState<Self>>,
     ) {
-        self.sort_col = Some(col_ix);
+        let key = self.columns.get(col_ix).map(|column| column.key.to_string());
+        self.sort_key = match sort {
+            ColumnSort::Default => None,
+            _ => key,
+        };
         self.sort_desc = matches!(sort, ColumnSort::Descending);
+        let table_sort = self.sort_key.clone().map(|key| (key, self.sort_desc));
+        if let Some(app) = self.app.clone() {
+            let _ = app.update(cx, |app, cx| {
+                app.set_column_sort(crate::pages::columns::PROCESSES, table_sort, cx)
+            });
+        }
+        cx.notify();
+    }
+
+    fn move_column(
+        &mut self,
+        col_ix: usize,
+        to_ix: usize,
+        _: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) {
+        ProcTable::move_column(self, col_ix, to_ix);
+        let order = self.column_order();
+        if let Some(app) = self.app.clone() {
+            let _ = app.update(cx, |app, cx| {
+                app.set_column_order(crate::pages::columns::PROCESSES, order, cx)
+            });
+        }
+        cx.notify();
     }
 
     fn render_tr(

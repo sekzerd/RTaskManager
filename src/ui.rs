@@ -33,39 +33,6 @@ pub(crate) fn page_subtitle(theme: &Theme, text: impl Into<SharedString>) -> Div
         .child(text.into())
 }
 
-/// A simple column header band shared by the list pages, matching the
-/// task-manager table look: left-aligned labels, thin bottom border.
-///
-/// A width of `0.0` lets that column absorb the remaining space, so a page
-/// with a detail panel beside it never pushes the window buttons out of
-/// view (trap 5 in AGENTS.md).
-pub(crate) fn list_header(
-    theme: &Theme,
-    cols: impl IntoIterator<Item = (&'static str, f32)>,
-) -> impl IntoElement {
-    h_flex()
-        .w_full()
-        .min_w_0()
-        .h(zp(34.))
-        .flex_shrink_0()
-        .px_3()
-        .items_center()
-        .border_b_1()
-        .border_color(theme.border)
-        .children(cols.into_iter().map(|(label, w)| {
-            let column = div()
-                .flex_shrink_0()
-                .text_size(zp(11.))
-                .text_color(theme.muted_foreground)
-                .child(label.to_string());
-            if w <= 0.0 {
-                column.flex_1().min_w_0()
-            } else {
-                column.w(zp(w))
-            }
-        }))
-}
-
 /// Background of one list row: the same alternating tint the Details table
 /// gets from `DataTable::stripe(true)`, with a blue wash for the selected
 /// row.

@@ -46,7 +46,8 @@ pub struct ProcTable {
     pub rows: Vec<RowKind>,
     pub columns: Vec<Column>,
     pub totals: Totals,
-    pub sort_col: Option<usize>,
+    /// Sorted column, by id so it survives a column drag and a restart.
+    pub sort_key: Option<String>,
     pub sort_desc: bool,
     pub expanded: HashSet<String>,
     pub collapsed: HashSet<String>,
@@ -176,7 +177,7 @@ impl ProcTable {
             rows: Vec::new(),
             columns,
             totals: Totals::default(),
-            sort_col: None,
+            sort_key: None,
             sort_desc: false,
             expanded: HashSet::new(),
             collapsed: HashSet::new(),
@@ -251,6 +252,77 @@ impl ProcTable {
         self.push_section(&mut rows, "Apps", apps);
         self.push_section(&mut rows, "Background processes", background);
         self.rows = rows;
+        self.sort_rows();
+    }
+
+    /// Apply a saved layout: display order, widths and the sort column.
+    pub fn apply_layout(&mut self, prefs: &crate::settings::ColumnPrefs) {
+        let order = &prefs.order;
+        self.columns.sort_by_key(|column| {
+            order
+                .iter()
+                .position(|key| key == column.key.as_ref())
+                .unwrap_or(order.len())
+        });
+        for column in self.columns.iter_mut() {
+            let key = column.key.to_string();
+            if let Some(width) = prefs.width(&key) {
+                column.width = zp(width);
+            }
+            column.sort = if prefs.sort.as_deref() == Some(key.as_str()) {
+                Some(if prefs.descending {
+                    gpui_kit::component::table::ColumnSort::Descending
+                } else {
+                    gpui_kit::component::table::ColumnSort::Ascending
+                })
+            } else {
+                column.sort.map(|_| gpui_kit::component::table::ColumnSort::Default)
+            };
+        }
+        self.sort_key = prefs.sort.clone();
+        self.sort_desc = prefs.descending;
+    }
+
+    /// Order the column at `col_ix` where `to_ix` was, keeping the cells and the
+    /// header in step: the table indexes the delegate's columns by position.
+    pub fn move_column(&mut self, col_ix: usize, to_ix: usize) {
+        if col_ix >= self.columns.len() || to_ix >= self.columns.len() || col_ix == to_ix {
+            return;
+        }
+        let column = self.columns.remove(col_ix);
+        self.columns.insert(to_ix, column);
+    }
+
+    /// Persisted order of the columns, as left by a drag.
+    pub fn column_order(&self) -> Vec<String> {
+        self.columns
+            .iter()
+            .map(|column| column.key.to_string())
+            .collect()
+    }
+
+    /// Sort each section by the active column, keeping the "Apps" / "Background
+    /// processes" bands in place and a group's children under their group.
+    fn sort_rows(&mut self) {
+        let Some(key) = self.sort_key.clone() else {
+            return;
+        };
+        let desc = self.sort_desc;
+        let rows = std::mem::take(&mut self.rows);
+        let mut out: Vec<RowKind> = Vec::with_capacity(rows.len());
+        let mut block: Vec<RowKind> = Vec::new();
+        for row in rows {
+            if matches!(row, RowKind::Section { .. }) {
+                sort_block(&mut block, &key, desc);
+                out.append(&mut block);
+                out.push(row);
+            } else {
+                block.push(row);
+            }
+        }
+        sort_block(&mut block, &key, desc);
+        out.append(&mut block);
+        self.rows = out;
     }
 
     fn push_section(&self, rows: &mut Vec<RowKind>, title: &'static str, procs: Vec<ProcRow>) {
@@ -461,5 +533,210 @@ pub(super) fn power_label(cpu: f32) -> &'static str {
         "High"
     } else {
         "Very high"
+    }
+}
+
+/// The value a row sorts by, per column. Groups report their aggregate, so a
+/// group can be compared against a single-process row.
+enum SortValue {
+    Text(String),
+    Number(f64),
+}
+
+fn compare_values(a: SortValue, b: SortValue) -> std::cmp::Ordering {
+    match (a, b) {
+        (SortValue::Text(a), SortValue::Text(b)) => a.cmp(&b),
+        (SortValue::Number(a), SortValue::Number(b)) => a.total_cmp(&b),
+        (SortValue::Text(_), SortValue::Number(_)) => std::cmp::Ordering::Less,
+        (SortValue::Number(_), SortValue::Text(_)) => std::cmp::Ordering::Greater,
+    }
+}
+
+fn sort_value(row: &RowKind, key: &str) -> SortValue {
+    match row {
+        RowKind::Section { .. } => SortValue::Number(0.0),
+        RowKind::Group { name, procs, .. } => match key {
+            "name" => SortValue::Text(name.to_lowercase()),
+            "status" => SortValue::Text(String::new()),
+            "cpu" => SortValue::Number(procs.iter().map(|p| p.cpu as f64).sum()),
+            "mem" => SortValue::Number(procs.iter().map(|p| p.mem as f64).sum()),
+            "disk" => SortValue::Number(procs.iter().map(|p| p.disk_total() as f64).sum()),
+            "gpu" => SortValue::Number(procs.iter().map(|p| p.gpu as f64).sum()),
+            // Power usage follows CPU, the way Task Manager buckets it.
+            _ => SortValue::Number(procs.iter().map(|p| p.cpu as f64).sum()),
+        },
+        RowKind::Proc { row, .. } => match key {
+            "name" => SortValue::Text(display_name(row).to_lowercase()),
+            "status" => SortValue::Text(row.status.clone()),
+            "cpu" => SortValue::Number(row.cpu as f64),
+            "mem" => SortValue::Number(row.mem as f64),
+            "disk" => SortValue::Number(row.disk_total() as f64),
+            "gpu" => SortValue::Number(row.gpu as f64),
+            "power" => SortValue::Number(row.cpu as f64),
+            _ => SortValue::Number(0.0),
+        },
+    }
+}
+
+/// Sort one section in place. A group row stays glued to its children, so the
+/// group is folded into a unit, the units are ordered, then flattened again.
+fn sort_block(block: &mut Vec<RowKind>, key: &str, desc: bool) {
+    if block.len() < 2 {
+        return;
+    }
+    let rows = std::mem::take(block);
+    let mut units: Vec<(RowKind, Vec<RowKind>)> = Vec::with_capacity(rows.len());
+    for row in rows {
+        match row {
+            RowKind::Proc { child: true, .. } => match units.last_mut() {
+                Some(unit) => unit.1.push(row),
+                None => units.push((row, Vec::new())),
+            },
+            _ => units.push((row, Vec::new())),
+        }
+    }
+    units.sort_by(|a, b| {
+        let ord = compare_values(sort_value(&a.0, key), sort_value(&b.0, key));
+        if desc { ord.reverse() } else { ord }
+    });
+    for (row, mut children) in units {
+        children.sort_by(|a, b| {
+            let ord = compare_values(sort_value(a, key), sort_value(b, key));
+            if desc { ord.reverse() } else { ord }
+        });
+        block.push(row);
+        block.append(&mut children);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // No `use super::*`: the gpui glob exports a `test` macro that would shadow
+    // the built-in attribute.
+    use super::{ProcTable, RowKind};
+    use crate::sampler::{ProcRow, Snapshot};
+
+    fn proc(name: &str, pid: u32, cpu: f32, mem: u64) -> ProcRow {
+        ProcRow {
+            pid,
+            name: name.to_string(),
+            exe: format!("C:/apps/{name}.exe"),
+            cpu,
+            mem,
+            status: "Running".to_string(),
+            has_window: true,
+            ..Default::default()
+        }
+    }
+
+    fn names(table: &ProcTable) -> Vec<String> {
+        table
+            .rows
+            .iter()
+            .filter_map(|row| match row {
+                RowKind::Proc { row, .. } => Some(row.name.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn snapshot() -> Snapshot {
+        Snapshot {
+            procs: vec![
+                proc("alpha", 1, 1.0, 10),
+                proc("bravo", 2, 50.0, 5),
+                proc("charlie", 3, 10.0, 20),
+            ],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn rebuild_keeps_insertion_order_without_a_sort() {
+        let mut table = ProcTable::new();
+        table.rebuild(&snapshot(), "");
+        assert_eq!(names(&table), ["alpha", "bravo", "charlie"]);
+    }
+
+    #[test]
+    fn sort_survives_a_rebuild_in_both_directions() {
+        let mut table = ProcTable::new();
+        table.sort_key = Some("cpu".to_string());
+        table.sort_desc = true;
+        table.rebuild(&snapshot(), "");
+        assert_eq!(names(&table), ["bravo", "charlie", "alpha"]);
+
+        table.sort_desc = false;
+        table.rebuild(&snapshot(), "");
+        assert_eq!(names(&table), ["alpha", "charlie", "bravo"]);
+
+        table.sort_key = Some("mem".to_string());
+        table.sort_desc = true;
+        table.rebuild(&snapshot(), "");
+        assert_eq!(names(&table), ["charlie", "alpha", "bravo"]);
+    }
+
+    #[test]
+    fn rebuild_keeps_the_section_bands_above_their_rows() {
+        let mut table = ProcTable::new();
+        let mut snap = snapshot();
+        snap.procs.push(ProcRow {
+            has_window: false,
+            name: "svc".to_string(),
+            exe: "C:/apps/svc.exe".to_string(),
+            cpu: 99.0,
+            ..Default::default()
+        });
+        table.sort_key = Some("cpu".to_string());
+        table.sort_desc = true;
+        table.rebuild(&snap, "");
+        assert!(matches!(table.rows.first(), Some(RowKind::Section { title: "Apps", .. })));
+        assert!(table.rows.iter().any(|row| matches!(row, RowKind::Section { title: "Background processes", .. })));
+        // The background band still opens the background section, so the app
+        // row that sorts first stays above it.
+        let background_ix = table
+            .rows
+            .iter()
+            .position(|row| matches!(row, RowKind::Section { title: "Background processes", .. }))
+            .unwrap();
+        assert!(matches!(table.rows.get(background_ix + 1), Some(RowKind::Proc { row, .. }) if row.name == "svc"));
+    }
+
+    #[test]
+    fn moving_a_column_moves_its_cells() {
+        let mut table = ProcTable::new();
+        let before: Vec<String> = table.column_order();
+        table.move_column(0, 2);
+        let after = table.column_order();
+        assert_eq!(after[2], before[0]);
+        assert_eq!(after[0], before[1]);
+        assert_eq!(after[1], before[2]);
+        assert_eq!(after.len(), before.len());
+    }
+
+    #[test]
+    fn a_saved_layout_reorders_and_marks_the_sort() {
+        let mut table = ProcTable::new();
+        let default = table.column_order();
+        let mut order: Vec<String> = default.clone();
+        order.reverse();
+        let prefs = crate::settings::ColumnPrefs {
+            order,
+            sort: Some("mem".to_string()),
+            descending: true,
+            widths: vec![("cpu".to_string(), 120.)],
+        };
+        table.apply_layout(&prefs);
+        let mut expected = default;
+        expected.reverse();
+        assert_eq!(table.column_order(), expected);
+        assert_eq!(table.sort_key.as_deref(), Some("mem"));
+        assert!(table.sort_desc);
+        let cpu = table
+            .columns
+            .iter()
+            .find(|column| column.key.as_ref() == "cpu")
+            .unwrap();
+        assert_eq!(f32::from(cpu.width), 120.);
     }
 }

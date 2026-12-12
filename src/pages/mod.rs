@@ -1,5 +1,6 @@
 pub mod app_history;
 pub mod card;
+pub mod columns;
 pub mod connections;
 pub mod details;
 pub mod list;

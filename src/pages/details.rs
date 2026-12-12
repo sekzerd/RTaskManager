@@ -22,9 +22,13 @@ use crate::z::zp;
 pub struct DetailTable {
     pub rows: Vec<ProcRow>,
     pub columns: Vec<Column>,
-    pub sort_col: Option<usize>,
+    /// Sorted column, by id so a column drag or a restart cannot point it at
+    /// the wrong column.
+    pub sort_key: Option<String>,
     pub sort_desc: bool,
     pub query: String,
+    /// The owning app, so a drag or a sort can be persisted.
+    pub app: Option<WeakEntity<TaskManager>>,
     /// Language the column labels were last built for.
     pub labels_language: Option<Language>,
     pub icons: HashMap<String, Arc<RenderImage>>,
@@ -94,9 +98,10 @@ impl DetailTable {
         Self {
             rows: Vec::new(),
             columns,
-            sort_col: None,
+            sort_key: None,
             sort_desc: true,
             query: String::new(),
+            app: None,
             labels_language: Some(i18n::language()),
             icons: HashMap::new(),
         }
@@ -131,11 +136,10 @@ impl DetailTable {
     }
 
     fn sort_rows(&mut self) {
-        let Some(ix) = self.sort_col else {
+        let Some(key) = self.sort_key.clone() else {
             return;
         };
         let desc = self.sort_desc;
-        let key = self.columns.get(ix).map(|c| c.key.to_string()).unwrap_or_default();
         self.rows.sort_by(|a, b| {
             let ord = match key.as_str() {
                 "name" => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
@@ -157,6 +161,51 @@ impl DetailTable {
     pub fn selected(&self, ix: usize) -> Option<&ProcRow> {
         self.rows.get(ix)
     }
+
+    /// Apply a saved layout: display order, widths and the sort column.
+    pub fn apply_layout(&mut self, prefs: &crate::settings::ColumnPrefs) {
+        let order = &prefs.order;
+        self.columns.sort_by_key(|column| {
+            order
+                .iter()
+                .position(|key| key == column.key.as_ref())
+                .unwrap_or(order.len())
+        });
+        for column in self.columns.iter_mut() {
+            let key = column.key.to_string();
+            if let Some(width) = prefs.width(&key) {
+                column.width = zp(width);
+            }
+            column.sort = if prefs.sort.as_deref() == Some(key.as_str()) {
+                Some(if prefs.descending {
+                    ColumnSort::Descending
+                } else {
+                    ColumnSort::Ascending
+                })
+            } else {
+                column.sort.map(|_| ColumnSort::Default)
+            };
+        }
+        self.sort_key = prefs.sort.clone();
+        self.sort_desc = prefs.descending;
+    }
+
+    /// Order the column at `col_ix` where `to_ix` was. The table indexes this
+    /// list by position, so the body cells follow the header.
+    pub fn move_column(&mut self, col_ix: usize, to_ix: usize) {
+        if col_ix >= self.columns.len() || to_ix >= self.columns.len() || col_ix == to_ix {
+            return;
+        }
+        let column = self.columns.remove(col_ix);
+        self.columns.insert(to_ix, column);
+    }
+
+    pub fn column_order(&self) -> Vec<String> {
+        self.columns
+            .iter()
+            .map(|column| column.key.to_string())
+            .collect()
+    }
 }
 
 impl TableDelegate for DetailTable {
@@ -177,11 +226,38 @@ impl TableDelegate for DetailTable {
         col_ix: usize,
         sort: ColumnSort,
         _: &mut Window,
-        _: &mut Context<TableState<Self>>,
+        cx: &mut Context<TableState<Self>>,
     ) {
-        self.sort_col = Some(col_ix);
+        let key = self.columns.get(col_ix).map(|column| column.key.to_string());
+        self.sort_key = match sort {
+            ColumnSort::Default => None,
+            _ => key,
+        };
         self.sort_desc = matches!(sort, ColumnSort::Descending);
         self.sort_rows();
+        let table_sort = self.sort_key.clone().map(|key| (key, self.sort_desc));
+        if let Some(app) = self.app.clone() {
+            let _ = app.update(cx, |app, cx| {
+                app.set_column_sort(crate::pages::columns::DETAILS, table_sort, cx)
+            });
+        }
+    }
+
+    fn move_column(
+        &mut self,
+        col_ix: usize,
+        to_ix: usize,
+        _: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) {
+        DetailTable::move_column(self, col_ix, to_ix);
+        let order = self.column_order();
+        if let Some(app) = self.app.clone() {
+            let _ = app.update(cx, |app, cx| {
+                app.set_column_order(crate::pages::columns::DETAILS, order, cx)
+            });
+        }
+        cx.notify();
     }
 
     fn render_td(

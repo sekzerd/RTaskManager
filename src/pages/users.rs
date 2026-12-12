@@ -11,15 +11,28 @@ use gpui_kit::*;
 use crate::app::TaskManager;
 use crate::format;
 use crate::i18n;
-use crate::pages::list::{cell, list_page, list_row, menu_item, muted_cell};
+use crate::pages::list::{
+    ListColumn, cell, list_header, list_page, list_row, menu_item, muted_cell, order_cells,
+};
 use crate::sampler::ProcRow;
-use crate::ui::{list_header, page_heading, page_subtitle, row_bg};
+use crate::ui::{page_heading, page_subtitle, row_bg};
 use crate::win::SessionInfo;
 use crate::z::zp;
 
+pub(crate) const TABLE: &str = "users";
+
+pub(crate) const COLUMNS: &[ListColumn] = &[
+    ListColumn::new("user", "User", 0., false),
+    ListColumn::new("status", "Status", 100., false),
+    ListColumn::new("cpu", "CPU", 70., true),
+    ListColumn::new("memory", "Memory", 82., true),
+    ListColumn::new("disk", "Disk", 78., true),
+    ListColumn::new("network", "Network", 68., true),
+];
+
 /// Column widths of the user rows; the child process rows reuse them so both
 /// halves of the list stay aligned.
-const COLUMNS: [f32; 5] = [100., 70., 82., 78., 68.];
+const WIDTHS: [f32; 5] = [100., 70., 82., 78., 68.];
 
 struct UserGroup {
     user: String,
@@ -92,24 +105,63 @@ impl TaskManager {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let groups = self.user_groups();
+        let order = self.column_order(TABLE);
+        let sort = self.column_sort(TABLE);
+        let mut groups = self.user_groups();
         let collapsed = self.users_collapsed.clone();
         let icons = self.icons.clone();
         let selected_user = self.selected_user.clone();
         let weak = cx.entity().downgrade();
         let own_session = crate::win::current_session_id();
         let total: usize = groups.iter().map(|g| g.procs.len()).sum();
-        let header = list_header(
-            &theme,
-            [
-                (i18n::tr("User"), 0.),
-                (i18n::tr("Status"), COLUMNS[0]),
-                (i18n::tr("CPU"), COLUMNS[1]),
-                (i18n::tr("Memory"), COLUMNS[2]),
-                (i18n::tr("Disk"), COLUMNS[3]),
-                (i18n::tr("Network"), COLUMNS[4]),
-            ],
-        );
+        let app = Some(weak.clone());
+        let header = list_header(&theme, TABLE, COLUMNS, &order, sort.clone(), &app);
+
+        if let Some((key, descending)) = &sort {
+            groups.sort_by(|a, b| {
+                let ord = match key.as_str() {
+                    "status" => a
+                        .session
+                        .as_ref()
+                        .map(|s| s.state.as_str())
+                        .unwrap_or("")
+                        .cmp(b.session.as_ref().map(|s| s.state.as_str()).unwrap_or("")),
+                    "cpu" => a.cpu.total_cmp(&b.cpu),
+                    "memory" => a.mem.cmp(&b.mem),
+                    "disk" => a.disk.cmp(&b.disk),
+                    _ => a.user.to_lowercase().cmp(&b.user.to_lowercase()),
+                };
+                if *descending { ord.reverse() } else { ord }
+            });
+            // The child rows follow the same column, so expanding a user shows
+            // its processes in the order the header promises.
+            let desc = *descending;
+            for group in &mut groups {
+                match key.as_str() {
+                    "cpu" => group.procs.sort_by(|a, b| {
+                        if desc { b.cpu.total_cmp(&a.cpu) } else { a.cpu.total_cmp(&b.cpu) }
+                    }),
+                    "memory" => group.procs.sort_by(|a, b| {
+                        if desc { b.mem.cmp(&a.mem) } else { a.mem.cmp(&b.mem) }
+                    }),
+                    "disk" => group.procs.sort_by(|a, b| {
+                        if desc {
+                            b.disk_total().cmp(&a.disk_total())
+                        } else {
+                            a.disk_total().cmp(&b.disk_total())
+                        }
+                    }),
+                    "user" => group.procs.sort_by(|a, b| {
+                        if desc {
+                            b.name.to_lowercase().cmp(&a.name.to_lowercase())
+                        } else {
+                            a.name.to_lowercase().cmp(&b.name.to_lowercase())
+                        }
+                    }),
+                    _ => {}
+                }
+            }
+        }
 
         let mut rows: Vec<AnyElement> = Vec::new();
         let mut row_ix = 0usize;
@@ -163,8 +215,10 @@ impl TaskManager {
                         Some(menu_app.clone()),
                     )
                 })
-                .child(
-                    h_flex()
+                .children(order_cells(
+                    &order,
+                    {
+                        let user_cell = h_flex()
                         .flex_1()
                         .min_w_0()
                         .gap_2()
@@ -226,23 +280,37 @@ impl TaskManager {
                                 } else {
                                     format!("Session {session_id} · {client}")
                                 }),
+                        )
+                        .into_any_element();
+                        vec![
+                            ("user", user_cell),
+                            ("status", muted_cell(&theme, status, WIDTHS[0]).into_any_element()),
+                        (
+                            "cpu",
+                            cell(format::percent(cpu), WIDTHS[1])
+                                .text_color(if cpu >= 15.0 {
+                                    theme.warning
+                                } else {
+                                    theme.foreground
+                                })
+                                .into_any_element(),
                         ),
-                )
-                .child(muted_cell(&theme, status, COLUMNS[0]))
-                .child(
-                    cell(format::percent(cpu), COLUMNS[1]).text_color(if cpu >= 15.0 {
-                        theme.warning
-                    } else {
-                        theme.foreground
-                    }),
-                )
-                .child(cell(format::bytes_compact(group.mem), COLUMNS[2]))
-                .child(muted_cell(
-                    &theme,
-                    format::rate_or_zero(group.disk),
-                    COLUMNS[3],
+                        (
+                            "memory",
+                            cell(format::bytes_compact(group.mem), WIDTHS[2]).into_any_element(),
+                        ),
+                        (
+                            "disk",
+                            muted_cell(&theme, format::rate_or_zero(group.disk), WIDTHS[3])
+                                .into_any_element(),
+                        ),
+                        (
+                            "network",
+                            muted_cell(&theme, "—", WIDTHS[4]).into_any_element(),
+                        ),
+                        ]
+                    },
                 ))
-                .child(muted_cell(&theme, "—", COLUMNS[4]))
                 .into_any_element(),
             );
             row_ix += 1;
@@ -250,7 +318,7 @@ impl TaskManager {
             if open {
                 for proc in &group.procs {
                     rows.push(
-                        self.user_proc_row(proc, &theme, &icons, row_ix)
+                        self.user_proc_row(proc, &theme, &icons, &order, row_ix)
                             .into_any_element(),
                     );
                     row_ix += 1;
@@ -276,6 +344,7 @@ impl TaskManager {
         proc: &ProcRow,
         theme: &gpui_kit::component::Theme,
         icons: &std::collections::HashMap<String, std::sync::Arc<RenderImage>>,
+        order: &[String],
         row_ix: usize,
     ) -> impl IntoElement {
         let icon = icons
@@ -302,39 +371,59 @@ impl TaskManager {
             .bg(row_bg(theme, row_ix, false))
             .border_b_1()
             .border_color(theme.border.opacity(0.25))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .pl_7()
-                    .gap_2()
-                    .items_center()
-                    .child(icon)
-                    .child(
-                        div()
-                            .text_size(zp(12.5))
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(crate::sampler::strip_exe_suffix(&proc.name)),
+            .children(order_cells(
+                order,
+                vec![
+                    (
+                        "user",
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .pl_7()
+                            .gap_2()
+                            .items_center()
+                            .child(icon)
+                            .child(
+                                div()
+                                    .text_size(zp(12.5))
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .child(crate::sampler::strip_exe_suffix(&proc.name)),
+                            )
+                            .into_any_element(),
                     ),
-            )
-            .child(muted_cell(
-                theme,
-                if proc.efficiency {
-                    i18n::tr("Efficiency mode").to_string()
-                } else {
-                    String::new()
-                },
-                COLUMNS[0],
+                    (
+                        "status",
+                        muted_cell(
+                            theme,
+                            if proc.efficiency {
+                                i18n::tr("Efficiency mode").to_string()
+                            } else {
+                                String::new()
+                            },
+                            WIDTHS[0],
+                        )
+                        .into_any_element(),
+                    ),
+                    (
+                        "cpu",
+                        cell(format::percent(proc.cpu), WIDTHS[1]).into_any_element(),
+                    ),
+                    (
+                        "memory",
+                        cell(format::bytes_compact(proc.mem), WIDTHS[2]).into_any_element(),
+                    ),
+                    (
+                        "disk",
+                        muted_cell(theme, format::rate_or_zero(proc.disk_total()), WIDTHS[3])
+                            .into_any_element(),
+                    ),
+                    (
+                        "network",
+                        muted_cell(theme, "—", WIDTHS[4]).into_any_element(),
+                    ),
+                ],
             ))
-            .child(cell(format::percent(proc.cpu), COLUMNS[1]))
-            .child(cell(format::bytes_compact(proc.mem), COLUMNS[2]))
-            .child(muted_cell(
-                theme,
-                format::rate_or_zero(proc.disk_total()),
-                COLUMNS[3],
-            ))
-            .child(muted_cell(theme, "—", COLUMNS[4]))
     }
 }
 

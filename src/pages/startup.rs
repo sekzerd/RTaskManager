@@ -11,14 +11,25 @@ use gpui_kit::*;
 
 use crate::app::TaskManager;
 use crate::i18n;
-use crate::pages::list::{copy_item, list_page, list_row, menu_item, name_cell};
-use crate::ui::{list_header, page_heading, page_subtitle};
+use crate::pages::list::{
+    ListColumn, copy_item, list_header, list_page, list_row, menu_item, name_cell, order_cells,
+};
+use crate::ui::{page_heading, page_subtitle};
 use crate::win::StartupItem;
 use crate::z::zp;
 
 fn startup_key(item: &StartupItem) -> String {
     format!("{}|{}", item.location, item.name)
 }
+
+pub(crate) const TABLE: &str = "startup";
+
+pub(crate) const COLUMNS: &[ListColumn] = &[
+    ListColumn::new("name", "Name", 190., false),
+    ListColumn::new("publisher", "Publisher", 140., false),
+    ListColumn::new("status", "Status", 96., false),
+    ListColumn::new("command", "Command line", 0., false),
+];
 
 impl TaskManager {
     pub(crate) fn reload_startup(&mut self, cx: &mut Context<Self>) {
@@ -32,18 +43,25 @@ impl TaskManager {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let items = self.startup.clone();
+        let order = self.column_order(TABLE);
+        let sort = self.column_sort(TABLE);
+        let mut items = self.startup.clone();
         let selected_key = self.selected_startup.clone();
         let weak = cx.entity().downgrade();
-        let header = list_header(
-            &theme,
-            [
-                (i18n::tr("Name"), 190.),
-                (i18n::tr("Publisher"), 140.),
-                (i18n::tr("Status"), 96.),
-                (i18n::tr("Command line"), 0.),
-            ],
-        );
+        let app = Some(weak.clone());
+        let header = list_header(&theme, TABLE, COLUMNS, &order, sort.clone(), &app);
+
+        if let Some((key, descending)) = &sort {
+            items.sort_by(|a, b| {
+                let ord = match key.as_str() {
+                    "publisher" => a.publisher.to_lowercase().cmp(&b.publisher.to_lowercase()),
+                    "status" => a.enabled.cmp(&b.enabled),
+                    "command" => a.command.to_lowercase().cmp(&b.command.to_lowercase()),
+                    _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+                };
+                if *descending { ord.reverse() } else { ord }
+            });
+        }
 
         let rows: Vec<AnyElement> = items
             .iter()
@@ -79,62 +97,79 @@ impl TaskManager {
                 .context_menu(move |menu, _, _| {
                     startup_menu(menu, menu_item_target.clone(), Some(menu_app.clone()))
                 })
-                .child(name_cell(
-                    IconName::Play,
-                    theme.blue,
-                    16.,
-                    190.,
-                    13.,
-                    name.clone(),
-                ))
-                .child(
-                    div()
-                        .w(zp(140.))
-                        .flex_shrink_0()
-                        .text_size(zp(12.))
-                        .text_color(theme.muted_foreground)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(if item.publisher.is_empty() {
-                            "-".to_string()
-                        } else {
-                            item.publisher.clone()
-                        }),
-                )
-                .child(
-                    h_flex()
-                        .w(zp(96.))
-                        .flex_shrink_0()
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            Switch::new(SharedString::from(format!("startup-{location}-{name}")))
-                                .checked(enabled)
-                                .on_click(cx.listener(move |this, value: &bool, _, cx| {
-                                    this.toggle_startup(item.clone(), *value, cx)
-                                })),
-                        )
-                        .child(
+                .children(order_cells(
+                    &order,
+                    vec![
+                        (
+                            "name",
+                            name_cell(
+                                IconName::Play,
+                                theme.blue,
+                                16.,
+                                190.,
+                                13.,
+                                name.clone(),
+                            )
+                            .into_any_element(),
+                        ),
+                        (
+                            "publisher",
                             div()
+                                .w(zp(140.))
+                                .flex_shrink_0()
+                                .text_size(zp(12.))
+                                .text_color(theme.muted_foreground)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(if item.publisher.is_empty() {
+                                    "-".to_string()
+                                } else {
+                                    item.publisher.clone()
+                                })
+                                .into_any_element(),
+                        ),
+                        (
+                            "status",
+                            h_flex()
+                                .w(zp(96.))
+                                .flex_shrink_0()
+                                .gap_2()
+                                .items_center()
+                                .child(
+                                    Switch::new(SharedString::from(format!(
+                                        "startup-{location}-{name}"
+                                    )))
+                                    .checked(enabled)
+                                    .on_click(cx.listener(move |this, value: &bool, _, cx| {
+                                        this.toggle_startup(item.clone(), *value, cx)
+                                    })),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(zp(11.5))
+                                        .text_color(theme.muted_foreground)
+                                        .child(if enabled {
+                                            i18n::tr("Enabled")
+                                        } else {
+                                            i18n::tr("Disabled")
+                                        }),
+                                )
+                                .into_any_element(),
+                        ),
+                        (
+                            "command",
+                            div()
+                                .flex_1()
+                                .min_w_0()
                                 .text_size(zp(11.5))
                                 .text_color(theme.muted_foreground)
-                                .child(if enabled {
-                                    i18n::tr("Enabled")
-                                } else {
-                                    i18n::tr("Disabled")
-                                }),
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(command)
+                                .into_any_element(),
                         ),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(zp(11.5))
-                        .text_color(theme.muted_foreground)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(command),
-                )
+                    ],
+                ))
                 .into_any_element()
             })
             .collect();

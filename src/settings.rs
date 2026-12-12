@@ -1,5 +1,6 @@
 //! Persisted user settings (`%LOCALAPPDATA%\RTaskManager\settings.json`).
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,45 @@ pub struct AppSettings {
     /// Interface animations (rail flyout, page transitions, toasts).
     #[serde(default = "default_animations")]
     pub animations: bool,
+    /// Column layout of every table, keyed by the table's stable id
+    /// ("processes", "services", …). Missing tables use their default layout.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub columns: BTreeMap<String, ColumnPrefs>,
+}
+
+/// One table's column layout: display order, the sorted column and the widths
+/// the user dragged.
+///
+/// Columns are stored by their stable id ("pid", "cpu", …) rather than by
+/// index, so a layout survives a reordered column list in the code and an
+/// interface language change. Unknown ids are ignored on load.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ColumnPrefs {
+    /// Column ids in display order. Columns missing here keep their default
+    /// place after the ones listed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>,
+    /// The sorted column id, or `None` when the table is unsorted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<String>,
+    #[serde(default)]
+    pub descending: bool,
+    /// Column widths by id, as left by a resize drag.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub widths: Vec<(String, f32)>,
+}
+
+impl ColumnPrefs {
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty() && self.sort.is_none() && self.widths.is_empty()
+    }
+
+    pub fn width(&self, key: &str) -> Option<f32> {
+        self.widths
+            .iter()
+            .find(|(id, _)| id == key)
+            .map(|(_, width)| *width)
+    }
 }
 
 fn default_zoom() -> u32 {
@@ -65,6 +105,7 @@ impl Default for AppSettings {
             tray: false,
             zoom: default_zoom(),
             animations: default_animations(),
+            columns: BTreeMap::new(),
         }
     }
 }
@@ -93,5 +134,46 @@ pub fn save(settings: &AppSettings) {
     }
     if let Ok(text) = serde_json::to_string_pretty(settings) {
         let _ = std::fs::write(path, text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn columns_round_trip_through_json() {
+        let mut settings = AppSettings::default();
+        settings.columns.insert(
+            "processes".to_string(),
+            ColumnPrefs {
+                order: vec!["cpu".to_string(), "name".to_string()],
+                sort: Some("cpu".to_string()),
+                descending: true,
+                widths: vec![("name".to_string(), 300.)],
+            },
+        );
+        let text = serde_json::to_string(&settings).unwrap();
+        let back: AppSettings = serde_json::from_str(&text).unwrap();
+        let prefs = back.columns.get("processes").unwrap();
+        assert_eq!(prefs.order, ["cpu", "name"]);
+        assert_eq!(prefs.sort.as_deref(), Some("cpu"));
+        assert!(prefs.descending);
+        assert_eq!(prefs.width("name"), Some(300.));
+    }
+
+    #[test]
+    fn an_untouched_layout_is_not_written() {
+        let settings = AppSettings::default();
+        let text = serde_json::to_string(&settings).unwrap();
+        assert!(!text.contains("columns"));
+    }
+
+    #[test]
+    fn a_missing_columns_key_loads_as_default() {
+        let text = r#"{"dark":true,"font_size":13.0,"start_page":"processes","refresh_ms":1000}"#;
+        let settings: AppSettings = serde_json::from_str(text).unwrap();
+        assert!(settings.columns.is_empty());
+        assert!(settings.dark);
     }
 }
