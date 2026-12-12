@@ -32,7 +32,7 @@ jobs:
           workspaces: "."
 
       - name: Build release binary
-        run: cargo build --release --locked
+        run: cargo build --release
 
       - name: Package artifact (name + tag)
         shell: pwsh
