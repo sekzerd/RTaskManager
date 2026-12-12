@@ -27,6 +27,76 @@ pub fn terminate_process(pid: u32) -> Result<(), String> {
     }
 }
 
+/// PIDs of every descendant of `pid`, parents before their own children, so a
+/// caller can end them in reverse. Walks one `TH32CS_SNAPPROCESS` snapshot;
+/// `sysinfo`'s parent links are not used because they only cover live entries
+/// the sampler happened to read this cycle.
+pub fn descendant_pids(pid: u32) -> Vec<u32> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+
+    let mut children: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return Vec::new();
+        };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        if Process32FirstW(snapshot, &mut entry).is_ok() {
+            loop {
+                children
+                    .entry(entry.th32ParentProcessID)
+                    .or_default()
+                    .push(entry.th32ProcessID);
+                entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+                if Process32NextW(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = windows::Win32::Foundation::CloseHandle(snapshot);
+    }
+
+    let mut out: Vec<u32> = Vec::new();
+    let mut queue = vec![pid];
+    while let Some(parent) = queue.pop() {
+        if let Some(kids) = children.get(&parent) {
+            for &child in kids {
+                if child != pid && !out.contains(&child) {
+                    out.push(child);
+                    queue.push(child);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// End a process and everything it started, deepest child first, the way Task
+/// Manager's "End process tree" does. Returns how many processes were ended.
+pub fn terminate_process_tree(pid: u32) -> Result<usize, String> {
+    let mut victims = descendant_pids(pid);
+    victims.reverse();
+    let mut ended = 0;
+    for victim in victims {
+        // Never end this Task Manager itself, even when it was started by the
+        // process whose tree is being ended; a descendant that already exited
+        // is not an error either.
+        if victim == std::process::id() {
+            continue;
+        }
+        if terminate_process(victim).is_ok() {
+            ended += 1;
+        }
+    }
+    terminate_process(pid)?;
+    Ok(ended + 1)
+}
+
 pub fn efficiency_mode(pid: u32) -> bool {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{
@@ -251,5 +321,44 @@ pub fn process_extras() -> std::collections::HashMap<u32, ProcExtra> {
             }
             return map;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Ends a real process tree: `cmd.exe` running `ping` gives a parent with
+    /// one child, which is exactly what the Details menu's "End process tree"
+    /// walks. Ignored by default because it starts and kills processes.
+    #[test]
+    #[ignore]
+    fn a_spawned_tree_is_enumerated_and_ended() {
+        use std::process::{Command, Stdio};
+
+        let mut parent = Command::new("cmd.exe")
+            .args(["/c", "ping -n 30 127.0.0.1 > nul"])
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("spawn cmd.exe");
+        std::thread::sleep(std::time::Duration::from_millis(700));
+
+        let children = super::descendant_pids(parent.id());
+        assert!(
+            !children.is_empty(),
+            "cmd.exe should have started ping as a child"
+        );
+
+        let ended = super::terminate_process_tree(parent.id()).expect("tree ends");
+        assert!(ended >= 2, "parent and child both end, got {ended}");
+        // Termination is asynchronous: the object signals once the process has
+        // actually exited, so give the kernel a moment.
+        let mut waited = None;
+        for _ in 0..40 {
+            waited = parent.try_wait().expect("wait");
+            if waited.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(waited.is_some(), "the ended process should report an exit");
     }
 }

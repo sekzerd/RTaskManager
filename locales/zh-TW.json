@@ -291,5 +291,9 @@
  "Cannot write the dump file: {}": "無法寫入傾印檔案：{}",
  "Cannot change the window: {}": "無法變更視窗：{}",
  "This process has no window": "此處理程序沒有視窗",
- "This process does not host a service": "此處理程序未承載服務"
+ "This process does not host a service": "此處理程序未承載服務",
+ "End process tree": "結束處理程序樹狀結構",
+ "Resource values": "資源值",
+ "Do you want to end the process tree of {}?": "是否要結束 {} 的處理程序樹狀結構？",
+ "Ended {} process(es)": "已結束 {} 個處理程序"
 }

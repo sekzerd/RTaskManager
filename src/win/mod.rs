@@ -27,7 +27,7 @@ pub use gpu::{GpuAdapter, gpu_adapters};
 pub use icon::icon_rgba;
 pub use process::{
     create_dump, efficiency_mode, is_host_process, process_extras, set_efficiency,
-    terminate_process, thread_counts,
+    terminate_process, terminate_process_tree, thread_counts,
 };
 pub use services::{ServiceItem, list_services, service_control};
 pub use sessions::{

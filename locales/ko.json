@@ -291,5 +291,9 @@
  "Cannot write the dump file: {}": "덤프 파일을 쓸 수 없습니다: {}",
  "Cannot change the window: {}": "창을 변경할 수 없습니다: {}",
  "This process has no window": "이 프로세스에는 창이 없습니다",
- "This process does not host a service": "이 프로세스는 서비스를 호스트하지 않습니다"
+ "This process does not host a service": "이 프로세스는 서비스를 호스트하지 않습니다",
+ "End process tree": "프로세스 트리 끝내기",
+ "Resource values": "리소스 값",
+ "Do you want to end the process tree of {}?": "{}의 프로세스 트리를 끝내시겠습니까?",
+ "Ended {} process(es)": "{}개 프로세스 종료됨"
 }

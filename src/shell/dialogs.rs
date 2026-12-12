@@ -138,6 +138,78 @@ impl TaskManager {
         )
     }
 
+    pub(crate) fn render_confirm(
+        &self,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        let dialog = self.confirm.as_ref()?;
+        Some(
+            div()
+                .id("confirm-overlay")
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(hsla(0.0, 0.0, 0.0, 0.32))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    v_flex()
+                        .w(zp(430.))
+                        .gap_4()
+                        .p_5()
+                        .rounded(zp(10.))
+                        .bg(theme.popover)
+                        .border_1()
+                        .border_color(theme.border)
+                        .shadow_xl()
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(Icon::new(IconName::CircleX).size(zp(16.)).text_color(theme.danger))
+                                .child(
+                                    div()
+                                        .text_size(zp(14.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(dialog.message.clone()),
+                                ),
+                        )
+                        .child(
+                            h_flex()
+                                .justify_end()
+                                .gap_2()
+                                .child(
+                                    Button::new("confirm-cancel")
+                                        .label(i18n::tr("Cancel"))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.confirm = None;
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("confirm-accept")
+                                        .danger()
+                                        .label(i18n::tr(dialog.accept))
+                                        .on_click(cx.listener(|this, _, _, cx| this.accept_confirm(cx))),
+                                ),
+                        ),
+                ),
+        )
+    }
+
+    /// Run the action of the open confirmation and close it.
+    pub(crate) fn accept_confirm(&mut self, cx: &mut Context<Self>) {
+        let Some(dialog) = self.confirm.take() else {
+            return;
+        };
+        match dialog.action {
+            crate::app::ConfirmAction::EndProcessTree { pid } => self.end_process_tree(pid, cx),
+        }
+        cx.notify();
+    }
+
     pub(crate) fn render_about(
         &self,
         theme: &Theme,

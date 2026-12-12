@@ -291,5 +291,9 @@
  "Cannot write the dump file: {}": "ダンプ ファイルに書き込めません: {}",
  "Cannot change the window: {}": "ウィンドウを変更できません: {}",
  "This process has no window": "このプロセスにはウィンドウがありません",
- "This process does not host a service": "このプロセスはサービスをホストしていません"
+ "This process does not host a service": "このプロセスはサービスをホストしていません",
+ "End process tree": "プロセス ツリーの終了",
+ "Resource values": "リソース値",
+ "Do you want to end the process tree of {}?": "{} のプロセス ツリーを終了しますか?",
+ "Ended {} process(es)": "{} 個のプロセスを終了しました"
 }

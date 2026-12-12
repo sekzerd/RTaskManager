@@ -119,6 +119,22 @@ pub struct ChartPoint {
     pub y: f64,
 }
 
+/// What a confirmation dialog does once it is accepted.
+#[derive(Clone, Copy)]
+pub enum ConfirmAction {
+    /// End a process and every process it started.
+    EndProcessTree { pid: u32 },
+}
+
+/// A modal yes/no prompt: the question, the accepting button's English source
+/// text and the action it runs. Task Manager asks this way before ending a
+/// process tree, because one menu click can end a dozen processes.
+pub struct ConfirmDialog {
+    pub message: String,
+    pub accept: &'static str,
+    pub action: ConfirmAction,
+}
+
 pub struct TaskManager {
     pub snap: Snapshot,
     pub page: Page,
@@ -180,6 +196,9 @@ pub struct TaskManager {
     pub history_rx: Option<Receiver<Vec<crate::srum::AppEntry>>>,
     pub run_dialog: Option<Entity<InputState>>,
     pub about_open: bool,
+    /// A modal confirmation, the way Task Manager asks before ending a whole
+    /// process tree.
+    pub confirm: Option<ConfirmDialog>,
     pub toast: Option<(String, bool)>,
     pub icons: HashMap<String, Arc<RenderImage>>,
     pub icon_miss: std::collections::HashSet<String>,
@@ -380,6 +399,7 @@ impl TaskManager {
             history_rx: None,
             run_dialog: None,
             about_open: false,
+            confirm: None,
             toast: None,
             icons: HashMap::new(),
             icon_miss: std::collections::HashSet::new(),
@@ -987,6 +1007,7 @@ impl Render for TaskManager {
             )
             .children(self.render_toast(&theme))
             .children(self.render_run_dialog(&theme, cx))
+            .children(self.render_confirm(&theme, cx))
             .children(self.render_about(&theme, cx));
         root
     }

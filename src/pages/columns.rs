@@ -158,8 +158,19 @@ impl TaskManager {
 
     /// Persist the widths a resize drag left on a `DataTable`. No repaint is
     /// requested: the table already drew the new widths.
+    ///
+    /// Widths are merged, not replaced: a Details column hidden by the
+    /// "Resource values" submenu is not in the drag list, and its saved width
+    /// must survive so unhiding it (or restarting) does not reset it.
     pub(crate) fn set_column_widths(&mut self, table: &str, widths: Vec<(String, f32)>) {
-        self.store_columns(table, |prefs| prefs.widths = widths);
+        self.store_columns(table, |prefs| {
+            for (key, width) in widths {
+                match prefs.widths.iter_mut().find(|(saved, _)| *saved == key) {
+                    Some(saved) => saved.1 = width,
+                    None => prefs.widths.push((key, width)),
+                }
+            }
+        });
     }
 
 }

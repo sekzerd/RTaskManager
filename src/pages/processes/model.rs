@@ -86,6 +86,8 @@ pub struct MenuTarget {
 pub(crate) enum RowAction {
     ToggleExpand,
     EndTask,
+    /// End a process and every process it started (Details page).
+    EndProcessTree,
     Efficiency(bool),
     Topmost(bool),
     CreateDump,
@@ -94,6 +96,10 @@ pub(crate) enum RowAction {
     OpenLocation,
     SearchOnline,
     CopyName,
+    /// Copy the whole row as tab-separated text (Details page).
+    CopyRow,
+    /// Show or hide one resource-value column of the Details table.
+    ToggleResource(&'static str),
     Properties,
 }
 

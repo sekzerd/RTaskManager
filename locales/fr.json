@@ -291,5 +291,9 @@
  "Cannot write the dump file: {}": "Impossible d'écrire le fichier de vidage : {}",
  "Cannot change the window: {}": "Impossible de modifier la fenêtre : {}",
  "This process has no window": "Ce processus n'a aucune fenêtre",
- "This process does not host a service": "Ce processus n'héberge aucun service"
+ "This process does not host a service": "Ce processus n'héberge aucun service",
+ "End process tree": "Fin de l'arborescence de processus",
+ "Resource values": "Valeurs de ressources",
+ "Do you want to end the process tree of {}?": "Voulez-vous terminer l'arborescence de processus de {} ?",
+ "Ended {} process(es)": "{} processus terminé(s)"
 }

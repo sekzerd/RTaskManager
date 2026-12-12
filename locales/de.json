@@ -291,5 +291,9 @@
  "Cannot write the dump file: {}": "Dumpdatei kann nicht geschrieben werden: {}",
  "Cannot change the window: {}": "Fenster kann nicht geändert werden: {}",
  "This process has no window": "Dieser Prozess hat kein Fenster",
- "This process does not host a service": "Dieser Prozess hostet keinen Dienst"
+ "This process does not host a service": "Dieser Prozess hostet keinen Dienst",
+ "End process tree": "Prozessstruktur beenden",
+ "Resource values": "Ressourcenwerte",
+ "Do you want to end the process tree of {}?": "Möchten Sie die Prozessstruktur von {} beenden?",
+ "Ended {} process(es)": "{} Prozess(e) beendet"
 }

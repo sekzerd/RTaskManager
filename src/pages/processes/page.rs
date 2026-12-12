@@ -378,6 +378,9 @@ impl TaskManager {
                     self.toast(error, true, cx);
                 }
             }
+            // Details-page commands; that page dispatches them itself, before
+            // calling this handler for everything it shares with this one.
+            RowAction::EndProcessTree | RowAction::CopyRow | RowAction::ToggleResource(_) => {}
         }
     }
 }
