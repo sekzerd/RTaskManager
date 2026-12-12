@@ -278,27 +278,12 @@ impl TaskManager {
                     .min_w_0()
                     .min_h_0()
                     .child(
-                        h_flex()
-                            .px_6()
-                            .pt_5()
-                            .pb_3()
-                            .gap_3()
-                            .items_center()
-                            .child(
-                                div()
-                                    .text_size(zp(22.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(i18n::tr("Users")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(zp(12.))
-                                    .text_color(theme.muted_foreground)
-                                    .child(i18n::tr_args(
-                                        "{} processes",
-                                        &[&total.to_string()],
-                                    )),
+                        crate::app::page_heading(i18n::tr("Users")).child(
+                            crate::app::page_subtitle(
+                                &theme,
+                                i18n::tr_args("{} processes", &[&total.to_string()]),
                             ),
+                        ),
                     )
                     .child(header)
                     .child(

@@ -280,5 +280,16 @@
  "{}: efficiency mode off": "{}: 効率モードをオフにしました",
  "{}: efficiency mode on": "{}: 効率モードをオンにしました",
  "{}: {} process(es) could not be changed": "{}: {} 個のプロセスを変更できませんでした",
- "{}: {} process(es) could not be ended (access denied)": "{}: {} 個のプロセスを終了できませんでした (アクセスが拒否されました)"
+ "{}: {} process(es) could not be ended (access denied)": "{}: {} 個のプロセスを終了できませんでした (アクセスが拒否されました)",
+ "Always on top": "常に最前面に表示",
+ "Copy": "コピー",
+ "Create dump file": "ダンプ ファイルの作成",
+ "Go to services": "サービスに移動",
+ "Creating a dump file for {}...": "{} のダンプ ファイルを作成しています...",
+ "Dump file saved to {}": "ダンプ ファイルの保存先: {}",
+ "Cannot create a dump file: {}": "ダンプ ファイルを作成できません: {}",
+ "Cannot write the dump file: {}": "ダンプ ファイルに書き込めません: {}",
+ "Cannot change the window: {}": "ウィンドウを変更できません: {}",
+ "This process has no window": "このプロセスにはウィンドウがありません",
+ "This process does not host a service": "このプロセスはサービスをホストしていません"
 }

@@ -206,12 +206,19 @@ impl TaskManager {
                 .unwrap_or_default(),
         };
 
-        h_flex()
+        v_flex()
             .size_full()
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .child(self.perf_cards(&theme, cx))
+            .child(crate::app::page_heading(i18n::tr("Performance")))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(self.perf_cards(&theme, cx))
             .child(
                 v_flex()
                     .flex_1()
@@ -362,6 +369,7 @@ impl TaskManager {
                                 }),
                         ),
                     ),
+                )
             )
     }
 

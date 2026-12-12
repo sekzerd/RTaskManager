@@ -280,5 +280,16 @@
  "{}: efficiency mode off": "{}: Effizienzmodus deaktiviert",
  "{}: efficiency mode on": "{}: Effizienzmodus aktiviert",
  "{}: {} process(es) could not be changed": "{}: {} Prozesse konnten nicht geändert werden",
- "{}: {} process(es) could not be ended (access denied)": "{}: {} Prozesse konnten nicht beendet werden (Zugriff verweigert)"
+ "{}: {} process(es) could not be ended (access denied)": "{}: {} Prozesse konnten nicht beendet werden (Zugriff verweigert)",
+ "Always on top": "Immer im Vordergrund",
+ "Copy": "Kopieren",
+ "Create dump file": "Dumpdatei erstellen",
+ "Go to services": "Zu Diensten wechseln",
+ "Creating a dump file for {}...": "Dumpdatei für {} wird erstellt...",
+ "Dump file saved to {}": "Dumpdatei gespeichert unter {}",
+ "Cannot create a dump file: {}": "Dumpdatei kann nicht erstellt werden: {}",
+ "Cannot write the dump file: {}": "Dumpdatei kann nicht geschrieben werden: {}",
+ "Cannot change the window: {}": "Fenster kann nicht geändert werden: {}",
+ "This process has no window": "Dieser Prozess hat kein Fenster",
+ "This process does not host a service": "Dieser Prozess hostet keinen Dienst"
 }

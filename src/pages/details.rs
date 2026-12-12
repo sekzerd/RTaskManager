@@ -266,21 +266,15 @@ impl TaskManager {
             .size_full()
             .min_w_0()
             .min_h_0()
-            .gap_3()
             .child(
-                h_flex()
-                    .items_center()
-                    .gap_3()
-                    .child(div().text_size(zp(22.)).font_weight(gpui_kit::FontWeight::SEMIBOLD).child(i18n::tr("Details")))
-                    .child(
-                        div()
-                            .text_size(zp(13.))
-                            .text_color(theme.muted_foreground)
-                            .child(i18n::tr_args(
-                                "{} processes",
-                                &[&self.detail_table.read(cx).delegate().rows.len().to_string()],
-                            )),
-                    )
+                crate::app::page_heading(i18n::tr("Details"))
+                    .child(crate::app::page_subtitle(
+                        &theme,
+                        i18n::tr_args(
+                            "{} processes",
+                            &[&self.detail_table.read(cx).delegate().rows.len().to_string()],
+                        ),
+                    ))
                     .child(div().flex_1())
                     .child(
                         h_flex()
@@ -312,7 +306,13 @@ impl TaskManager {
                 ),
             )
             .when_some(selected, |this, p| {
-                this.child(self.detail_card(&p, &theme))
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .px_3()
+                        .pb_3()
+                        .child(self.detail_card(&p, &theme)),
+                )
             })
     }
 

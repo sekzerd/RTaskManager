@@ -184,6 +184,7 @@ impl TaskManager {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
+            .child(crate::app::page_heading(i18n::tr("Connections")))
             .child(
                 v_flex()
                     .flex_1()

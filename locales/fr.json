@@ -280,5 +280,16 @@
  "{}: efficiency mode off": "{} : mode d'efficacité désactivé",
  "{}: efficiency mode on": "{} : mode d'efficacité activé",
  "{}: {} process(es) could not be changed": "{} : {} processus n'ont pas pu être modifiés",
- "{}: {} process(es) could not be ended (access denied)": "{} : {} processus n'ont pas pu être terminés (accès refusé)"
+ "{}: {} process(es) could not be ended (access denied)": "{} : {} processus n'ont pas pu être terminés (accès refusé)",
+ "Always on top": "Toujours au premier plan",
+ "Copy": "Copier",
+ "Create dump file": "Créer un fichier de vidage",
+ "Go to services": "Accéder aux services",
+ "Creating a dump file for {}...": "Création d'un fichier de vidage pour {}...",
+ "Dump file saved to {}": "Fichier de vidage enregistré dans {}",
+ "Cannot create a dump file: {}": "Impossible de créer un fichier de vidage : {}",
+ "Cannot write the dump file: {}": "Impossible d'écrire le fichier de vidage : {}",
+ "Cannot change the window: {}": "Impossible de modifier la fenêtre : {}",
+ "This process has no window": "Ce processus n'a aucune fenêtre",
+ "This process does not host a service": "Ce processus n'héberge aucun service"
 }

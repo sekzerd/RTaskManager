@@ -726,6 +726,187 @@ pub fn show_properties(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Topmost window and minidumps
+// ---------------------------------------------------------------------------
+
+/// The window a process shows in the task bar: its largest visible, titled
+/// top-level window, skipping tool windows and cloaked shells with the same
+/// filter `window_owners` applies, so both agree on which rows are apps.
+#[cfg(windows)]
+pub fn main_window(pid: u32) -> Option<windows::Win32::Foundation::HWND> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId,
+        IsWindowVisible, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
+    };
+
+    struct Search {
+        pid: u32,
+        best: Option<(HWND, i64)>,
+    }
+
+    unsafe extern "system" fn callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let search = &mut *(lparam.0 as *mut Search);
+        if !IsWindowVisible(hwnd).as_bool() || GetWindowTextLengthW(hwnd) <= 1 {
+            return BOOL(1);
+        }
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_TOOLWINDOW.0 != 0 {
+            return BOOL(1);
+        }
+        let mut cloaked = 0u32;
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut _ as *mut _,
+            std::mem::size_of::<u32>() as u32,
+        )
+        .is_ok()
+            && cloaked != 0
+        {
+            return BOOL(1);
+        }
+        let mut owner = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut owner));
+        if owner != search.pid {
+            return BOOL(1);
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return BOOL(1);
+        }
+        let area = (rect.right - rect.left) as i64 * (rect.bottom - rect.top) as i64;
+        if search.best.is_none_or(|(_, best)| area > best) {
+            search.best = Some((hwnd, area));
+        }
+        BOOL(1)
+    }
+
+    let mut search = Search { pid, best: None };
+    unsafe {
+        let _ = EnumWindows(Some(callback), LPARAM(&mut search as *mut _ as isize));
+    }
+    search.best.map(|(hwnd, _)| hwnd)
+}
+
+/// Whether the process's main window is pinned above other windows.
+#[cfg(windows)]
+pub fn window_is_topmost(pid: u32) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, GWL_EXSTYLE, WS_EX_TOPMOST};
+
+    let Some(hwnd) = main_window(pid) else {
+        return false;
+    };
+    unsafe { (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32) & WS_EX_TOPMOST.0 != 0 }
+}
+
+/// Pin the process's main window above the others, or release it again.
+#[cfg(windows)]
+pub fn set_window_topmost(pid: u32, on: bool) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    };
+
+    let hwnd = main_window(pid)
+        .ok_or_else(|| crate::i18n::tr("This process has no window").to_owned())?;
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            Some(if on { HWND_TOPMOST } else { HWND_NOTOPMOST }),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+        .map_err(|e| crate::i18n::tr_args("Cannot change the window: {}", &[&e.to_string()]))
+    }
+}
+
+/// Write a minidump of the process into the temp directory, the way Task
+/// Manager's "Create dump file" does, and return the file path.
+#[cfg(windows)]
+pub fn create_dump(pid: u32, name: &str) -> Result<std::path::PathBuf, String> {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::{CloseHandle, GENERIC_WRITE};
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    use windows::Win32::System::Diagnostics::Debug::{MiniDumpNormal, MiniDumpWriteDump};
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
+    };
+
+    // Task Manager drops `<exe> (PID).DMP` in %TEMP%; invalid path characters
+    // in a process name must not break the write.
+    let stem: String = crate::sampler::strip_exe_suffix(name)
+        .chars()
+        .map(|c| if "<>:\"/\\|?*".contains(c) { '_' } else { c })
+        .collect();
+    let path = std::env::temp_dir().join(format!("{stem} ({pid}).DMP"));
+    let wide = HSTRING::from(path.as_os_str());
+
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid)
+            .map_err(|e| {
+                crate::i18n::tr_args(
+                    "Cannot open process (PID {}): {}",
+                    &[&pid.to_string(), &e.to_string()],
+                )
+            })?;
+        let file = CreateFileW(
+            &wide,
+            GENERIC_WRITE.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            CREATE_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )
+        .map_err(|e| {
+            crate::i18n::tr_args("Cannot write the dump file: {}", &[&e.to_string()])
+        })?;
+        let result = MiniDumpWriteDump(
+            process,
+            pid,
+            file,
+            MiniDumpNormal,
+            None,
+            None,
+            None,
+        );
+        let _ = CloseHandle(file);
+        let _ = CloseHandle(process);
+        result.map_err(|e| {
+            crate::i18n::tr_args("Cannot create a dump file: {}", &[&e.to_string()])
+        })?;
+    }
+    Ok(path)
+}
+
+#[cfg(not(windows))]
+pub fn main_window(_pid: u32) -> Option<()> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn window_is_topmost(_pid: u32) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn set_window_topmost(_pid: u32, _on: bool) -> Result<(), String> {
+    Err(crate::i18n::tr("Windows is required").to_owned())
+}
+
+#[cfg(not(windows))]
+pub fn create_dump(_pid: u32, _name: &str) -> Result<std::path::PathBuf, String> {
+    Err(crate::i18n::tr("Windows is required").to_owned())
+}
+
 
 /// Extract the shell icon of an executable as RGBA pixels.
 #[cfg(windows)]

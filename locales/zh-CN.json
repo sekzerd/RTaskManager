@@ -280,5 +280,16 @@
  "{}: efficiency mode off": "{}：已关闭效率模式",
  "{}: efficiency mode on": "{}：已开启效率模式",
  "{}: {} process(es) could not be changed": "{}：{} 个进程无法更改",
- "{}: {} process(es) could not be ended (access denied)": "{}: {} 个进程无法结束（权限不足）"
+ "{}: {} process(es) could not be ended (access denied)": "{}: {} 个进程无法结束（权限不足）",
+ "Always on top": "始终置顶",
+ "Copy": "复制",
+ "Create dump file": "创建转储文件",
+ "Go to services": "转到服务",
+ "Creating a dump file for {}...": "正在为 {} 创建转储文件…",
+ "Dump file saved to {}": "转储文件已保存到 {}",
+ "Cannot create a dump file: {}": "无法创建转储文件：{}",
+ "Cannot write the dump file: {}": "无法写入转储文件：{}",
+ "Cannot change the window: {}": "无法更改窗口：{}",
+ "This process has no window": "此进程没有窗口",
+ "This process does not host a service": "此进程未承载服务"
 }

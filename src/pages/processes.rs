@@ -60,6 +60,9 @@ pub struct ProcTable {
     pub collapsed: HashSet<String>,
     pub query: String,
     pub icons: HashMap<String, Arc<RenderImage>>,
+    /// PIDs that host at least one Windows service, refreshed with the
+    /// snapshot, so a row's menu knows whether "Go to services" applies.
+    pub service_pids: HashSet<u32>,
     /// Language the column labels were last built for.
     pub labels_language: Option<Language>,
     /// The owning app, so the row context menu can act on it. Set right after
@@ -77,6 +80,10 @@ pub struct MenuTarget {
     pub pid: u32,
     pub pids: Vec<u32>,
     pub efficiency: bool,
+    /// The row owns a visible top-level window, so "Always on top" applies.
+    pub has_window: bool,
+    /// One of the row's processes hosts a service, so "Go to services" applies.
+    pub has_service: bool,
     pub expandable: bool,
     pub expanded: bool,
 }
@@ -87,9 +94,13 @@ pub(crate) enum RowAction {
     ToggleExpand,
     EndTask,
     Efficiency(bool),
+    Topmost(bool),
+    CreateDump,
     GoToDetails,
+    GoToServices,
     OpenLocation,
     SearchOnline,
+    CopyName,
     Properties,
 }
 
@@ -152,6 +163,7 @@ impl ProcTable {
             collapsed: HashSet::new(),
             query: String::new(),
             icons: HashMap::new(),
+            service_pids: HashSet::new(),
             labels_language: Some(i18n::language()),
             app: None,
         }
@@ -356,6 +368,8 @@ impl ProcTable {
                 pid: 0,
                 pids: Vec::new(),
                 efficiency: false,
+                has_window: false,
+                has_service: false,
                 expandable: true,
                 expanded: *expanded,
             }),
@@ -371,6 +385,8 @@ impl ProcTable {
                 pid: procs.first().map(|p| p.pid).unwrap_or(0),
                 pids: procs.iter().map(|p| p.pid).collect(),
                 efficiency: procs.iter().any(|p| p.efficiency),
+                has_window: procs.iter().any(|p| p.has_window),
+                has_service: procs.iter().any(|p| self.service_pids.contains(&p.pid)),
                 expandable: procs.len() > 1,
                 expanded: *expanded,
             }),
@@ -381,6 +397,8 @@ impl ProcTable {
                 pid: row.pid,
                 pids: vec![row.pid],
                 efficiency: row.efficiency,
+                has_window: row.has_window,
+                has_service: self.service_pids.contains(&row.pid),
                 expandable: false,
                 expanded: false,
             }),
@@ -783,9 +801,19 @@ impl TableDelegate for ProcTable {
             return cell;
         };
         let app = self.app.clone();
+        // Windows selects the row under the cursor before the menu opens, so
+        // the toolbar and the detail card describe what the menu acts on. The
+        // listener sits on this cell rather than the table row because the
+        // context menu stops the press once it has opened.
+        let select_app = self.app.clone();
         div()
             .id(SharedString::from(format!("proc-cell-{row_ix}-{col_ix}")))
             .size_full()
+            .on_mouse_down(MouseButton::Right, move |_, _, cx: &mut App| {
+                if let Some(app) = select_app.as_ref().and_then(|weak| weak.upgrade()) {
+                    app.update(cx, |this, cx| this.select_proc_row(row_ix, cx));
+                }
+            })
             .context_menu(move |menu, _, _| row_menu(menu, target.clone(), app.clone()))
             .child(cell)
             .into_any_element()
@@ -793,8 +821,8 @@ impl TableDelegate for ProcTable {
 }
 
 /// Build the right-click menu for one process row, mirroring the Windows 11
-/// Task Manager entries (expand/collapse, end task, efficiency mode, and the
-/// shell actions).
+/// Task Manager entries (expand/collapse, end task, efficiency mode, always on
+/// top, dump file, and the shell actions).
 fn row_menu(menu: PopupMenu, target: MenuTarget, app: Option<WeakEntity<TaskManager>>) -> PopupMenu {
     let item = |key: &'static str, action: RowAction| {
         let target = target.clone();
@@ -818,10 +846,23 @@ fn row_menu(menu: PopupMenu, target: MenuTarget, app: Option<WeakEntity<TaskMana
     menu = menu.item(
         item("Efficiency mode", RowAction::Efficiency(!target.efficiency)).checked(target.efficiency),
     );
+    if target.has_window {
+        // Read live: another Task Manager window may have changed it since the
+        // row was rendered.
+        let on_top = crate::win::main_window(target.pid).is_some()
+            && crate::win::window_is_topmost(target.pid);
+        menu = menu.item(item("Always on top", RowAction::Topmost(!on_top)).checked(on_top));
+    }
+    menu = menu.item(item("Create dump file", RowAction::CreateDump));
     menu = menu.separator();
     menu = menu.item(item("Go to details", RowAction::GoToDetails));
+    if target.has_service {
+        menu = menu.item(item("Go to services", RowAction::GoToServices));
+    }
     menu = menu.item(item("Open file location", RowAction::OpenLocation));
     menu = menu.item(item("Search online", RowAction::SearchOnline));
+    menu = menu.separator();
+    menu = menu.item(item("Copy", RowAction::CopyName));
     menu = menu.item(item("Properties", RowAction::Properties));
     menu
 }
@@ -925,18 +966,8 @@ impl TaskManager {
             .min_w_0()
             .min_h_0()
             .child(
-                h_flex()
-                    .h(zp(56.))
-                    .flex_shrink_0()
-                    .px_5()
+                crate::app::page_heading(i18n::tr("Processes"))
                     .gap_2()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_size(zp(22.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(i18n::tr("Processes")),
-                    )
                     .child(div().flex_1())
                     .child(run)
                     .child(end)
@@ -1028,9 +1059,16 @@ impl TaskManager {
         let query = self.search_query.clone();
         self.ensure_icons(&snap.procs);
         let icons = self.icons.clone();
+        let service_pids: std::collections::HashSet<u32> = self
+            .services
+            .iter()
+            .filter(|s| s.pid != 0)
+            .map(|s| s.pid)
+            .collect();
         self.proc_table.update(cx, |t, cx| {
             let d = t.delegate_mut();
             d.icons = icons;
+            d.service_pids = service_pids;
             d.rebuild(&snap, &query);
             cx.notify();
         });
@@ -1063,6 +1101,13 @@ impl TaskManager {
     }
 
     pub(crate) fn handle_proc_row_click(&mut self, row_ix: usize, cx: &mut Context<Self>) {
+        if self.selecting_for_menu {
+            // A right click selects what its menu acts on; it must not toggle a
+            // section or group the way a left click does.
+            self.selected_pid = self.proc_table.read(cx).delegate().pid_at(row_ix);
+            cx.notify();
+            return;
+        }
         let toggled = self
             .proc_table
             .update(cx, |t, _| t.delegate_mut().toggle_row(row_ix));
@@ -1073,6 +1118,17 @@ impl TaskManager {
             self.selected_pid = pid;
             cx.notify();
         }
+    }
+
+    /// Select a row from its context menu. `TableState` has no quiet setter, so
+    /// the `SelectRow` it emits is routed through `selecting_for_menu` to keep
+    /// `handle_proc_row_click` from expanding the row.
+    pub(crate) fn select_proc_row(&mut self, row_ix: usize, cx: &mut Context<Self>) {
+        self.selecting_for_menu = true;
+        self.proc_table
+            .update(cx, |table, cx| table.set_selected_row(row_ix, cx));
+        self.selecting_for_menu = false;
+        cx.notify();
     }
 
     pub(crate) fn end_task(&mut self, cx: &mut Context<Self>) {
@@ -1189,6 +1245,58 @@ impl TaskManager {
                     });
                 }
                 cx.notify();
+            }
+            RowAction::Topmost(on) => {
+                // A group row covers windowless children too; the toggle belongs
+                // to the first member that actually owns a window.
+                let pid = target
+                    .pids
+                    .iter()
+                    .copied()
+                    .find(|pid| crate::win::main_window(*pid).is_some());
+                match pid {
+                    Some(pid) => {
+                        if let Err(error) = crate::win::set_window_topmost(pid, on) {
+                            self.toast(error, true, cx);
+                        }
+                    }
+                    None => self.toast(i18n::tr("This process has no window"), true, cx),
+                }
+            }
+            RowAction::CreateDump => {
+                if target.pid == 0 {
+                    return;
+                }
+                let (pid, label) = (target.pid, target.label.clone());
+                self.toast(
+                    i18n::tr_args("Creating a dump file for {}...", &[&label]),
+                    false,
+                    cx,
+                );
+                // A full dump of a large process takes seconds; keep it off the
+                // UI thread and report back through the toast.
+                let dump = cx.background_executor().spawn({
+                    let label = label.clone();
+                    async move { crate::win::create_dump(pid, &label) }
+                });
+                cx.spawn(async move |this, cx| {
+                    let (message, error) = match dump.await {
+                        Ok(path) => (
+                            i18n::tr_args(
+                                "Dump file saved to {}",
+                                &[&path.display().to_string()],
+                            ),
+                            false,
+                        ),
+                        Err(error) => (error, true),
+                    };
+                    let _ = this.update(cx, |this, cx| this.toast(message, error, cx));
+                })
+                .detach();
+            }
+            RowAction::GoToServices => self.go_to_service(&target.pids, cx),
+            RowAction::CopyName => {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(target.label.clone()))
             }
             RowAction::OpenLocation => {
                 if let Err(error) = crate::win::open_file_location(&target.exe) {

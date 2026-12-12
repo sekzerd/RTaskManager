@@ -280,5 +280,16 @@
  "{}: efficiency mode off": "{}：已關閉效率模式",
  "{}: efficiency mode on": "{}：已開啟效率模式",
  "{}: {} process(es) could not be changed": "{}：{} 個處理序無法變更",
- "{}: {} process(es) could not be ended (access denied)": "{}: {} 個處理程序無法結束（權限不足）"
+ "{}: {} process(es) could not be ended (access denied)": "{}: {} 個處理程序無法結束（權限不足）",
+ "Always on top": "始終置頂",
+ "Copy": "複製",
+ "Create dump file": "建立傾印檔案",
+ "Go to services": "移至服務",
+ "Creating a dump file for {}...": "正在為 {} 建立傾印檔案…",
+ "Dump file saved to {}": "傾印檔案已儲存至 {}",
+ "Cannot create a dump file: {}": "無法建立傾印檔案：{}",
+ "Cannot write the dump file: {}": "無法寫入傾印檔案：{}",
+ "Cannot change the window: {}": "無法變更視窗：{}",
+ "This process has no window": "此處理程序沒有視窗",
+ "This process does not host a service": "此處理程序未承載服務"
 }

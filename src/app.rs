@@ -150,6 +150,9 @@ pub struct TaskManager {
     pub proc_table: Entity<TableState<ProcTable>>,
     pub detail_table: Entity<TableState<DetailTable>>,
     pub selected_pid: Option<u32>,
+    /// Set while a context menu selects a row: the table's `SelectRow` event
+    /// then must not toggle the section or group under the pointer.
+    pub selecting_for_menu: bool,
     pub perf_tab: PerfTab,
     pub font_size: f32,
     pub start_page_label: String,
@@ -329,6 +332,7 @@ impl TaskManager {
             proc_table,
             detail_table,
             selected_pid: None,
+            selecting_for_menu: false,
             perf_tab: PerfTab::Cpu,
             font_size: 13.0,
             start_page_label: Page::from_label(&loaded.start_page).label().to_string(),
@@ -1522,12 +1526,39 @@ fn window_button(
 }
 
 
-    /// A simple column header band shared by the list pages, matching the
-    /// task-manager table look: left-aligned labels, thin bottom border.
-    ///
-    /// A width of `0.0` lets that column absorb the remaining space, so a page
-    /// with a detail panel beside it never pushes the window buttons out of
-    /// view (trap 5 in AGENTS.md).
+/// The 56px heading band every page opens with: one title, one left margin
+/// (20px) and one vertical rhythm, so switching pages never shifts the title.
+/// Callers append a subtitle or toolbar through `.child()`.
+pub(crate) fn page_heading(title: impl Into<SharedString>) -> Div {
+    h_flex()
+        .w_full()
+        .h(zp(56.))
+        .flex_shrink_0()
+        .px_5()
+        .gap_3()
+        .items_center()
+        .child(
+            div()
+                .text_size(zp(22.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title.into()),
+        )
+}
+
+/// Muted counter next to a page title, e.g. "132 processes".
+pub(crate) fn page_subtitle(theme: &Theme, text: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(zp(12.))
+        .text_color(theme.muted_foreground)
+        .child(text.into())
+}
+
+/// A simple column header band shared by the list pages, matching the
+/// task-manager table look: left-aligned labels, thin bottom border.
+///
+/// A width of `0.0` lets that column absorb the remaining space, so a page
+/// with a detail panel beside it never pushes the window buttons out of
+/// view (trap 5 in AGENTS.md).
 pub(crate) fn list_header(
     theme: &Theme,
     cols: impl IntoIterator<Item = (&'static str, f32)>,

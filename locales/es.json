@@ -280,5 +280,16 @@
  "{}: efficiency mode off": "{}: modo de eficiencia desactivado",
  "{}: efficiency mode on": "{}: modo de eficiencia activado",
  "{}: {} process(es) could not be changed": "{}: no se pudieron cambiar {} procesos",
- "{}: {} process(es) could not be ended (access denied)": "{}: no se pudieron finalizar {} procesos (acceso denegado)"
+ "{}: {} process(es) could not be ended (access denied)": "{}: no se pudieron finalizar {} procesos (acceso denegado)",
+ "Always on top": "Siempre visible",
+ "Copy": "Copiar",
+ "Create dump file": "Crear archivo de volcado",
+ "Go to services": "Ir a servicios",
+ "Creating a dump file for {}...": "Creando un archivo de volcado para {}...",
+ "Dump file saved to {}": "Archivo de volcado guardado en {}",
+ "Cannot create a dump file: {}": "No se puede crear el archivo de volcado: {}",
+ "Cannot write the dump file: {}": "No se puede escribir el archivo de volcado: {}",
+ "Cannot change the window: {}": "No se puede cambiar la ventana: {}",
+ "This process has no window": "Este proceso no tiene ventana",
+ "This process does not host a service": "Este proceso no hospeda ningún servicio"
 }

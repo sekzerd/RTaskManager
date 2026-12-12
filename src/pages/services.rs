@@ -179,6 +179,7 @@ impl TaskManager {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
+            .child(crate::app::page_heading(i18n::tr("Services")))
             .child(
                 v_flex()
                     .flex_1()
@@ -219,6 +220,26 @@ impl TaskManager {
         self.search_query = pid.to_string();
         self.sync_detail_rows(cx);
         cx.notify();
+    }
+
+    /// Jump from a process row's menu to the service that process hosts.
+    /// Selection is keyed by service name, so it survives the reload.
+    pub(crate) fn go_to_service(&mut self, pids: &[u32], cx: &mut Context<Self>) {
+        let name = self
+            .services
+            .iter()
+            .find(|service| service.pid != 0 && pids.contains(&service.pid))
+            .map(|service| service.name.clone());
+        let Some(name) = name else {
+            self.toast(
+                i18n::tr("This process does not host a service"),
+                true,
+                cx,
+            );
+            return;
+        };
+        self.selected_service = Some(name);
+        self.select_page(Page::Services, cx);
     }
 
     fn restart_service(&mut self, name: String, cx: &mut Context<Self>) {
