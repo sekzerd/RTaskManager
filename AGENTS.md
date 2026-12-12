@@ -37,7 +37,8 @@ src/
 ├─ shell/           window chrome: titlebar.rs, rail.rs, dialogs.rs (toast/run/about)
 ├─ ui.rs            page_heading, page_subtitle, list_header, row_bg, row_hover
 ├─ theme.rs         FONTS, apply_shell_theme, apply_backdrop, zoomed_window_size
-├─ pages/           one file per page; list.rs holds the kit the list pages share
+├─ pages/           one file per page; processes/ splits its model, delegate and page;
+│                   list.rs holds the kit the hand-drawn list pages share
 ├─ win/             one module per Windows domain, re-exported from win/mod.rs
 └─ sampler.rs, pdh.rs, srum.rs, i18n.rs, settings.rs, tray.rs, format.rs, z.rs
 ```
