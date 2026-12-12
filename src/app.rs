@@ -606,7 +606,6 @@ impl TaskManager {
 
     /// Launch the Windows Task Manager the system ships with.
     pub(crate) fn open_native_task_manager(&mut self, cx: &mut Context<Self>) {
-        #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -905,12 +904,9 @@ impl Render for TaskManager {
                 cx.listener(|this, _: &crate::NewTask, window, cx| this.open_run_dialog(window, cx)),
             )
             .on_action(cx.listener(|this, _: &crate::EndTask, window, cx| {
-                eprintln!("[rtm] EndTask action fired");
                 // Delete belongs to the search box while it has focus.
                 if !this.search.read(cx).focus_handle(cx).is_focused(window) {
                     this.end_task(cx);
-                } else {
-                    eprintln!("[rtm] EndTask suppressed: search focused");
                 }
             }))
             .size_full()

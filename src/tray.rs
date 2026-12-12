@@ -5,7 +5,6 @@
 //! while the icon is present hides it instead of quitting; the tray menu can
 //! bring it back or exit for real.
 
-#[cfg(windows)]
 mod imp {
     use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
@@ -265,21 +264,4 @@ mod imp {
     }
 }
 
-#[cfg(windows)]
 pub use imp::{hide_main_window, is_enabled, set_enabled};
-
-#[cfg(not(windows))]
-pub fn is_enabled() -> bool {
-    false
-}
-
-#[cfg(not(windows))]
-pub fn set_enabled(_: bool) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(not(windows))]
-pub fn show_main_window() {}
-
-#[cfg(not(windows))]
-pub fn hide_main_window() {}

@@ -318,41 +318,7 @@ impl TaskManager {
     }
 
     fn detail_card(&self, p: &ProcRow, theme: &gpui_kit::component::Theme) -> impl IntoElement {
-        use crate::pages::card;
-        card::card_frame(theme)
-            .child(card::card_header(
-                theme,
-                Some(IconName::FileText),
-                p.name.clone(),
-                format!("PID {}", p.pid),
-            ))
-            .child(card::field_grid(
-                theme,
-                vec![
-                    vec![
-                        (i18n::tr("Command line").to_string(), p.cmd.clone()),
-                        (
-                            i18n::tr("Start time").to_string(),
-                            crate::format::start_time(p.start_time),
-                        ),
-                        (
-                            i18n::tr("Uptime").to_string(),
-                            crate::format::duration(p.run_secs),
-                        ),
-                    ],
-                    vec![
-                        (
-                            i18n::tr("Virtual memory").to_string(),
-                            crate::format::bytes(p.virt),
-                        ),
-                        (i18n::tr("Threads").to_string(), p.threads.to_string()),
-                        (
-                            i18n::tr("Parent PID").to_string(),
-                            p.parent.map(|x| x.to_string()).unwrap_or_else(|| "-".into()),
-                        ),
-                    ],
-                ],
-            ))
+        crate::pages::card::proc_card(theme, p, false)
     }
 
     pub(crate) fn selected_detail_proc(&self, cx: &Context<Self>) -> Option<ProcRow> {

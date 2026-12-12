@@ -29,7 +29,22 @@ RTM_RAIL=1 ./target/debug/rtaskmanager.exe
 - `failed to remove target\debug\rtaskmanager.exe` means the app is still running: `taskkill /F /IM rtaskmanager.exe`, then rebuild.
 - After any UI change, build **and** take a screenshot (section 6).
 
-## 3. UI structure (app.rs)
+## 3. UI structure
+
+```
+src/
+├─ app.rs           Page enum, TaskManager state, sampler loop, every action
+├─ shell/           window chrome: titlebar.rs, rail.rs, dialogs.rs (toast/run/about)
+├─ ui.rs            page_heading, page_subtitle, list_header, row_bg, row_hover
+├─ theme.rs         FONTS, apply_shell_theme, apply_backdrop, zoomed_window_size
+├─ pages/           one file per page; list.rs holds the kit the list pages share
+├─ win/             one module per Windows domain, re-exported from win/mod.rs
+└─ sampler.rs, pdh.rs, srum.rs, i18n.rs, settings.rs, tray.rs, format.rs, z.rs
+```
+
+`TaskManager`'s `impl` blocks are spread over the modules that own the behaviour
+(rail and title bar in `shell/`, each page's render + actions in `pages/`); only
+`Render` and the state live in `app.rs`.
 
 ```
 root (relative, bg = background)
@@ -44,7 +59,7 @@ root (relative, bg = background)
 └─ overlays: toast / run-new-task / about
 ```
 
-The shell mirrors Windows 11 Task Manager: 52px title bar with a hairline bottom border, a 52px icon rail, white content area on a `#F3F3F3` shell, window default 920×700. The title bar carries a gradient app mark, the centred search field (magnifier + bordered white pill) and the three window buttons. The rail draws a 34px rounded pill per item, a 3px blue indicator on the active row, and a hairline above the pinned Settings entry. The Processes page draws a 56px heading row (title + run/end/efficiency toolbar) then a `DataTable` (`with_size(28)`, `header_row_height(52)`); other pages draw rows themselves and share `list_header()`. Every page starts with `app::page_heading()` — the same 56px band, 20px left inset and 22px semibold title the Processes page shows — plus an optional `app::page_subtitle()`, so the title never shifts when switching pages; Performance, App history, Startup, Services, Users, Connections and Details all use it. The Details table is striped (`DataTable::stripe(true)`) and the hand-drawn lists use `row_bg` / `row_hover` from `app.rs`; the Processes table follows Task Manager instead (plain white rows, no separators, blue heat-washed resource cells, recessed section bands for Apps / Background). Startup, Services, Users, Connections and App history are full-width tables (actions in row context menus); Processes and Details show a detail card under the table for the selected row. A process row's right-click menu mirrors Windows 11 (expand/collapse, end task, efficiency mode, always on top, create dump file, go to details, go to services, open file location, search online, copy, properties) and selects the row before it opens; `win::create_dump` writes `<name> (<pid>).DMP` to `%TEMP%` on the background executor, `win::set_window_topmost` pins the process's own main window, and `go_to_service` jumps to the Services page when the PID hosts a service. Rail order: Processes, Performance, App history, Startup apps, Services, Users, Connections, Details; Settings sits at the bottom. Settings groups its rows into Appearance / Behavior / System cards (`setting_section`); every control sits in a fixed 232px right-hand column, dropdowns are `Size::Medium` (32px) and the font-size stepper is 36px tall so rows stay comfortable mouse targets. The Performance page uses a 308px card rail with sparkline tiles and a 4-column stat grid. Zoom 50–200 % comes from `z.rs` (`zp()`), settings persist in `AppSettings { zoom, animations }`, and animations gate the rail flyout, page fade and toast. The App history / Startup / Services / Users / Connections pages have no side panel: actions live in row context menus (`ContextMenuExt` + `PopupMenu`).
+The shell mirrors Windows 11 Task Manager: 52px title bar with a hairline bottom border, a 52px icon rail, white content area on a `#F3F3F3` shell, window default 920×700. The title bar carries a gradient app mark, the centred search field (magnifier + bordered white pill) and the three window buttons. The rail draws a 34px rounded pill per item, a 3px blue indicator on the active row, and a hairline above the pinned Settings entry. The Processes page draws a 56px heading row (title + run/end/efficiency toolbar) then a `DataTable` (`with_size(28)`, `header_row_height(52)`); other pages draw rows themselves and share `list_header()`. Every page starts with `ui::page_heading()` — the same 56px band, 20px left inset and 22px semibold title the Processes page shows — plus an optional `ui::page_subtitle()`, so the title never shifts when switching pages; Performance, App history, Startup, Services, Users, Connections and Details all use it. The Details table is striped (`DataTable::stripe(true)`) and the hand-drawn lists use `pages/list.rs` (`list_page`, `list_row`, `cell`, `name_cell`, `menu_item`) on top of `ui::row_bg` / `ui::row_hover`; the Processes table follows Task Manager instead (plain white rows, no separators, blue heat-washed resource cells, recessed section bands for Apps / Background). Startup, Services, Users, Connections and App history are full-width tables (actions in row context menus); Processes and Details show a detail card under the table for the selected row. A process row's right-click menu mirrors Windows 11 (expand/collapse, end task, efficiency mode, always on top, create dump file, go to details, go to services, open file location, search online, copy, properties) and selects the row before it opens; `win::create_dump` writes `<name> (<pid>).DMP` to `%TEMP%` on the background executor, `win::set_window_topmost` pins the process's own main window, and `go_to_service` jumps to the Services page when the PID hosts a service. Rail order: Processes, Performance, App history, Startup apps, Services, Users, Connections, Details; Settings sits at the bottom. Settings groups its rows into Appearance / Behavior / System cards (`setting_section`); every control sits in a fixed 232px right-hand column, dropdowns are `Size::Medium` (32px) and the font-size stepper is 36px tall so rows stay comfortable mouse targets. The Performance page uses a 308px card rail with sparkline tiles and a 4-column stat grid. Zoom 50–200 % comes from `z.rs` (`zp()`), settings persist in `AppSettings { zoom, animations }`, and animations gate the rail flyout, page fade and toast. The App history / Startup / Services / Users / Connections pages have no side panel: actions live in row context menus (`ContextMenuExt` + `PopupMenu`).
 
 ## 4. Traps you must know
 
@@ -81,7 +96,7 @@ The shell mirrors Windows 11 Task Manager: 52px title bar with a hairline bottom
 - App history: `srum.rs` dynamically loads `srumapi.dll` (`SruQueryStatsEx`), calls `CoInitializeEx` first, queries CPU provider 1 (columns 0/1 = foreground/background cycle time, 100 ns units) and network provider 0 (columns 3/4 = sent/received bytes, column 5 = profile flags; bit 0 = metered). It aggregates per executable and converts NT device paths with `nt_path_to_win`.
 - Users: `win::list_sessions()` uses WTS (`WTSEnumerateSessionsW` + `WTSQuerySessionInformationW`); the page groups interactive-session processes by user name and aggregates CPU/memory/disk.
 
-## 5b. Desktop integration (settings.rs, tray.rs, win.rs)
+## 5b. Desktop integration (settings.rs, tray.rs, win/)
 
 - **Settings dropdowns**: `pages/settings.rs` defines `Choice` + `build_select`.
   Each choice's `title()` goes through `i18n::tr` at paint time, so the six
@@ -108,7 +123,7 @@ The UI is translated at runtime; nothing in `src/` may contain non-English text.
 
 - **Key = English source text.** `i18n::tr("Processes")` returns `"进程"` / `"Prozesse"` / … and the key itself for English. `tr_args("Ended {}", &[&name])` fills `{}` placeholders in order (the same number of `{}` must survive translation).
 - **Tables** are flat JSON objects (`key -> translation`, plus `_native_name`) in `locales/`: `zh-CN`, `zh-TW`, `ja`, `ko`, `fr`, `de`, `es`. They are embedded with `include_str!` and parsed on first use; `System` follows `GetUserDefaultUILanguage()`.
-- **Dynamic labels** (process/service/TCP states produced by `win.rs` and `sampler.rs`) are English keys too; translate them where they are rendered with `i18n::tr_owned(&state)`.
+- **Dynamic labels** (process/service/TCP states produced by `win/` and `sampler.rs`) are English keys too; translate them where they are rendered with `i18n::tr_owned(&state)`.
 - **Table column names are built once**, so `localize_tables()` in `render()` rebuilds them when the language changes; long-lived widgets (input placeholders, cached labels like `start_page_label`) must be refreshed in `TaskManager::set_language`.
 - **Adding a string**: write `tr("English text")` at the call site, then add the key to all seven locale files. `cargo test` fails (`every_key_used_in_the_sources_is_translated`) when a call-site key is missing from a table, when tables have different key sets, when a translation is empty, or when placeholder counts differ.
 - `sources_contain_no_cjk` fails if any `src/**/*.rs` file carries CJK, kana, hangul or fullwidth text — put such text in `locales/` only.

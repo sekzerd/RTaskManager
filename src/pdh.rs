@@ -26,7 +26,6 @@ pub struct PdhSample {
 /// A single PDH query holding every counter the app samples. One query and one
 /// collection per tick keeps the cost flat instead of opening a query per
 /// counter.
-#[cfg(windows)]
 pub struct PerfCounters {
     query: windows::Win32::System::Performance::PDH_HQUERY,
     gpu_engine: Option<windows::Win32::System::Performance::PDH_HCOUNTER>,
@@ -42,7 +41,6 @@ pub struct PerfCounters {
     primed: bool,
 }
 
-#[cfg(windows)]
 impl PerfCounters {
     pub fn new() -> Option<Self> {
         use windows::core::PCWSTR;
@@ -145,7 +143,6 @@ impl PerfCounters {
     }
 }
 
-#[cfg(windows)]
 impl Drop for PerfCounters {
     fn drop(&mut self) {
         unsafe {
@@ -154,7 +151,6 @@ impl Drop for PerfCounters {
     }
 }
 
-#[cfg(windows)]
 fn read_array(
     counter: windows::Win32::System::Performance::PDH_HCOUNTER,
 ) -> Vec<(String, f64)> {
@@ -202,7 +198,6 @@ fn read_array(
     }
 }
 
-#[cfg(windows)]
 fn read_scalar(counter: Option<windows::Win32::System::Performance::PDH_HCOUNTER>) -> f64 {
     use windows::Win32::System::Performance::*;
     let Some(counter) = counter else {
@@ -227,18 +222,4 @@ fn instance_pid(instance: &str) -> Option<u32> {
         .next()?
         .parse()
         .ok()
-}
-
-#[cfg(not(windows))]
-pub struct PerfCounters;
-
-#[cfg(not(windows))]
-impl PerfCounters {
-    pub fn new() -> Option<Self> {
-        None
-    }
-
-    pub fn sample(&mut self) -> PdhSample {
-        PdhSample::default()
-    }
 }

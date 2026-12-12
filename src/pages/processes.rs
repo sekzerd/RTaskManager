@@ -20,6 +20,7 @@ use crate::ui::page_heading;
 use crate::format;
 use crate::i18n::{self, Language};
 use crate::sampler::{ProcRow, Snapshot};
+use crate::z::zp;
 
 pub enum RowKind {
     /// "Apps (7)" / "Background processes (36)" band; `title` is the English
@@ -227,12 +228,7 @@ impl ProcTable {
                     true
                 }
             });
-            for (key, row) in moved {
-                if let Some(p) = apps.iter_mut().find(|p| p.app_key() == key) {
-                    let _ = p;
-                }
-                apps.push(row);
-            }
+            apps.extend(moved.into_iter().map(|(_, row)| row));
         }
 
         let mut rows = Vec::new();
@@ -406,49 +402,25 @@ impl ProcTable {
         }
     }
 
-    fn max_cpu(&self) -> f32 {
+    /// Largest single-process value of one metric. Measuring a group's sum
+    /// would flatten every real row onto the base tint, so only plain process
+    /// rows count.
+    fn max_metric(&self, metric: impl Fn(&ProcRow) -> f32) -> f32 {
         self.rows
             .iter()
-            .map(|r| match r {
-                // Heat is relative to the busiest single process; including a
-                // group's sum would flatten every real row to the base tint.
-                RowKind::Proc { row, .. } => row.cpu,
+            .map(|row| match row {
+                RowKind::Proc { row, .. } => metric(row),
                 _ => 0.0,
             })
             .fold(0.0, f32::max)
             .max(0.001)
     }
 
-    fn max_gpu(&self) -> f32 {
+    fn max_bytes(&self, metric: impl Fn(&ProcRow) -> u64) -> u64 {
         self.rows
             .iter()
-            .map(|r| match r {
-                // Heat is relative to the busiest single process; including a
-                // group's sum would flatten every real row to the base tint.
-                RowKind::Proc { row, .. } => row.gpu,
-                _ => 0.0,
-            })
-            .fold(0.0, f32::max)
-            .max(0.001)
-    }
-
-    fn max_mem(&self) -> u64 {
-        self.rows
-            .iter()
-            .map(|r| match r {
-                RowKind::Proc { row, .. } => row.mem,
-                _ => 0,
-            })
-            .max()
-            .unwrap_or(1)
-            .max(1)
-    }
-
-    fn max_disk(&self) -> u64 {
-        self.rows
-            .iter()
-            .map(|r| match r {
-                RowKind::Proc { row, .. } => row.disk_total(),
+            .map(|row| match row {
+                RowKind::Proc { row, .. } => metric(row),
                 _ => 0,
             })
             .max()
@@ -652,10 +624,10 @@ impl TableDelegate for ProcTable {
         let muted = cx.theme().muted_foreground;
         let dark = cx.theme().is_dark();
         let key = self.columns[col_ix].key.clone();
-        let max_mem = self.max_mem();
-        let max_disk = self.max_disk();
-        let max_cpu = self.max_cpu();
-        let max_gpu = self.max_gpu();
+        let max_mem = self.max_bytes(|p| p.mem);
+        let max_disk = self.max_bytes(|p| p.disk_total());
+        let max_cpu = self.max_metric(|p| p.cpu);
+        let max_gpu = self.max_metric(|p| p.gpu);
         let Some(row) = self.rows.get(row_ix) else {
             return div().into_any_element();
         };
@@ -725,13 +697,13 @@ impl TableDelegate for ProcTable {
                     )
                     .into_any_element(),
                     "mem" => metric_cell(
-                        book::bytes_compact(mem),
+                        format::bytes_compact(mem),
                         cx.theme().foreground,
                         Some(heat(mem, max_mem, dark)),
                     )
                     .into_any_element(),
                     "disk" => metric_cell(
-                        book::rate_or_zero(disk),
+                        format::rate_or_zero(disk),
                         muted,
                         Some(heat(disk, max_disk, dark)),
                     )
@@ -772,13 +744,13 @@ impl TableDelegate for ProcTable {
                 )
                 .into_any_element(),
                 "mem" => metric_cell(
-                    book::bytes_compact(row.mem),
+                    format::bytes_compact(row.mem),
                     cx.theme().foreground,
                     Some(heat(row.mem, max_mem, dark)),
                 )
                 .into_any_element(),
                 "disk" => metric_cell(
-                    book::rate_or_zero(row.disk_total()),
+                    format::rate_or_zero(row.disk_total()),
                     muted,
                     Some(heat(row.disk_total(), max_disk, dark)),
                 )
@@ -914,9 +886,6 @@ fn cpu_color(cx: &App, cpu: f32) -> Hsla {
     }
 }
 
-// `format` is re-exported under a short alias so the long paths above stay short.
-use crate::format as book;
-use crate::z::zp;
 
 impl TaskManager {
     pub(crate) fn render_processes(
@@ -1018,41 +987,7 @@ impl TaskManager {
         p: &ProcRow,
         theme: &gpui_kit::component::Theme,
     ) -> impl IntoElement {
-        use crate::pages::card;
-        card::card_frame(theme)
-            .child(card::card_header(
-                theme,
-                Some(IconName::FileText),
-                display_name(p),
-                format!("PID {}", p.pid),
-            ))
-            .child(card::field_grid(
-                theme,
-                vec![
-                    vec![
-                        (i18n::tr("Command line").to_string(), p.cmd.clone()),
-                        (
-                            i18n::tr("Start time").to_string(),
-                            crate::format::start_time(p.start_time),
-                        ),
-                        (
-                            i18n::tr("Uptime").to_string(),
-                            crate::format::duration(p.run_secs),
-                        ),
-                    ],
-                    vec![
-                        (
-                            i18n::tr("Memory").to_string(),
-                            crate::format::bytes(p.mem),
-                        ),
-                        (
-                            i18n::tr("Disk").to_string(),
-                            crate::format::rate_or_zero(p.disk_total()),
-                        ),
-                        (i18n::tr("Threads").to_string(), p.threads.to_string()),
-                    ],
-                ],
-            ))
+        crate::pages::card::proc_card(theme, p, true)
     }
 
     pub(crate) fn sync_proc_rows(&mut self, cx: &mut Context<Self>) {
