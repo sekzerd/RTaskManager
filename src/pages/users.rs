@@ -1,22 +1,25 @@
 //! Users page: interactive logon sessions with the processes they own, laid out
-//! like the reference task manager (user summary row, expandable process list),
-//! now with zebra-striped rows and a detail card for the selected user.
+//! like the reference task manager (user summary row, expandable process list).
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    h_flex, v_flex, ActiveTheme as _, Icon,
-    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    ActiveTheme as _, Icon, h_flex,
+    menu::{ContextMenuExt as _, PopupMenu},
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::TaskManager;
-use crate::ui::{list_header, page_heading, page_subtitle, row_bg, row_hover};
 use crate::format;
 use crate::i18n;
+use crate::pages::list::{cell, list_page, list_row, menu_item, muted_cell};
 use crate::sampler::ProcRow;
+use crate::ui::{list_header, page_heading, page_subtitle, row_bg};
 use crate::win::SessionInfo;
 use crate::z::zp;
+
+/// Column widths of the user rows; the child process rows reuse them so both
+/// halves of the list stay aligned.
+const COLUMNS: [f32; 5] = [100., 70., 82., 78., 68.];
 
 struct UserGroup {
     user: String,
@@ -100,11 +103,11 @@ impl TaskManager {
             &theme,
             [
                 (i18n::tr("User"), 0.),
-                (i18n::tr("Status"), 100.),
-                (i18n::tr("CPU"), 70.),
-                (i18n::tr("Memory"), 82.),
-                (i18n::tr("Disk"), 78.),
-                (i18n::tr("Network"), 68.),
+                (i18n::tr("Status"), COLUMNS[0]),
+                (i18n::tr("CPU"), COLUMNS[1]),
+                (i18n::tr("Memory"), COLUMNS[2]),
+                (i18n::tr("Disk"), COLUMNS[3]),
+                (i18n::tr("Network"), COLUMNS[4]),
             ],
         );
 
@@ -129,131 +132,118 @@ impl TaskManager {
                 .map(|s| s.id.to_string())
                 .unwrap_or_default();
             let key_for_click = key.clone();
+            let key_for_toggle = key.clone();
             let selected = selected_user.as_deref() == Some(key.as_str());
+            let menu_user = group.user.clone();
+            let menu_session = group.session.as_ref().map(|s| s.id).unwrap_or(0);
+            let menu_app = weak.clone();
+            let cpu = group.cpu;
 
             rows.push(
-                h_flex()
-                    .id(SharedString::from(format!("user-{key}")))
-                    .h(zp(36.))
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_2()
-                    .cursor_pointer()
-                    .bg(row_bg(&theme, row_ix, selected))
-                    .border_b_1()
-                    .border_color(theme.border.opacity(0.4))
-                    .hover(|d| {
-                        if selected {
-                            d
-                        } else {
-                            d.bg(row_hover(&theme))
-                        }
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            this.selected_user = Some(key_for_click.clone());
-                            cx.notify();
-                        }),
+                list_row(
+                    &theme,
+                    SharedString::from(format!("user-{key}")),
+                    36.,
+                    row_ix,
+                    selected,
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.selected_user = Some(key_for_click.clone());
+                        cx.notify();
+                    }),
+                )
+                .context_menu(move |menu, _, _| {
+                    user_menu(
+                        menu,
+                        menu_user.clone(),
+                        menu_session,
+                        own_session,
+                        Some(menu_app.clone()),
                     )
-                    .context_menu({
-                        let user = group.user.clone();
-                        let sid = group.session.as_ref().map(|s| s.id).unwrap_or(0);
-                        let app = weak.clone();
-                        move |menu, _, _| {
-                            user_menu(menu, user.clone(), sid, own_session, Some(app.clone()))
-                        }
-                    })
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                // Only the chevron collapses the group; clicking
-                                // anywhere else just selects the user, so the
-                                // detail card can be read with the list open.
-                                div()
-                                    .id(SharedString::from(format!("user-toggle-{key}")))
-                                    .size(zp(16.))
-                                    .flex_shrink_0()
-                                    .rounded(zp(3.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .hover(|d| d.bg(theme.foreground.opacity(0.08)))
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            if !this.users_collapsed.remove(&key.clone()) {
-                                                this.users_collapsed.insert(key.clone());
-                                            }
-                                            cx.notify();
-                                        }),
-                                    )
-                                    .child(
-                                        Icon::new(if open {
-                                            IconName::ChevronDown
-                                        } else {
-                                            IconName::ChevronRight
-                                        })
-                                        .size(zp(15.))
-                                        .text_color(theme.muted_foreground),
-                                    ),
-                            )
-                            .child(
-                                Icon::new(IconName::CircleUser)
-                                    .size(zp(20.))
-                                    .text_color(theme.blue),
-                            )
-                            .child(
-                                div()
-                                    .text_size(zp(13.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(format!("{} ({})", group.user, group.procs.len())),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(zp(11.))
-                                    .text_color(theme.muted_foreground)
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .child(if client.is_empty() {
-                                        format!("Session {session_id}")
-                                    } else {
-                                        format!("Session {session_id} · {client}")
+                })
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            // Only the chevron collapses the group; clicking
+                            // anywhere else just selects the user, so the row
+                            // stays readable with the list open.
+                            div()
+                                .id(SharedString::from(format!("user-toggle-{key}")))
+                                .size(zp(16.))
+                                .flex_shrink_0()
+                                .rounded(zp(3.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .hover(|d| d.bg(theme.foreground.opacity(0.08)))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        if !this.users_collapsed.remove(&key_for_toggle) {
+                                            this.users_collapsed.insert(key_for_toggle.clone());
+                                        }
+                                        cx.notify();
                                     }),
-                            ),
-                    )
-                    .child(cell(
-                        status,
-                        100.,
-                        theme.muted_foreground,
-                        &theme,
-                    ))
-                    .child(cell(
-                        format::percent(group.cpu),
-                        70.,
-                        if group.cpu >= 15.0 {
-                            theme.warning
-                        } else {
-                            theme.foreground
-                        },
-                        &theme,
-                    ))
-                    .child(cell(format::bytes_compact(group.mem), 82., theme.foreground, &theme))
-                    .child(cell(
-                        format::rate_or_zero(group.disk),
-                        78.,
-                        theme.muted_foreground,
-                        &theme,
-                    ))
-                    .child(cell("—".to_string(), 68., theme.muted_foreground, &theme))
-                    .into_any_element(),
+                                )
+                                .child(
+                                    Icon::new(if open {
+                                        IconName::ChevronDown
+                                    } else {
+                                        IconName::ChevronRight
+                                    })
+                                    .size(zp(15.))
+                                    .text_color(theme.muted_foreground),
+                                ),
+                        )
+                        .child(
+                            Icon::new(IconName::CircleUser)
+                                .size(zp(20.))
+                                .text_color(theme.blue),
+                        )
+                        .child(
+                            div()
+                                .text_size(zp(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(format!("{} ({})", group.user, group.procs.len())),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(zp(11.))
+                                .text_color(theme.muted_foreground)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(if client.is_empty() {
+                                    format!("Session {session_id}")
+                                } else {
+                                    format!("Session {session_id} · {client}")
+                                }),
+                        ),
+                )
+                .child(muted_cell(&theme, status, COLUMNS[0]))
+                .child(
+                    cell(format::percent(cpu), COLUMNS[1]).text_color(if cpu >= 15.0 {
+                        theme.warning
+                    } else {
+                        theme.foreground
+                    }),
+                )
+                .child(cell(format::bytes_compact(group.mem), COLUMNS[2]))
+                .child(muted_cell(
+                    &theme,
+                    format::rate_or_zero(group.disk),
+                    COLUMNS[3],
+                ))
+                .child(muted_cell(&theme, "—", COLUMNS[4]))
+                .into_any_element(),
             );
             row_ix += 1;
 
@@ -268,45 +258,17 @@ impl TaskManager {
             }
         }
 
-        v_flex()
-            .size_full()
-            .min_w_0()
-            .min_h_0()
-            .overflow_hidden()
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .child(
-                        page_heading(i18n::tr("Users")).child(
-                            page_subtitle(
-                                &theme,
-                                i18n::tr_args("{} processes", &[&total.to_string()]),
-                            ),
-                        ),
-                    )
-                    .child(header)
-                    .child(
-                        v_flex()
-                            .id("users-list")
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .bg(theme.tokens.table)
-                            .px_3()
-                            .when(rows.is_empty(), |this| {
-                                this.child(
-                                    div()
-                                        .p_6()
-                                        .text_color(theme.muted_foreground)
-                                        .child(i18n::tr("No interactive user sessions")),
-                                )
-                            })
-                            .children(rows),
-                    ),
-            )
+        list_page(
+            &theme,
+            page_heading(i18n::tr("Users")).child(page_subtitle(
+                &theme,
+                i18n::tr_args("{} processes", &[&total.to_string()]),
+            )),
+            header,
+            "users-list",
+            rows.is_empty().then_some("No interactive user sessions"),
+            rows,
+        )
     }
 
     fn user_proc_row(
@@ -356,48 +318,24 @@ impl TaskManager {
                             .child(crate::sampler::strip_exe_suffix(&proc.name)),
                     ),
             )
-            .child(cell(
+            .child(muted_cell(
+                theme,
                 if proc.efficiency {
                     i18n::tr("Efficiency mode").to_string()
                 } else {
                     String::new()
                 },
-                100.,
-                theme.muted_foreground,
-                theme,
+                COLUMNS[0],
             ))
-            .child(cell(format::percent(proc.cpu), 70., theme.foreground, theme))
-            .child(cell(
-                format::bytes_compact(proc.mem),
-                82.,
-                theme.foreground,
+            .child(cell(format::percent(proc.cpu), COLUMNS[1]))
+            .child(cell(format::bytes_compact(proc.mem), COLUMNS[2]))
+            .child(muted_cell(
                 theme,
-            ))
-            .child(cell(
                 format::rate_or_zero(proc.disk_total()),
-                78.,
-                theme.muted_foreground,
-                theme,
+                COLUMNS[3],
             ))
-            .child(cell("—".to_string(), 68., theme.muted_foreground, theme))
+            .child(muted_cell(theme, "—", COLUMNS[4]))
     }
-}
-
-fn cell(
-    text: String,
-    width: f32,
-    color: Hsla,
-    _theme: &gpui_kit::component::Theme,
-) -> impl IntoElement {
-    div()
-        .w(zp(width))
-        .flex_shrink_0()
-        .pr_2()
-        .text_size(zp(12.))
-        .text_color(color)
-        .overflow_hidden()
-        .text_ellipsis()
-        .child(text)
 }
 
 /// Windows 11's Users context menu: expand/collapse, disconnect, sign off,
@@ -411,67 +349,39 @@ fn user_menu(
     app: Option<WeakEntity<TaskManager>>,
 ) -> PopupMenu {
     let is_self = session_id != 0 && session_id == own_session;
-    let toggle = PopupMenuItem::new(i18n::tr("Expand")).on_click({
-        let user = user.clone();
-        let app = app.clone();
-        move |_, _, cx: &mut App| {
-            if let Some(app) = app.as_ref().and_then(|weak| weak.upgrade()) {
-                let user = user.clone();
-                app.update(cx, |this, cx| {
-                    if !this.users_collapsed.remove(&user) {
-                        this.users_collapsed.insert(user.clone());
-                    }
-                    cx.notify();
-                });
-            }
+    let toggle_user = user.clone();
+    let toggle = menu_item("Expand", &app, move |this, cx| {
+        if !this.users_collapsed.remove(&toggle_user) {
+            this.users_collapsed.insert(toggle_user.clone());
         }
+        cx.notify();
     });
-    let disconnect = PopupMenuItem::new(i18n::tr("Disconnect"))
-        .disabled(is_self || session_id == 0)
-        .on_click({
-            let user = user.clone();
-            let app = app.clone();
-            move |_, _, cx: &mut App| {
-                if let Some(app) = app.as_ref().and_then(|weak| weak.upgrade()) {
-                    let user = user.clone();
-                    app.update(cx, |this, cx| {
-                        if let Err(error) = crate::win::disconnect_session(session_id) {
-                            this.toast(error, true, cx);
-                        } else {
-                            let text = i18n::tr_args("Disconnected {}", &[&user]);
-                            this.toast(text, false, cx);
-                        }
-                    });
-                }
-            }
-        });
-    let sign_off = PopupMenuItem::new(i18n::tr("Sign off"))
-        .danger()
-        .disabled(is_self || session_id == 0)
-        .on_click({
-            let user = user.clone();
-            let app = app.clone();
-            move |_, _, cx: &mut App| {
-                if let Some(app) = app.as_ref().and_then(|weak| weak.upgrade()) {
-                    let user = user.clone();
-                    app.update(cx, |this, cx| {
-                        if let Err(error) = crate::win::logoff_session(session_id) {
-                            this.toast(error, true, cx);
-                        } else {
-                            let text = i18n::tr_args("Signed off {}", &[&user]);
-                            this.toast(text, false, cx);
-                        }
-                    });
-                }
-            }
-        });
-    let copy_name = PopupMenuItem::new(i18n::tr("Copy user name")).on_click(move |_, _, cx: &mut App| {
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(user.clone()));
-    });
+    let disconnect_user = user.clone();
+    let disconnect = menu_item("Disconnect", &app, move |this, cx| {
+        if let Err(error) = crate::win::disconnect_session(session_id) {
+            this.toast(error, true, cx);
+        } else {
+            let text = i18n::tr_args("Disconnected {}", &[&disconnect_user]);
+            this.toast(text, false, cx);
+        }
+    })
+    .disabled(is_self || session_id == 0);
+    let sign_off_user = user.clone();
+    let sign_off = menu_item("Sign off", &app, move |this, cx| {
+        if let Err(error) = crate::win::logoff_session(session_id) {
+            this.toast(error, true, cx);
+        } else {
+            let text = i18n::tr_args("Signed off {}", &[&sign_off_user]);
+            this.toast(text, false, cx);
+        }
+    })
+    .danger()
+    .disabled(is_self || session_id == 0);
+
     menu.item(toggle)
         .separator()
         .item(disconnect)
         .item(sign_off)
         .separator()
-        .item(copy_name)
+        .item(crate::pages::list::copy_item("Copy user name", user))
 }

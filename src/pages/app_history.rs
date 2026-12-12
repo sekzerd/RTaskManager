@@ -1,22 +1,21 @@
 //! Application history: cumulative CPU time and network use per app, read from
 //! SRUM — the same store Windows Task Manager's "App history" page reads.
-//! Rows are zebra-striped and the selected app has a detail card.
 
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    h_flex, v_flex, ActiveTheme as _, Icon,
-    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    ActiveTheme as _, Icon, h_flex,
+    menu::{ContextMenuExt as _, PopupMenu},
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::TaskManager;
-use crate::ui::{list_header, page_heading, page_subtitle, row_bg, row_hover};
 use crate::format;
 use crate::i18n;
+use crate::pages::list::{copy_item, letter_tile, list_page, list_row, menu_item, num_cell};
 use crate::srum::HistoryRange;
+use crate::ui::{list_header, page_heading, page_subtitle};
 use crate::z::zp;
 
 impl TaskManager {
@@ -32,43 +31,41 @@ impl TaskManager {
             let entries = crate::srum::query(range);
             let _ = tx.send(entries);
         });
-        cx.spawn(async move |this, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_millis(120))
-                .await;
-            let done = this.update(cx, |this, cx| {
-                let Some(rx) = this.history_rx.as_ref() else {
-                    return true;
-                };
-                match rx.try_recv() {
-                    Ok(entries) => {
-                        this.app_history = entries;
-                        this.history_loading = false;
-                        this.history_rx = None;
-                        cx.notify();
-                        true
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(120))
+                    .await;
+                let done = this.update(cx, |this, cx| {
+                    let Some(rx) = this.history_rx.as_ref() else {
+                        return true;
+                    };
+                    match rx.try_recv() {
+                        Ok(entries) => {
+                            this.app_history = entries;
+                            this.history_loading = false;
+                            this.history_rx = None;
+                            cx.notify();
+                            true
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => false,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            this.history_loading = false;
+                            this.history_rx = None;
+                            true
+                        }
                     }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => false,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        this.history_loading = false;
-                        this.history_rx = None;
-                        true
-                    }
+                });
+                if done.is_err() || done.unwrap_or(true) {
+                    break;
                 }
-            });
-            if done.is_err() || done.unwrap_or(true) {
-                break;
             }
         })
         .detach();
         cx.notify();
     }
 
-    pub(crate) fn set_history_range(
-        &mut self,
-        range: HistoryRange,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn set_history_range(&mut self, range: HistoryRange, cx: &mut Context<Self>) {
         if self.history_range == range && !self.app_history.is_empty() {
             return;
         }
@@ -102,29 +99,28 @@ impl TaskManager {
             ],
         );
 
-        let rows: Vec<AnyElement> = entries.iter().enumerate().map(|(ix, entry)| {
-            let tile = app_tile(&entry.name, &theme);
-            let row_key = entry.name.clone();
-            let selected = selected_key.as_deref() == Some(row_key.as_str());
-            let menu_name = entry.name.clone();
-            let menu_app = weak.clone();
-            h_flex()
-                .id(SharedString::from(format!("history-row-{ix}")))
-                .h(zp(34.))
-                .flex_shrink_0()
-                .items_center()
-                .gap_2()
-                .cursor_pointer()
-                .bg(row_bg(&theme, ix, selected))
-                .border_b_1()
-                .border_color(theme.border.opacity(0.4))
-                .hover(|this| {
-                    if selected {
-                        this
-                    } else {
-                        this.bg(row_hover(&theme))
-                    }
-                })
+        let subtitle = if loading {
+            i18n::tr("Loading...").to_string()
+        } else {
+            i18n::tr_args("{} apps", &[&entries.len().to_string()])
+        };
+
+        let rows: Vec<AnyElement> = entries
+            .iter()
+            .enumerate()
+            .map(|(ix, entry)| {
+                let row_key = entry.name.clone();
+                let selected = selected_key.as_deref() == Some(row_key.as_str());
+                let menu_name = entry.name.clone();
+                let menu_app = weak.clone();
+
+                list_row(
+                    &theme,
+                    SharedString::from(format!("history-row-{ix}")),
+                    34.,
+                    ix,
+                    selected,
+                )
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
@@ -141,7 +137,7 @@ impl TaskManager {
                         .min_w_0()
                         .gap_3()
                         .items_center()
-                        .child(tile)
+                        .child(letter_tile(&entry.name, theme.blue, 20.))
                         .child(
                             div()
                                 .flex_1()
@@ -152,142 +148,74 @@ impl TaskManager {
                                 .child(entry.name.clone()),
                         ),
                 )
-                .child(cell(
-                    format::cpu_time(entry.cpu_seconds as u64),
-                    120.,
-                    false,
-                    &theme,
-                ))
-                .child(cell(format::bytes(entry.network_bytes), 105., true, &theme))
-                .child(cell(format::bytes(entry.metered_bytes), 110., true, &theme))
-                .child(cell(format::bytes(entry.tile_updates), 105., true, &theme))
-        })
-        .map(|el| el.into_any_element())
-        .collect();
+                .child(num_cell(format::cpu_time(entry.cpu_seconds as u64), 120.))
+                .child(
+                    num_cell(format::bytes(entry.network_bytes), 105.)
+                        .text_color(theme.muted_foreground),
+                )
+                .child(
+                    num_cell(format::bytes(entry.metered_bytes), 110.)
+                        .text_color(theme.muted_foreground),
+                )
+                .child(
+                    num_cell(format::bytes(entry.tile_updates), 105.)
+                        .text_color(theme.muted_foreground),
+                )
+                .into_any_element()
+            })
+            .collect();
 
-        v_flex()
-            .size_full()
-            .min_w_0()
-            .min_h_0()
-            .overflow_hidden()
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .child(
-                        page_heading(i18n::tr("App history"))
-                            .child(page_subtitle(
-                                &theme,
-                                if loading {
-                                    i18n::tr("Loading...").to_string()
-                                } else {
-                                    i18n::tr_args(
-                                        "{} apps",
-                                        &[&entries.len().to_string()],
-                                    )
-                                },
-                            ))
-                            .child(div().flex_1())
-                            .child(
-                                div()
-                                    .id("history-range")
-                                    .h(zp(32.))
-                                    .px_3()
-                                    .gap_2()
-                                    .flex()
-                                    .items_center()
-                                    .rounded(zp(5.))
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .cursor_pointer()
-                                    .hover(|d| d.bg(theme.foreground.opacity(0.05)))
-                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                        let next = match this.history_range {
-                                            HistoryRange::Day => HistoryRange::Week,
-                                            HistoryRange::Week => HistoryRange::Month,
-                                            HistoryRange::Month => HistoryRange::Day,
-                                        };
-                                        this.set_history_range(next, cx);
-                                    }))
-                                    .child(
-                                        div()
-                                            .text_size(zp(12.))
-                                            .child(i18n::tr(range.label_key())),
-                                    )
-                                    .child(
-                                        Icon::new(IconName::ChevronDown)
-                                            .size(zp(12.))
-                                            .text_color(theme.muted_foreground),
-                                    ),
-                            ),
-                    )
-                    .child(header)
-                    .child(
-                        v_flex()
-                            .id("app-history-list")
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .bg(theme.tokens.table)
-                            .px_3()
-                            .when(!loading && entries.is_empty(), |this| {
-                                this.child(
-                                    div()
-                                        .p_6()
-                                        .text_color(theme.muted_foreground)
-                                        .child(i18n::tr(
-                                            "No application history is available for this period",
-                                        )),
-                                )
-                            })
-                            .children(rows),
-                    ),
-            )
+        list_page(
+            &theme,
+            page_heading(i18n::tr("App history"))
+                .child(page_subtitle(&theme, subtitle))
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .id("history-range")
+                        .h(zp(32.))
+                        .px_3()
+                        .gap_2()
+                        .flex()
+                        .items_center()
+                        .rounded(zp(5.))
+                        .border_1()
+                        .border_color(theme.border)
+                        .cursor_pointer()
+                        .hover(|d| d.bg(theme.foreground.opacity(0.05)))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                let next = match this.history_range {
+                                    HistoryRange::Day => HistoryRange::Week,
+                                    HistoryRange::Week => HistoryRange::Month,
+                                    HistoryRange::Month => HistoryRange::Day,
+                                };
+                                this.set_history_range(next, cx);
+                            }),
+                        )
+                        .child(div().text_size(zp(12.)).child(i18n::tr(range.label_key())))
+                        .child(
+                            Icon::new(IconName::ChevronDown)
+                                .size(zp(12.))
+                                .text_color(theme.muted_foreground),
+                        ),
+                ),
+            header,
+            "app-history-list",
+            (!loading && entries.is_empty())
+                .then_some("No application history is available for this period"),
+            rows,
+        )
     }
-}
-
-fn cell(
-    text: String,
-    width: f32,
-    muted: bool,
-    theme: &gpui_kit::component::Theme,
-) -> impl IntoElement {
-    div()
-        .w(zp(width))
-        .flex_shrink_0()
-        .pr_4()
-        .text_right()
-        .text_size(zp(12.))
-        .when(muted, |d| d.text_color(theme.muted_foreground))
-        .child(text)
-}
-
-fn app_tile(name: &str, theme: &gpui_kit::component::Theme) -> impl IntoElement {
-    let letter = name.chars().next().unwrap_or('?').to_uppercase().to_string();
-    div()
-        .size(zp(20.))
-        .flex_shrink_0()
-        .rounded(zp(4.))
-        .bg(theme.blue.opacity(0.16))
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(zp(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme.blue)
-        .child(letter)
 }
 
 /// App-history rows have no file path (SRUM stores an app id), so the menu
 /// offers the two actions that do not need one.
-fn history_menu(menu: PopupMenu, name: String, _app: Option<WeakEntity<TaskManager>>) -> PopupMenu {
+fn history_menu(menu: PopupMenu, name: String, app: Option<WeakEntity<TaskManager>>) -> PopupMenu {
     let search = name.clone();
-    menu.item(PopupMenuItem::new(i18n::tr("Search online")).on_click(move |_, _, _| {
+    menu.item(menu_item("Search online", &app, move |_, _| {
         let _ = crate::win::search_online(&search);
     }))
-    .item(PopupMenuItem::new(i18n::tr("Copy name")).on_click(move |_, _, cx: &mut App| {
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(name.clone()));
-    }))
+    .item(copy_item("Copy name", name))
 }

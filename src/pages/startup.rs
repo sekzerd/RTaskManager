@@ -1,19 +1,18 @@
 //! Startup apps page — table-aligned list (name / publisher / status / command)
-//! with an enable switch per entry, zebra-striped rows and a detail card for
-//! the selected item, matching the Details page.
+//! with an enable switch per entry and the Windows 11 context menu.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    h_flex, v_flex, ActiveTheme as _, Icon,
-    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    ActiveTheme as _, h_flex,
+    menu::{ContextMenuExt as _, PopupMenu},
     switch::Switch,
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::TaskManager;
-use crate::ui::{list_header, page_heading, page_subtitle, row_bg, row_hover};
 use crate::i18n;
+use crate::pages::list::{copy_item, list_page, list_row, menu_item, name_cell};
+use crate::ui::{list_header, page_heading, page_subtitle};
 use crate::win::StartupItem;
 use crate::z::zp;
 
@@ -46,36 +45,30 @@ impl TaskManager {
             ],
         );
 
-        let rows: Vec<AnyElement> = items.iter().enumerate().map(|(ix, item)| {
-            let item = item.clone();
-            let menu_item = item.clone();
-            let menu_app = weak.clone();
-            let StartupItem {
-                name,
-                command,
-                location,
-                enabled,
-                ..
-            } = item.clone();
-            let row_key = startup_key(&item);
-            let selected = selected_key.as_deref() == Some(row_key.as_str());
-            h_flex()
-                .id(SharedString::from(format!("startup-row-{ix}")))
-                .h(zp(34.))
-                .flex_shrink_0()
-                .items_center()
-                .gap_2()
-                .cursor_pointer()
-                .bg(row_bg(&theme, ix, selected))
-                .border_b_1()
-                .border_color(theme.border.opacity(0.4))
-                .hover(|this| {
-                    if selected {
-                        this
-                    } else {
-                        this.bg(row_hover(&theme))
-                    }
-                })
+        let rows: Vec<AnyElement> = items
+            .iter()
+            .enumerate()
+            .map(|(ix, item)| {
+                let item = item.clone();
+                let menu_item_target = item.clone();
+                let menu_app = weak.clone();
+                let StartupItem {
+                    name,
+                    command,
+                    location,
+                    enabled,
+                    ..
+                } = item.clone();
+                let row_key = startup_key(&item);
+                let selected = selected_key.as_deref() == Some(row_key.as_str());
+
+                list_row(
+                    &theme,
+                    SharedString::from(format!("startup-row-{ix}")),
+                    34.,
+                    ix,
+                    selected,
+                )
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
@@ -84,27 +77,16 @@ impl TaskManager {
                     }),
                 )
                 .context_menu(move |menu, _, _| {
-                    startup_menu(menu, menu_item.clone(), Some(menu_app.clone()))
+                    startup_menu(menu, menu_item_target.clone(), Some(menu_app.clone()))
                 })
-                .child(
-                    h_flex()
-                        .w(zp(190.))
-                        .flex_shrink_0()
-                        .gap_3()
-                        .items_center()
-                        .child(
-                            Icon::new(IconName::Play)
-                                .size(zp(16.))
-                                .text_color(theme.blue),
-                        )
-                        .child(
-                            div()
-                                .text_size(zp(13.))
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(name.clone()),
-                        ),
-                )
+                .child(name_cell(
+                    IconName::Play,
+                    theme.blue,
+                    16.,
+                    190.,
+                    13.,
+                    name.clone(),
+                ))
                 .child(
                     div()
                         .w(zp(140.))
@@ -126,13 +108,11 @@ impl TaskManager {
                         .gap_2()
                         .items_center()
                         .child(
-                            Switch::new(SharedString::from(format!(
-                                "startup-{location}-{name}"
-                            )))
-                            .checked(enabled)
-                            .on_click(cx.listener(move |this, value: &bool, _, cx| {
-                                this.toggle_startup(item.clone(), *value, cx)
-                            })),
+                            Switch::new(SharedString::from(format!("startup-{location}-{name}")))
+                                .checked(enabled)
+                                .on_click(cx.listener(move |this, value: &bool, _, cx| {
+                                    this.toggle_startup(item.clone(), *value, cx)
+                                })),
                         )
                         .child(
                             div()
@@ -155,49 +135,21 @@ impl TaskManager {
                         .text_ellipsis()
                         .child(command),
                 )
-        })
-        .map(|el| el.into_any_element())
-        .collect();
+                .into_any_element()
+            })
+            .collect();
 
-        v_flex()
-            .size_full()
-            .min_w_0()
-            .min_h_0()
-            .overflow_hidden()
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .child(
-                        page_heading(i18n::tr("Startup apps")).child(
-                            page_subtitle(
-                                &theme,
-                                i18n::tr_args("{} apps", &[&items.len().to_string()]),
-                            ),
-                        ),
-                    )
-                    .child(header)
-                    .child(
-                        v_flex()
-                            .id("startup-list")
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .bg(theme.tokens.table)
-                            .px_3()
-                            .when(items.is_empty(), |this| {
-                                this.child(
-                                    div()
-                                        .p_6()
-                                        .text_color(theme.muted_foreground)
-                                        .child(i18n::tr("No startup items found")),
-                                )
-                            })
-                            .children(rows),
-                    ),
-            )
+        list_page(
+            &theme,
+            page_heading(i18n::tr("Startup apps")).child(page_subtitle(
+                &theme,
+                i18n::tr_args("{} apps", &[&items.len().to_string()]),
+            )),
+            header,
+            "startup-list",
+            items.is_empty().then_some("No startup items found"),
+            rows,
+        )
     }
 
     fn toggle_startup(&mut self, item: StartupItem, enabled: bool, cx: &mut Context<Self>) {
@@ -220,54 +172,40 @@ impl TaskManager {
 }
 
 /// Windows 11's startup-app right-click menu: enable/disable, shell actions.
-fn startup_menu(menu: PopupMenu, item: StartupItem, app: Option<WeakEntity<TaskManager>>) -> PopupMenu {
-    let app_item = item.clone();
-    let toggle = PopupMenuItem::new(if item.enabled {
-        i18n::tr("Disable")
-    } else {
-        i18n::tr("Enable")
-    })
-    .on_click(move |_, _, cx: &mut App| {
-        if let Some(app) = app.as_ref().and_then(|weak| weak.upgrade()) {
-            let item = app_item.clone();
-            app.update(cx, |this, cx| {
-                let enabled = !item.enabled;
-                this.toggle_startup(item, enabled, cx)
-            });
-        }
-    });
+fn startup_menu(
+    menu: PopupMenu,
+    item: StartupItem,
+    app: Option<WeakEntity<TaskManager>>,
+) -> PopupMenu {
+    let toggle_item = item.clone();
+    let toggle = menu_item(
+        if item.enabled { "Disable" } else { "Enable" },
+        &app,
+        move |this, cx| {
+            let enabled = !toggle_item.enabled;
+            this.toggle_startup(toggle_item.clone(), enabled, cx)
+        },
+    );
     let exe = crate::win::exe_from_command(&item.command).unwrap_or_default();
     let exe_loc = exe.clone();
-    let name = item.name.clone();
     let exe_props = exe.clone();
+    let name = item.name.clone();
+
     menu.item(toggle)
         .separator()
-        .item(
-            PopupMenuItem::new(i18n::tr("Open file location")).on_click(move |_, _, cx: &mut App| {
-                if !exe_loc.is_empty() {
-                    let _ = crate::win::open_file_location(&exe_loc);
-                }
-                let _ = cx;
-            }),
-        )
-        .item(
-            PopupMenuItem::new(i18n::tr("Search online")).on_click(move |_, _, _| {
-                let _ = crate::win::search_online(&name);
-            }),
-        )
-        .item(
-            PopupMenuItem::new(i18n::tr("Properties")).on_click(move |_, _, _| {
-                if !exe_props.is_empty() {
-                    let _ = crate::win::show_properties(&exe_props);
-                }
-            }),
-        )
+        .item(menu_item("Open file location", &app, move |_, _| {
+            if !exe_loc.is_empty() {
+                let _ = crate::win::open_file_location(&exe_loc);
+            }
+        }))
+        .item(menu_item("Search online", &app, move |_, _| {
+            let _ = crate::win::search_online(&name);
+        }))
+        .item(menu_item("Properties", &app, move |_, _| {
+            if !exe_props.is_empty() {
+                let _ = crate::win::show_properties(&exe_props);
+            }
+        }))
         .separator()
-        .item(
-            PopupMenuItem::new(i18n::tr("Copy name")).on_click(move |_, _, cx: &mut App| {
-                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
-                    item.name.clone(),
-                ));
-            }),
-        )
+        .item(copy_item("Copy name", item.name.clone()))
 }

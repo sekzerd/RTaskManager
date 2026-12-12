@@ -1,20 +1,20 @@
 //! Services page — name / PID / description / status, zebra-striped rows and a
-//! detail card for the selected service with its start or stop action.
+//! right-click menu with the start, stop and restart actions.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    h_flex, v_flex, ActiveTheme as _, Icon,
+    ActiveTheme as _,
     button::{Button, ButtonVariants as _},
-    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    menu::{ContextMenuExt as _, PopupMenu},
+    v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::{Page, TaskManager};
-use crate::ui::{list_header, page_heading, row_bg, row_hover};
 use crate::i18n;
+use crate::pages::list::{list_page, list_row, menu_item, muted_cell, name_cell};
+use crate::ui::{list_header, page_heading};
 use crate::z::zp;
-
 
 impl TaskManager {
     pub(crate) fn reload_services(&mut self, cx: &mut Context<Self>) {
@@ -42,31 +42,30 @@ impl TaskManager {
             ],
         );
 
-        let rows: Vec<AnyElement> = services.iter().enumerate().map(|(ix, service)| {
-            let running = service.running;
-            let name = service.name.clone();
-            let select_key = name.clone();
-            let menu_name = name.clone();
-            let menu_pid = service.pid;
-            let menu_app = weak.clone();
-            let selected = selected_key.as_deref() == Some(name.as_str());
-            h_flex()
-                .id(SharedString::from(format!("service-row-{ix}")))
-                .h(zp(32.))
-                .flex_shrink_0()
-                .items_center()
-                .gap_2()
-                .cursor_pointer()
-                .bg(row_bg(&theme, ix, selected))
-                .border_b_1()
-                .border_color(theme.border.opacity(0.4))
-                .hover(|this| {
-                    if selected {
-                        this
-                    } else {
-                        this.bg(row_hover(&theme))
-                    }
-                })
+        let rows: Vec<AnyElement> = services
+            .iter()
+            .enumerate()
+            .map(|(ix, service)| {
+                let running = service.running;
+                let name = service.name.clone();
+                let select_key = name.clone();
+                let menu_name = name.clone();
+                let menu_pid = service.pid;
+                let menu_app = weak.clone();
+                let selected = selected_key.as_deref() == Some(name.as_str());
+                let status_color = if running {
+                    theme.green
+                } else {
+                    theme.muted_foreground
+                };
+
+                list_row(
+                    &theme,
+                    SharedString::from(format!("service-row-{ix}")),
+                    32.,
+                    ix,
+                    selected,
+                )
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
@@ -75,57 +74,44 @@ impl TaskManager {
                     }),
                 )
                 .context_menu(move |menu, _, _| {
-                    service_menu(menu, menu_name.clone(), running, menu_pid, Some(menu_app.clone()))
+                    service_menu(
+                        menu,
+                        menu_name.clone(),
+                        running,
+                        menu_pid,
+                        Some(menu_app.clone()),
+                    )
                 })
-                .child(
-                    h_flex()
-                        .w(zp(175.))
-                        .flex_shrink_0()
-                        .gap_3()
-                        .items_center()
-                        .child(
-                            Icon::new(IconName::Settings2)
-                                .size(zp(15.))
-                                .text_color(if running {
-                                    theme.green
-                                } else {
-                                    theme.muted_foreground
-                                }),
-                        )
-                        .child(
-                            div()
-                                .text_size(zp(12.5))
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(name.clone()),
-                        ),
-                )
-                .child(
-                    div()
-                        .w(zp(50.))
-                        .flex_shrink_0()
-                        .text_size(zp(12.))
-                        .text_color(theme.muted_foreground)
-                        .child(if service.pid > 0 {
-                            service.pid.to_string()
-                        } else {
-                            "-".to_string()
-                        }),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(zp(12.))
-                        .text_color(theme.muted_foreground)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(if service.description.is_empty() {
-                            service.display.clone()
-                        } else {
-                            service.description.clone()
-                        }),
-                )
+                .child(name_cell(
+                    IconName::Settings2,
+                    if running {
+                        theme.green
+                    } else {
+                        theme.muted_foreground
+                    },
+                    15.,
+                    175.,
+                    12.5,
+                    name.clone(),
+                ))
+                .child(muted_cell(
+                    &theme,
+                    if service.pid > 0 {
+                        service.pid.to_string()
+                    } else {
+                        "-".to_string()
+                    },
+                    50.,
+                ))
+                .child(muted_cell(
+                    &theme,
+                    if service.description.is_empty() {
+                        service.display.clone()
+                    } else {
+                        service.description.clone()
+                    },
+                    0.,
+                ))
                 .child(
                     v_flex()
                         .w(zp(105.))
@@ -134,11 +120,7 @@ impl TaskManager {
                         .child(
                             div()
                                 .text_size(zp(12.))
-                                .text_color(if running {
-                                    theme.green
-                                } else {
-                                    theme.muted_foreground
-                                })
+                                .text_color(status_color)
                                 .child(i18n::tr_owned(&service.status)),
                         )
                         .child(
@@ -168,47 +150,23 @@ impl TaskManager {
                             i18n::tr("Start")
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.control_service(name.clone(), running, cx)
+                            this.control_service(name.clone(), !running, cx)
                         })),
                 )
-        })
-        .map(|el| el.into_any_element())
-        .collect();
+                .into_any_element()
+            })
+            .collect();
 
-        v_flex()
-            .size_full()
-            .min_w_0()
-            .min_h_0()
-            .overflow_hidden()
-            .child(page_heading(i18n::tr("Services")))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .child(header)
-                    .child(
-                        v_flex()
-                            .id("services-list")
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .bg(theme.tokens.table)
-                            .px_3()
-                            .when(services.is_empty(), |this| {
-                                this.child(
-                                    div()
-                                        .p_6()
-                                        .text_color(theme.muted_foreground)
-                                        .child(i18n::tr(
-                                            "Unable to enumerate services (administrator rights may be required)",
-                                        )),
-                                )
-                            })
-                            .children(rows),
-                    ),
-            )
+        list_page(
+            &theme,
+            page_heading(i18n::tr("Services")),
+            header,
+            "services-list",
+            services
+                .is_empty()
+                .then_some("Unable to enumerate services (administrator rights may be required)"),
+            rows,
+        )
     }
 
     /// Jump to the Details page filtered on the PID hosting a service.
@@ -232,11 +190,7 @@ impl TaskManager {
             .find(|service| service.pid != 0 && pids.contains(&service.pid))
             .map(|service| service.name.clone());
         let Some(name) = name else {
-            self.toast(
-                i18n::tr("This process does not host a service"),
-                true,
-                cx,
-            );
+            self.toast(i18n::tr("This process does not host a service"), true, cx);
             return;
         };
         self.selected_service = Some(name);
@@ -248,11 +202,7 @@ impl TaskManager {
             self.toast(error, true, cx);
             return;
         }
-        self.toast(
-            format!("{} {name}", i18n::tr("Restarting")),
-            false,
-            cx,
-        );
+        self.toast(format!("{} {name}", i18n::tr("Restarting")), false, cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(900))
@@ -263,17 +213,12 @@ impl TaskManager {
         .detach();
     }
 
-    fn control_service(&mut self, name: String, running: bool, cx: &mut Context<Self>) {
-        match crate::win::service_control(&name, !running) {
+    /// Start (`start == true`) or stop one service, then refresh the list.
+    fn control_service(&mut self, name: String, start: bool, cx: &mut Context<Self>) {
+        match crate::win::service_control(&name, start) {
             Ok(()) => {
-                self.toast(
-                    format!(
-                        "{} {name}",
-                        i18n::tr(if running { "Stopping" } else { "Starting" })
-                    ),
-                    false,
-                    cx,
-                );
+                let key = if start { "Starting" } else { "Stopping" };
+                self.toast(format!("{} {name}", i18n::tr(key)), false, cx);
                 cx.spawn(async move |this, cx| {
                     cx.background_executor()
                         .timer(std::time::Duration::from_millis(700))
@@ -289,17 +234,6 @@ impl TaskManager {
 
 /// Windows 11's service context menu: start/stop/restart, open the services
 /// console, jump to the hosting process's details, and shell actions.
-#[derive(Clone, Copy)]
-enum ServiceAction {
-    Start,
-    Stop,
-    Restart,
-    OpenConsole,
-    GoToDetails,
-    SearchOnline,
-    CopyName,
-}
-
 fn service_menu(
     menu: PopupMenu,
     name: String,
@@ -307,48 +241,38 @@ fn service_menu(
     pid: u32,
     app: Option<WeakEntity<TaskManager>>,
 ) -> PopupMenu {
-    let item = |key: &'static str, action: ServiceAction| {
+    let start_stop = if running {
         let name = name.clone();
-        let app = app.clone();
-        PopupMenuItem::new(i18n::tr(key)).on_click(move |_, _, cx: &mut App| {
-            if let Some(app) = app.as_ref().and_then(|weak| weak.upgrade()) {
-                let name = name.clone();
-                app.update(cx, |this, cx| match action {
-                    ServiceAction::Start => {
-                        let running = false;
-                        this.control_service(name.clone(), running, cx)
-                    }
-                    ServiceAction::Stop => {
-                        let running = true;
-                        this.control_service(name.clone(), running, cx)
-                    }
-                    ServiceAction::Restart => this.restart_service(name.clone(), cx),
-                    ServiceAction::OpenConsole => {
-                        let _ = std::process::Command::new("mmc.exe")
-                            .arg("services.msc")
-                            .spawn();
-                    }
-                    ServiceAction::GoToDetails => this.go_to_pid(pid, cx),
-                    ServiceAction::SearchOnline => {
-                        let _ = crate::win::search_online(&name);
-                    }
-                    ServiceAction::CopyName => {
-                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(name.clone()))
-                    }
-                });
-            }
+        menu_item("Stop", &app, move |this, cx| {
+            this.control_service(name.clone(), false, cx)
+        })
+    } else {
+        let name = name.clone();
+        menu_item("Start", &app, move |this, cx| {
+            this.control_service(name.clone(), true, cx)
         })
     };
 
-    let stop = if running { "Stop" } else { "Start" };
-    let mut menu = menu.item(item(stop, if running { ServiceAction::Stop } else { ServiceAction::Start }));
+    let mut menu = menu.item(start_stop);
     if running {
-        menu = menu.item(item("Restart", ServiceAction::Restart));
+        let restart = name.clone();
+        menu = menu.item(menu_item("Restart", &app, move |this, cx| {
+            this.restart_service(restart.clone(), cx)
+        }));
     }
+    let details = name.clone();
     menu.separator()
-        .item(item("Open Services", ServiceAction::OpenConsole))
-        .item(item("Go to details", ServiceAction::GoToDetails))
+        .item(menu_item("Open Services", &app, |_, _| {
+            let _ = std::process::Command::new("mmc.exe")
+                .arg("services.msc")
+                .spawn();
+        }))
+        .item(menu_item("Go to details", &app, move |this, cx| {
+            this.go_to_pid(pid, cx)
+        }))
         .separator()
-        .item(item("Search online", ServiceAction::SearchOnline))
-        .item(item("Copy name", ServiceAction::CopyName))
+        .item(menu_item("Search online", &app, move |_, _| {
+            let _ = crate::win::search_online(&details);
+        }))
+        .item(crate::pages::list::copy_item("Copy name", name))
 }
