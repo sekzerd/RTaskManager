@@ -2,9 +2,7 @@
 
 [English](README.md) · [中文](README-zh.md)
 
-用 **[Native Shell](https://nsh.dev)** 实现的 Windows 11 风格任务管理器——界面是跑在 nsh 原生引擎上的 TSX，系统访问全部由 Rust 完成。
-
-它把你电脑此刻正在做的事情清楚地摆出来——每个应用与后台进程、CPU / 内存 / 磁盘 / 网络 / GPU 占用、开机启动项、Windows 服务与网络连接，全部在一个原生窗口里完成。
+一款 Windows 11 风格的任务管理器：它把你电脑此刻正在做的事情清楚地摆出来——每个应用与后台进程、CPU / 内存 / 磁盘 / 网络 / GPU 占用、开机启动项、Windows 服务与网络连接，全部在一个原生窗口里完成。
 
 ## 你能用到什么
 
@@ -26,14 +24,9 @@
 在 GitHub Release 页面下载最新版本，有两种方式：
 
 - **安装版**：`RTaskManager-<version>-setup.exe`，按当前用户安装（无需管理员权限），带开始菜单快捷方式，可直接覆盖升级。
-- **免安装版**：`RTaskManager-<version>-windows-x86_64.zip`，解压到任意位置运行 `RTaskManager.exe`。`nsh` 文件夹需要与 exe 保持同级；nsh 目前不支持打包成单文件 exe。
+- **免安装版**：`RTaskManager-<version>-windows-x86_64.zip`，解压到任意位置并保持目录结构完整，运行 `RTaskManager.exe`。
 
-如果想自己构建，需要 Windows 10/11 (x64)、Rust stable 与 [nsh](https://nsh.dev/docs/installation) 命令行：
-
-```powershell
-nsh run ui                              # 打开窗口，改动即时热更新
-nsh package ui --target windows         # 产出 .nsh\out\RTaskManager\ 与 zip
-```
+如果想自己构建，需要 Windows 10/11 (x64) 与 Rust stable，构建命令见 [AGENTS.md](AGENTS.md)。
 
 ## 当前状态
 

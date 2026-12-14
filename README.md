@@ -2,12 +2,9 @@
 
 [English](README.md) · [中文](README-zh.md)
 
-A modern Windows 11–style Task Manager, built with **[Native Shell](https://nsh.dev)**
-— the interface is TSX on nsh's native engine, the system access is Rust.
-
-It shows what your PC is doing right now — every app and background process,
-CPU / memory / disk / network / GPU use, startup entries, services, users and
-connections — in one native window.
+A modern Windows 11–style Task Manager that shows what your PC is doing right
+now — every app and background process, CPU / memory / disk / network / GPU use,
+startup entries, services, users and connections — in one native window.
 
 ## What you get
 
@@ -30,15 +27,10 @@ labelled sidebar, and the rail keeps Settings one click away.
 Download the latest release and pick one:
 
 - **Installer** — `RTaskManager-<version>-setup.exe`: per-user install (no administrator rights), Start-menu shortcut and in-place upgrades.
-- **Portable** — `RTaskManager-<version>-windows-x86_64.zip`: unpack it anywhere and start `RTaskManager.exe`. Keep the `nsh` folder next to the executable; nsh does not build a single-file exe.
+- **Portable** — `RTaskManager-<version>-windows-x86_64.zip`: unpack it anywhere and start `RTaskManager.exe`, keeping the bundled folder next to the executable.
 
-To build it yourself you need Windows 10/11 (x64), Rust stable and the
-[nsh](https://nsh.dev/docs/installation) command line:
-
-```powershell
-nsh run ui                              # a window, hot reload while you edit
-nsh package ui --target windows         # .nsh\out\RTaskManager\ + a .zip
-```
+To build it yourself you need Windows 10/11 (x64) and Rust stable; the build
+commands live in [AGENTS.md](AGENTS.md).
 
 ## Status
 
