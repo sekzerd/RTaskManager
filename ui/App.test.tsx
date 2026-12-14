@@ -171,11 +171,17 @@ test("lists Details under Connections on the rail", async () => {
 
 test("switches the theme color from the settings page", async () => {
   const app = await open("./App.tsx", window);
-  expect(app.viewStyle("id:app-mark")!.backgroundColor).toBe("#0067c0ff");
+  expect(app.viewStyle("id:app-mark")!.backgroundColor).toBe("#ca5010ff");
   await app.press("label:Settings");
   expect(app.texts()).toContain("Theme color");
-  for (const id of ["blue", "teal", "green", "purple", "pink", "orange", "red"]) {
+  const order = ["orange", "blue", "teal", "green", "purple", "pink", "red"];
+  for (const id of order) {
     expect(app.layout(`id:theme-color-${id}`)).not.toBe(null);
+  }
+  for (let index = 1; index < order.length; index += 1) {
+    const previous = app.layout(`id:theme-color-${order[index - 1]}`)!;
+    const current = app.layout(`id:theme-color-${order[index]}`)!;
+    expect(current.x).toBeGreaterThan(previous.x);
   }
   await app.press("id:theme-color-purple");
   expect(app.viewStyle("id:app-mark")!.backgroundColor).toBe("#8764b8ff");

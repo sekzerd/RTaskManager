@@ -60,7 +60,7 @@ export interface AppSettings {
 
 const DEFAULTS: AppSettings = {
   appearance: "system",
-  themeColor: "blue",
+  themeColor: "orange",
   fontFamily: "",
   fontSize: FONT_BASE,
   fontWeight: 400,

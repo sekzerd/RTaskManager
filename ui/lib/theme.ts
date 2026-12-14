@@ -81,17 +81,17 @@ export interface ThemeColorOption {
 
 /** The seven accents Settings offers, default first. */
 export const THEME_COLORS: ThemeColorOption[] = [
+  { id: "orange", label: "Orange", light: "#CA5010", dark: "#FFA364" },
   { id: "blue", label: "Blue", light: "#0067C0", dark: "#4CC2FF" },
   { id: "teal", label: "Teal", light: "#038387", dark: "#4ED6D6" },
   { id: "green", label: "Green", light: "#107C10", dark: "#6CCB5F" },
   { id: "purple", label: "Purple", light: "#8764B8", dark: "#C3A6F0" },
   { id: "pink", label: "Pink", light: "#C239B3", dark: "#EE9BE6" },
-  { id: "orange", label: "Orange", light: "#CA5010", dark: "#FFA364" },
   { id: "red", label: "Red", light: "#C42B1C", dark: "#FF8B84" },
 ];
 
 /** The accent the window draws with; Settings owns and persists it. */
-export const themeColor = signal<ThemeColor>("blue");
+export const themeColor = signal<ThemeColor>("orange");
 
 /* ---------------------------------------------------------------- typography */
 
@@ -182,7 +182,7 @@ export function tracking(): number {
 
 /** Applies a new accent to every page at once (reactive). */
 export function setThemeColor(color: ThemeColor) {
-  themeColor.set(isThemeColor(color) ? color : "blue");
+  themeColor.set(isThemeColor(color) ? color : "orange");
 }
 
 export function isThemeColor(value: unknown): value is ThemeColor {
