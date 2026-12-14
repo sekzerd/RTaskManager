@@ -4,9 +4,10 @@
 import { Canvas, computed, signal, Text, View } from "nsh";
 import type { CanvasRenderingContext2D } from "nsh";
 import { Actions } from "rtaskmanager-native";
-import { Card, Field, GLYPH, Icon, PageHeading } from "../components";
+import { Bar, Card, Field, GLYPH, Icon, PageHeading } from "../components";
 import { bytes, cacheSize, duration, mhz, percent } from "../lib/format";
 import {
+  hardware,
   cpuSeries,
   diskSeries,
   gpuSeries,
@@ -327,35 +328,145 @@ export function PerformancePage() {
               ) : null}
               {selected() === "Memory" ? (
                 <>
+                  <Field
+                    label={t("Memory type")}
+                    value={
+                      hardware().memory_type
+                        ? `${hardware().memory_type}${
+                            hardware().memory_speed
+                              ? ` · ${hardware().memory_speed} MT/s`
+                              : ""
+                          }`
+                        : "—"
+                    }
+                  />
+                  <Field
+                    label={t("Slots")}
+                    value={`${hardware().memory.length} / ${hardware().memory_slots || hardware().memory.length}`}
+                  />
                   <Field label={t("In use")} value={bytes(snap().mem_used)} />
-                  <Field label={t("Available")} value={bytes(snap().mem_available)} />
-                  <Field label={t("Committed")} value={`${bytes(snap().commit)} / ${bytes(snap().commit_limit)}`} />
-                  <Field label={t("Cached")} value={bytes(snap().cache_bytes)} />
-                  <Field label={t("Paged pool")} value={bytes(snap().pool_paged)} />
-                  <Field label={t("Non-paged pool")} value={bytes(snap().pool_nonpaged)} />
+                  <Field label="Total" value={bytes(snap().mem_total)} />
+                  <Field label="Available" value={bytes(snap().mem_available)} />
+                  <Field
+                    label="Committed"
+                    value={`${bytes(snap().commit)} / ${bytes(snap().commit_limit)}`}
+                  />
+                  <Field label="Cached" value={bytes(snap().cache_bytes)} />
+                  <Field label="Paged pool" value={bytes(snap().pool_paged)} />
+                  <Field label="Non-paged pool" value={bytes(snap().pool_nonpaged)} />
+                  {hardware().memory.map((module) => (
+                    <Field
+                      label={module.locator || t("Modules")}
+                      value={`${bytes(module.capacity)}${module.speed ? ` · ${module.speed} MT/s` : ""}${module.manufacturer ? ` · ${module.manufacturer}` : ""}`}
+                    />
+                  ))}
                 </>
               ) : null}
               {selected() === "Disk" ? (
                 <>
-                  {snap().disks.map((disk: DiskInfo) => (
-                    <Field
-                      label={disk.name || disk.mount}
-                      value={`${bytes(disk.total - disk.available)} / ${bytes(disk.total)}`}
-                    />
-                  ))}
-                  <Field label={t("Active time")} value={percent(snap().disk_active, 1)} />
-                  <Field label={t("Average response time")} value={`${snap().disk_latency_ms.toFixed(1)} ms`} />
+                  <Field
+                    label={t("Model")}
+                    value={hardware().physical_disks.join(" · ") || "—"}
+                  />
+                  <Field label="Active time" value={percent(snap().disk_active, 1)} />
+                  <Field
+                    label="Average response time"
+                    value={`${snap().disk_latency_ms.toFixed(1)} ms`}
+                  />
+                  {(hardware().volumes.length
+                    ? hardware().volumes
+                    : snap().disks.map((disk) => ({
+                        mount: disk.mount,
+                        label: disk.name,
+                        file_system: "",
+                        total: disk.total,
+                        free: disk.available,
+                      }))
+                  ).map((volume) => {
+                    const used = Math.max(0, volume.total - volume.free);
+                    const ratio = volume.total ? used / volume.total : 0;
+                    return (
+                      <View style={{ minWidth: 280, flexGrow: 1, gap: 5 }}>
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 8,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 13,
+                              fontWeight: "600",
+                              color: ui().text,
+                              numberOfLines: 1,
+                            }}
+                          >
+                            {`${volume.mount}${volume.label ? ` · ${volume.label}` : ""}`}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: ui().muted }}>
+                            {volume.file_system || "—"}
+                          </Text>
+                          <View style={{ flex: 1 }} />
+                          <Text style={{ fontSize: 11, color: ui().muted }}>
+                            {`${bytes(used)} / ${bytes(volume.total)} · ${percent(ratio * 100)}`}
+                          </Text>
+                        </View>
+                        <Bar ratio={ratio} />
+                      </View>
+                    );
+                  })}
                 </>
               ) : null}
               {selected() === "Network" ? (
                 <>
-                  {snap().nets.map((net: NetInfo) => (
-                    <Field
-                      label={net.name}
-                      value={`↓ ${(net.rx_rate / 1024).toFixed(0)} KB/s · ↑ ${(net.tx_rate / 1024).toFixed(0)} KB/s`}
-                    />
-                  ))}
-                  <Field label={t("Adapters")} value={String(snap().nets.length)} />
+                  {hardware().adapters.map((adapter) => {
+                    const rate = snap().nets.find(
+                      (net) =>
+                        net.name === adapter.name ||
+                        adapter.name.includes(net.name) ||
+                        net.name.includes(adapter.name.split(" ")[0]),
+                    );
+                    return (
+                      <View style={{ minWidth: 300, flexGrow: 1, gap: 4 }}>
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            fontWeight: "600",
+                            color: ui().text,
+                            numberOfLines: 1,
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {adapter.name}
+                        </Text>
+                        <Field label={t("IP address")} value={adapter.ips.join(" · ") || "—"} />
+                        <Field label={t("MAC")} value={adapter.mac || "—"} />
+                        <Field
+                          label={t("DHCP")}
+                          value={adapter.dhcp ? t("Enabled") : t("Disabled")}
+                        />
+                        <Field label={t("Gateway")} value={adapter.gateway || "—"} />
+                        <Field
+                          label={t("Receive")}
+                          value={
+                            rate
+                              ? `${(rate.rx_rate / 1024).toFixed(0)} KB/s`
+                              : "—"
+                          }
+                        />
+                        <Field
+                          label={t("Send")}
+                          value={
+                            rate
+                              ? `${(rate.tx_rate / 1024).toFixed(0)} KB/s`
+                              : "—"
+                          }
+                        />
+                      </View>
+                    );
+                  })}
+                  <Field label={t("Adapters")} value={String(hardware().adapters.length)} />
                 </>
               ) : null}
               {selected() === "GPU" ? (

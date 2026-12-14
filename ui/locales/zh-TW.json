@@ -346,5 +346,13 @@
  "L1 cache": "L1 快取",
  "L2 cache": "L2 快取",
  "L3 cache": "L3 快取",
- "Physical cores": "實體核心"
+ "Physical cores": "實體核心",
+ "File system": "檔案系統",
+ "Model": "型號",
+ "IP address": "IP 位址",
+ "DHCP": "DHCP",
+ "Memory type": "記憶體類型",
+ "Volumes": "磁碟區",
+ "Gateway": "閘道",
+ "Modules": "記憶體模組"
 }

@@ -43,6 +43,33 @@ test("shows the CPU's cores and caches on the performance page", async () => {
   expect(texts.some((text) => /\d+ × [\d.]+ [KMG]B/.test(text))).toBe(true);
 });
 
+test("shows the hardware inventory on the performance page", async () => {
+  const app = await open("./App.tsx", window);
+  await app.press("label:Performance");
+
+  // Memory: the module type and how many slots are used.
+  await app.press("text:Memory >> nth=0");
+  let texts = app.texts();
+  expect(texts).toContain("Memory type");
+  expect(texts.some((text) => /DDR\d|LPDDR\d/.test(text))).toBe(true);
+  expect(texts.some((text) => /^\d+ \/ \d+$/.test(text))).toBe(true);
+
+  // Disk: the model, the file system and a usage percentage.
+  await app.press("text:Disk >> nth=0");
+  texts = app.texts();
+  expect(texts).toContain("Model");
+  expect(texts.some((text) => /NTFS|FAT32|exFAT|ReFS/.test(text))).toBe(true);
+  expect(texts.some((text) => /\d+%/.test(text))).toBe(true);
+
+  // Network: an adapter with its address, MAC and DHCP state.
+  await app.press("text:Network >> nth=0");
+  texts = app.texts();
+  expect(texts).toContain("IP address");
+  expect(texts.some((text) => /\d+\.\d+\.\d+\.\d+/.test(text))).toBe(true);
+  expect(texts.some((text) => /([0-9A-F]{2}:){5}[0-9A-F]{2}/i.test(text))).toBe(true);
+  expect(texts).toContain("DHCP");
+});
+
 test("shows the administrator settings", async () => {
   const app = await open("./App.tsx", window);
   await app.press("label:Settings");

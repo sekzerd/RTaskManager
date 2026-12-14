@@ -7,6 +7,7 @@
 //! enforces it; AGENTS.md only has to explain why.
 
 pub mod etw;
+pub mod info;
 pub mod pdh;
 pub mod sampler;
 pub mod srum;

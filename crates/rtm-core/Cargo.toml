@@ -8,6 +8,7 @@ license = "MIT"
 [dependencies]
 rtm-types = { path = "../rtm-types" }
 chrono = "0.4"
+serde_json = "1"
 sysinfo = "0.40"
 winreg = "0.56"
 

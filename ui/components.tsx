@@ -453,6 +453,31 @@ export function Empty(props: { text: string }) {
   );
 }
 
+/** A thin usage bar: `ratio` is 0..1, the fill turns red past 90 %. */
+export function Bar(props: { ratio: number }) {
+  const ratio = Math.max(0, Math.min(1, props.ratio || 0));
+  return (
+    <View
+      style={{
+        height: 6,
+        width: "100%",
+        borderRadius: 3,
+        backgroundColor: ui().border,
+        overflow: "hidden",
+      }}
+    >
+      <View
+        style={{
+          height: 6,
+          width: `${Math.max(2, ratio * 100)}%`,
+          borderRadius: 3,
+          backgroundColor: ratio > 0.9 ? ui().danger : ui().accent,
+        }}
+      />
+    </View>
+  );
+}
+
 /** A toast pinned to the bottom of the window. */
 export function Toast(props: { text: string; error: boolean }) {
   return (

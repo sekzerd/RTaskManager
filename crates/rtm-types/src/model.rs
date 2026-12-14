@@ -308,3 +308,49 @@ mod tests {
         assert_eq!(strip_exe_suffix("setup"), "setup");
     }
 }
+
+/// The machine's hardware as Windows' own inventory describes it: what the
+/// Performance page shows beside the live counters.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Hardware {
+    /// Installed memory modules, one per stick.
+    pub memory: Vec<MemoryModule>,
+    /// Memory slots on the board, free and used.
+    pub memory_slots: usize,
+    /// `DDR5`, `DDR4`, … as SMBIOS names the modules.
+    pub memory_type: String,
+    /// The modules' rated speed in MT/s.
+    pub memory_speed: u32,
+    /// Physical drive models.
+    pub physical_disks: Vec<String>,
+    /// Mounted volumes with their file system and free space.
+    pub volumes: Vec<Volume>,
+    /// Network adapters with an address.
+    pub adapters: Vec<Adapter>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct MemoryModule {
+    pub locator: String,
+    pub manufacturer: String,
+    pub capacity: u64,
+    pub speed: u32,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Volume {
+    pub mount: String,
+    pub label: String,
+    pub file_system: String,
+    pub total: u64,
+    pub free: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Adapter {
+    pub name: String,
+    pub mac: String,
+    pub ips: Vec<String>,
+    pub dhcp: bool,
+    pub gateway: String,
+}

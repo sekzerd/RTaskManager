@@ -89,6 +89,49 @@ export interface CpuTopology {
   l3_caches: number;
 }
 
+export interface MemoryModule {
+  locator: string;
+  manufacturer: string;
+  capacity: number;
+  speed: number;
+}
+
+export interface Volume {
+  mount: string;
+  label: string;
+  file_system: string;
+  total: number;
+  free: number;
+}
+
+export interface Adapter {
+  name: string;
+  mac: string;
+  ips: string[];
+  dhcp: boolean;
+  gateway: string;
+}
+
+export interface Hardware {
+  memory: MemoryModule[];
+  memory_slots: number;
+  memory_type: string;
+  memory_speed: number;
+  physical_disks: string[];
+  volumes: Volume[];
+  adapters: Adapter[];
+}
+
+export const EMPTY_HARDWARE: Hardware = {
+  memory: [],
+  memory_slots: 0,
+  memory_type: "",
+  memory_speed: 0,
+  physical_disks: [],
+  volumes: [],
+  adapters: [],
+};
+
 export interface ServiceItem {
   name: string;
   display: string;

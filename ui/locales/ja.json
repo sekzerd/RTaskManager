@@ -346,5 +346,13 @@
  "L1 cache": "L1 キャッシュ",
  "L2 cache": "L2 キャッシュ",
  "L3 cache": "L3 キャッシュ",
- "Physical cores": "物理コア"
+ "Physical cores": "物理コア",
+ "File system": "ファイル システム",
+ "Model": "モデル",
+ "IP address": "IP アドレス",
+ "DHCP": "DHCP",
+ "Memory type": "メモリの種類",
+ "Volumes": "ボリューム",
+ "Gateway": "ゲートウェイ",
+ "Modules": "モジュール"
 }

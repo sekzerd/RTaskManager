@@ -346,5 +346,13 @@
  "L1 cache": "L1-Cache",
  "L2 cache": "L2-Cache",
  "L3 cache": "L3-Cache",
- "Physical cores": "Physische Kerne"
+ "Physical cores": "Physische Kerne",
+ "File system": "Dateisystem",
+ "Model": "Modell",
+ "IP address": "IP-Adresse",
+ "DHCP": "DHCP",
+ "Memory type": "Speichertyp",
+ "Volumes": "Datenträger",
+ "Gateway": "Gateway",
+ "Modules": "Module"
 }

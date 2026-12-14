@@ -346,5 +346,13 @@
  "L1 cache": "L1 캐시",
  "L2 cache": "L2 캐시",
  "L3 cache": "L3 캐시",
- "Physical cores": "물리 코어"
+ "Physical cores": "물리 코어",
+ "File system": "파일 시스템",
+ "Model": "모델",
+ "IP address": "IP 주소",
+ "DHCP": "DHCP",
+ "Memory type": "메모리 종류",
+ "Volumes": "볼륨",
+ "Gateway": "게이트웨이",
+ "Modules": "모듈"
 }

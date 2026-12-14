@@ -6,6 +6,8 @@ import { Actions, Monitor } from "rtaskmanager-native";
 import { tr } from "./i18n";
 import {
   type ActionResult,
+  type Hardware,
+  EMPTY_HARDWARE,
   type AppEntry,
   type ConnInfo,
   type ServiceItem,
@@ -24,6 +26,8 @@ export const startup = signal<StartupItem[]>([]);
 export const connections = signal<ConnInfo[]>([]);
 export const sessions = signal<SessionInfo[]>([]);
 export const history = signal<AppEntry[]>([]);
+/** Memory modules, drives, volumes and adapters: static, refreshed rarely. */
+export const hardware = signal<Hardware>(EMPTY_HARDWARE);
 
 /** Rolling 60-sample series for the Performance charts, oldest first. */
 export const cpuSeries = signal<number[]>([]);
@@ -103,6 +107,7 @@ function poll() {
   connections.set(parse<ConnInfo[]>(monitor.connections, connections()));
   sessions.set(parse<SessionInfo[]>(monitor.sessions, sessions()));
   history.set(parse<AppEntry[]>(monitor.history, history()));
+  hardware.set(parse<Hardware>(monitor.hardware, hardware()));
 }
 
 // The first poll runs at once, then often until the sampler's first snapshot

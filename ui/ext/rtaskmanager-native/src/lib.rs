@@ -26,6 +26,7 @@ struct Shared {
     startup: Mutex<String>,
     connections: Mutex<String>,
     sessions: Mutex<String>,
+    hardware: Mutex<String>,
     history: Mutex<String>,
     history_range: Mutex<String>,
     history_request: AtomicBool,
@@ -41,6 +42,7 @@ impl Shared {
             startup: Mutex::new(String::from("[]")),
             connections: Mutex::new(String::from("[]")),
             sessions: Mutex::new(String::from("[]")),
+            hardware: Mutex::new(String::from("{}")),
             history: Mutex::new(String::from("[]")),
             history_range: Mutex::new(String::from("day")),
             history_request: AtomicBool::new(true),
@@ -131,6 +133,13 @@ impl Monitor {
         Shared::read(&self.shared.sessions)
     }
 
+    /// The hardware inventory: memory modules and slots, drive models,
+    /// volumes and adapters.
+    #[getter]
+    pub fn hardware(&self) -> String {
+        Shared::read(&self.shared.hardware)
+    }
+
     /// SRUM app history for the requested range, as a JSON array.
     #[getter]
     pub fn history(&self) -> String {
@@ -208,6 +217,7 @@ fn start_sampler(shared: Arc<Shared>) {
                 let mut connections = sys::win::list_connections();
                 connections.retain(|c| c.pid != 0);
                 Shared::write(&shared.connections, to_json(&connections));
+                Shared::write(&shared.hardware, to_json(&sys::info::hardware()));
                 std::thread::sleep(Duration::from_secs(5));
             }
         });
