@@ -6,7 +6,6 @@ import type { MenuItem } from "nsh/desktop";
 import { Actions } from "rtaskmanager-native";
 import {
   Cell,
-  CellSlot,
   DetailsBar,
   Empty,
   Field,
@@ -283,11 +282,7 @@ export function DetailsPage(props: { pid: number }) {
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >
-        {cols().map((col, index) => (
-          <CellSlot width={col.width} last={index === cols().length - 1}>
-            {cell(col)}
-          </CellSlot>
-        ))}
+        {cols().map((col) => cell(col))}
       </View>
     );
   };

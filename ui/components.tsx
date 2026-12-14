@@ -346,6 +346,19 @@ export function TableHead(props: {
   const pressX = signal(0);
   const pressY = signal(0);
   const cellRefs = new Map<string, ViewRef>();
+  const hoverStates = new Map<
+    string,
+    { read: () => boolean; set: (value: boolean) => void }
+  >();
+  const hoverState = (key: string) => {
+    let entry = hoverStates.get(key);
+    if (!entry) {
+      const flag = signal(false);
+      entry = { read: () => flag(), set: (value: boolean) => flag.set(value) };
+      hoverStates.set(key, entry);
+    }
+    return entry;
+  };
   const suppressSort = signal(false);
   const resizingKey = signal("");
   const resizeX = signal(0);
@@ -449,9 +462,12 @@ export function TableHead(props: {
         />
       ) : null}
       {props.columns.map((column, columnIndex) => {
+        const hover = hoverState(column.key);
         return (
           <View
             testID={`colhead-${column.key}`}
+            onMouseEnter={() => hover.set(true)}
+            onMouseLeave={() => hover.set(false)}
             ref={(node) => {
               if (node) cellRefs.set(column.key, node);
               else cellRefs.delete(column.key);
@@ -508,6 +524,7 @@ export function TableHead(props: {
               flexDirection: "row",
               alignItems: "center",
               justifyContent: column.align === "right" ? "flex-end" : "flex-start",
+              height: "100%",
               gap: 4,
               paddingLeft: 4,
               paddingRight: 8,
@@ -584,7 +601,12 @@ export function TableHead(props: {
                 activeStyle={{ backgroundColor: ui().accent, opacity: 0.7 }}
               />
             ) : null}
-            {columnIndex < props.columns.length - 1 ? <ColumnDivider /> : null}
+            {columnIndex < props.columns.length - 1 ? (
+              <ColumnDivider
+                testID={`col-divider-${column.key}`}
+                hovered={hover.read}
+              />
+            ) : null}
           </View>
         );
       })}
@@ -692,10 +714,14 @@ export function TableFrame(props: {
 }
 
 
-/** The vertical rule that separates two table columns, in the accent color. */
-export function ColumnDivider() {
+/** The vertical rule between two header columns: neutral until hovered, then the accent. */
+export function ColumnDivider(props: {
+  hovered?: () => boolean;
+  testID?: string;
+}) {
   return (
     <View
+      testID={props.testID}
       style={{
         pointerEvents: "none",
         position: "absolute",
@@ -703,33 +729,9 @@ export function ColumnDivider() {
         top: 0,
         bottom: 0,
         width: 1,
-        backgroundColor: ui().accent,
-        opacity: 0.6,
+        backgroundColor: props.hovered?.() ? ui().accent : ui().border,
       }}
     />
-  );
-}
-
-/** One column's box in a row: the cell plus its trailing divider. */
-export function CellSlot(props: {
-  width: number;
-  last?: boolean;
-  children?: JSX.Element | null;
-}) {
-  return (
-    <View
-      style={{
-        width: props.width,
-        flexShrink: 0,
-        height: "100%",
-        flexDirection: "row",
-        alignItems: "center",
-        position: "relative",
-      }}
-    >
-      {props.children}
-      {props.last ? null : <ColumnDivider />}
-    </View>
   );
 }
 

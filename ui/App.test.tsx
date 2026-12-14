@@ -202,6 +202,23 @@ test("switches the theme color from the settings page", async () => {
   expect(dark.viewStyle("id:app-mark")!.backgroundColor).toBe("#c3a6f0ff");
 });
 
+test("shows header-only column dividers that take the accent on hover", async () => {
+  const app = await open("./App.tsx", window);
+  await app.press("label:Services");
+  const header = app.layout("id:colhead-pid")!;
+  const divider = app.layout("id:col-divider-pid")!;
+  expect(Math.round(divider.height)).toBe(Math.round(header.height));
+  expect(app.layout("id:col-divider-group")).toBe(null);
+  expect(app.viewStyle("id:col-divider-pid")!.backgroundColor).toBe("#e3e3e3ff");
+
+  await app.hover("id:colhead-pid");
+  expect(app.viewStyle("id:col-divider-pid")!.backgroundColor).toBe("#ca5010ff");
+  expect(app.viewStyle("id:col-divider-name")!.backgroundColor).toBe("#e3e3e3ff");
+  await app.hover("id:colhead-status");
+  expect(app.viewStyle("id:col-divider-pid")!.backgroundColor).toBe("#e3e3e3ff");
+  expect(app.viewStyle("id:col-divider-status")!.backgroundColor).toBe("#ca5010ff");
+});
+
 test("applies the font settings to every page", async () => {
   const app = await open("./App.tsx", {
     ...window,
