@@ -340,5 +340,11 @@
  "%{0} endpoints": "%{0} points de terminaison",
  "%{0} sessions": "%{0} sessions",
  "%{0} services": "%{0} services",
- "%{0} selected": "%{0} sélectionnés"
+ "%{0} selected": "%{0} sélectionnés",
+ "Performance cores": "Cœurs performants",
+ "Efficiency cores": "Cœurs efficaces",
+ "L1 cache": "Cache L1",
+ "L2 cache": "Cache L2",
+ "L3 cache": "Cache L3",
+ "Physical cores": "Cœurs physiques"
 }

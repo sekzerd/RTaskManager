@@ -459,6 +459,16 @@ impl Actions {
         String::from("{\"ok\":true}")
     }
 
+    /// The CPU's cores, their P/E classes and its caches, as JSON.
+    pub fn cpu_topology() -> String {
+        #[cfg(windows)]
+        {
+            return to_json(&sys::win::cpu_topology());
+        }
+        #[cfg(not(windows))]
+        String::from("{}")
+    }
+
     /// Whether per-process network and boot impact can be read here.
     pub fn elevated_readings() -> bool {
         #[cfg(windows)]

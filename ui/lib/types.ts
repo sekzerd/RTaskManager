@@ -75,6 +75,20 @@ export interface Snapshot {
   handles_total: number;
 }
 
+export interface CpuTopology {
+  physical_cores: number;
+  performance_cores: number;
+  efficiency_cores: number;
+  logical: number;
+  hybrid: boolean;
+  l1_bytes: number;
+  l1_caches: number;
+  l2_bytes: number;
+  l2_caches: number;
+  l3_bytes: number;
+  l3_caches: number;
+}
+
 export interface ServiceItem {
   name: string;
   display: string;

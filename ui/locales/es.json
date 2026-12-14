@@ -340,5 +340,11 @@
  "%{0} endpoints": "%{0} extremos",
  "%{0} sessions": "%{0} sesiones",
  "%{0} services": "%{0} servicios",
- "%{0} selected": "%{0} seleccionados"
+ "%{0} selected": "%{0} seleccionados",
+ "Performance cores": "Núcleos de rendimiento",
+ "Efficiency cores": "Núcleos de eficiencia",
+ "L1 cache": "Caché L1",
+ "L2 cache": "Caché L2",
+ "L3 cache": "Caché L3",
+ "Physical cores": "Núcleos físicos"
 }

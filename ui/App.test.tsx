@@ -31,6 +31,18 @@ test("switches to the performance page", async () => {
   expect(app.texts()).toContain("Memory");
 });
 
+test("shows the CPU's cores and caches on the performance page", async () => {
+  const app = await open("./App.tsx", window);
+  await app.press("label:Performance");
+  const texts = app.texts();
+  expect(texts).toContain("Physical cores");
+  expect(texts).toContain("L1 cache");
+  expect(texts).toContain("L2 cache");
+  expect(texts).toContain("L3 cache");
+  // A real cache size, not the empty placeholder: "16 × 48 KB".
+  expect(texts.some((text) => /\d+ × [\d.]+ [KMG]B/.test(text))).toBe(true);
+});
+
 test("shows the administrator settings", async () => {
   const app = await open("./App.tsx", window);
   await app.press("label:Settings");

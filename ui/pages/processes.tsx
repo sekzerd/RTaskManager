@@ -249,6 +249,21 @@ function buildRows(): RowItem[] {
   return out;
 }
 
+/**
+ * Toggles a group (or selects a process) from anywhere in the row. Every
+ * column carries the same handler, and a repeat within 250 ms is ignored: a
+ * press that reaches both a cell and the row must not undo itself.
+ */
+let lastPress = { key: "", at: 0 };
+
+function pressRow(item: RowItem) {
+  const now = Date.now();
+  if (lastPress.key === item.key && now - lastPress.at < 250) return;
+  lastPress = { key: item.key, at: now };
+  if (item.kind === "app") toggleGroup(item.group);
+  if (item.row) selectedPid.set(item.row.pid);
+}
+
 function toggleGroup(key: string) {
   collapsed.update((list) =>
     list.includes(key) ? list.filter((item) => item !== key) : [...list, key],
@@ -401,10 +416,7 @@ export function ProcessesPage(props: {
       : 0;
     return (
       <View
-        onPress={() => {
-          if (item.kind === "app") toggleGroup(item.group);
-          if (row) selectedPid.set(row.pid);
-        }}
+        onPress={() => pressRow(item)}
         onContextMenu={(event) => popupMenu(event, menuFor(item))}
         style={{
           height: 34,
@@ -423,6 +435,7 @@ export function ProcessesPage(props: {
         hoverStyle={{ backgroundColor: ui().hover }}
       >
         <View
+          onPress={() => pressRow(item)}
           style={{
             flexGrow: 1,
             flexShrink: 1,
@@ -449,6 +462,7 @@ export function ProcessesPage(props: {
               fontSize: 13,
               color: item.kind === "app" ? ui().muted : ui().text,
               numberOfLines: 1,
+              textOverflow: "ellipsis",
               flexShrink: 1,
             }}
           >
@@ -465,10 +479,12 @@ export function ProcessesPage(props: {
         </View>
         <Cell
           width={84}
-          text={item.kind === "app" ? "" : (row?.status ?? "")}
+          text={item.kind === "app" ? "" : tr(row?.status ?? "")}
           muted
+          onPress={() => pressRow(item)}
         />
         <View
+          onPress={() => pressRow(item)}
           style={{
             width: 72,
             height: "100%",
@@ -483,6 +499,7 @@ export function ProcessesPage(props: {
         <Cell
           width={92}
           align="right"
+          onPress={() => pressRow(item)}
           text={bytes(item.sum.mem)}
           background={
             memHeat
@@ -493,18 +510,21 @@ export function ProcessesPage(props: {
         <Cell
           width={88}
           align="right"
+          onPress={() => pressRow(item)}
           text={bytes(item.sum.disk)}
           background={diskHeat ? wash(ui().page, ui().heat, diskHeat) : undefined}
         />
         <Cell
           width={84}
           align="right"
+          onPress={() => pressRow(item)}
           text={rate(item.sum.net)}
           muted={!item.sum.net}
         />
         <Cell
           width={62}
           align="right"
+          onPress={() => pressRow(item)}
           text={item.kind === "app" ? "" : percent(row?.gpu ?? 0)}
           muted
         />

@@ -177,6 +177,29 @@ pub struct ServiceItem {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+/// The CPU's hardware shape: physical cores, split into performance and
+/// efficiency classes on a hybrid part, and the caches behind them.
+pub struct CpuTopology {
+    /// Physical cores (not logical processors).
+    pub physical_cores: usize,
+    /// Cores in the highest-performance class; all of them on a non-hybrid CPU.
+    pub performance_cores: usize,
+    /// Cores slower but cheaper than the performance ones; 0 when not hybrid.
+    pub efficiency_cores: usize,
+    /// Logical processors across every core.
+    pub logical: usize,
+    /// True when the cores fall into more than one efficiency class.
+    pub hybrid: bool,
+    /// Total size of the level's data and unified caches, and how many there are.
+    pub l1_bytes: u64,
+    pub l1_caches: usize,
+    pub l2_bytes: u64,
+    pub l2_caches: usize,
+    pub l3_bytes: u64,
+    pub l3_caches: usize,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct StartupItem {
     pub name: String,
     pub command: String,

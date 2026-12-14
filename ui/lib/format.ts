@@ -78,3 +78,10 @@ export function tileColor(seed: string): string {
   }
   return palette[hash % palette.length];
 }
+
+/** A cache level as CPUs describe it: `48 KB`, or `8 × 48 KB` for 8 caches. */
+export function cacheSize(total: number, count: number): string {
+  if (!total) return "—";
+  const each = count > 0 ? total / count : total;
+  return count > 1 ? `${count} × ${bytes(each)}` : bytes(each);
+}

@@ -234,9 +234,12 @@ export function Cell(props: {
   muted?: boolean;
   strong?: boolean;
   background?: string;
+  /** Some rows take the press on every column, not just the name. */
+  onPress?: () => void;
 }) {
   return (
     <View
+      onPress={props.onPress}
       style={{
         width: props.width > 0 ? props.width : undefined,
         flexGrow: props.width > 0 ? 0 : 1,
@@ -255,7 +258,11 @@ export function Cell(props: {
           fontSize: 13,
           color: props.muted ? ui().muted : ui().text,
           fontWeight: props.strong ? "600" : "400",
+          // One line, cut with "…" when the column is narrower than the text:
+          // a long name never wraps and never pushes its row out of line.
           numberOfLines: 1,
+          textOverflow: "ellipsis",
+          flexShrink: 1,
         }}
       >
         {props.text}
@@ -335,6 +342,8 @@ export function Card(props: {
 
 /** A label-over-value pair, as the detail cards lay them out. */
 export function Field(props: { label: string; value: string }) {
+  // Values truncate instead of wrapping, so a long command line cannot change
+  // a card's height.
   return (
     <View style={{ gap: 2, minWidth: 180, flexGrow: 1 }}>
       <Text style={{ fontSize: 12, color: ui().muted, numberOfLines: 1 }}>
@@ -345,6 +354,8 @@ export function Field(props: { label: string; value: string }) {
           fontSize: 13,
           color: ui().text,
           numberOfLines: 1,
+          textOverflow: "ellipsis",
+          flexShrink: 1,
         }}
       >
         {props.value}

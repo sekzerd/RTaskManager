@@ -3,8 +3,9 @@
 
 import { Canvas, computed, signal, Text, View } from "nsh";
 import type { CanvasRenderingContext2D } from "nsh";
+import { Actions } from "rtaskmanager-native";
 import { Card, Field, GLYPH, Icon, PageHeading } from "../components";
-import { bytes, duration, mhz, percent } from "../lib/format";
+import { bytes, cacheSize, duration, mhz, percent } from "../lib/format";
 import {
   cpuSeries,
   diskSeries,
@@ -14,7 +15,7 @@ import {
   snapshot,
 } from "../lib/state";
 import { ui } from "../lib/theme";
-import type { DiskInfo, NetInfo } from "../lib/types";
+import type { CpuTopology, DiskInfo, NetInfo } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
 type Resource = "CPU" | "Memory" | "Disk" | "Network" | "GPU";
@@ -22,6 +23,42 @@ type Resource = "CPU" | "Memory" | "Disk" | "Network" | "GPU";
 const RESOURCES: Resource[] = ["CPU", "Memory", "Disk", "Network", "GPU"];
 
 const selected = signal<Resource>("CPU");
+
+/** The CPU's hardware shape, read once: it does not change while we run. */
+const topology = signal<CpuTopology>(readTopology());
+
+function readTopology(): CpuTopology {
+  try {
+    const parsed = JSON.parse(Actions.cpuTopology()) as Partial<CpuTopology>;
+    return {
+      physical_cores: parsed.physical_cores ?? 0,
+      performance_cores: parsed.performance_cores ?? 0,
+      efficiency_cores: parsed.efficiency_cores ?? 0,
+      logical: parsed.logical ?? 0,
+      hybrid: parsed.hybrid ?? false,
+      l1_bytes: parsed.l1_bytes ?? 0,
+      l1_caches: parsed.l1_caches ?? 0,
+      l2_bytes: parsed.l2_bytes ?? 0,
+      l2_caches: parsed.l2_caches ?? 0,
+      l3_bytes: parsed.l3_bytes ?? 0,
+      l3_caches: parsed.l3_caches ?? 0,
+    };
+  } catch {
+    return {
+      physical_cores: 0,
+      performance_cores: 0,
+      efficiency_cores: 0,
+      logical: 0,
+      hybrid: false,
+      l1_bytes: 0,
+      l1_caches: 0,
+      l2_bytes: 0,
+      l2_caches: 0,
+      l3_bytes: 0,
+      l3_caches: 0,
+    };
+  }
+}
 
 const GLYPHS: Record<Resource, string> = {
   CPU: GLYPH.cpu,
@@ -247,8 +284,39 @@ export function PerformancePage() {
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
               {selected() === "CPU" ? (
                 <>
-                  <Field label={t("Cores")} value={String(snap().physical_cores || snap().ncpus)} />
+                  <Field
+                    label={t("Physical cores")}
+                    value={String(
+                      topology().physical_cores ||
+                        snap().physical_cores ||
+                        snap().ncpus,
+                    )}
+                  />
+                  {topology().hybrid ? (
+                    <>
+                      <Field
+                        label={t("Performance cores")}
+                        value={String(topology().performance_cores)}
+                      />
+                      <Field
+                        label={t("Efficiency cores")}
+                        value={String(topology().efficiency_cores)}
+                      />
+                    </>
+                  ) : null}
                   <Field label={t("Logical processors")} value={String(snap().ncpus)} />
+                  <Field
+                    label={t("L1 cache")}
+                    value={cacheSize(topology().l1_bytes, topology().l1_caches)}
+                  />
+                  <Field
+                    label={t("L2 cache")}
+                    value={cacheSize(topology().l2_bytes, topology().l2_caches)}
+                  />
+                  <Field
+                    label={t("L3 cache")}
+                    value={cacheSize(topology().l3_bytes, topology().l3_caches)}
+                  />
                   <Field label={t("Speed")} value={mhz(snap().cpu_freq_mhz)} />
                   <Field label={t("Processes")} value={String(snap().procs.length)} />
                   <Field label={t("Threads")} value={String(snap().thread_count)} />

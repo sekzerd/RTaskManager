@@ -114,7 +114,15 @@ export function StartupPage() {
           }}
         >
           <ProcIcon exe={Actions.exeFromCommand(item.command)} name={item.name} />
-          <Text style={{ fontSize: 13, color: ui().text, numberOfLines: 1 }}>
+          <Text
+            style={{
+              fontSize: 13,
+              color: ui().text,
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+              flexShrink: 1,
+            }}
+          >
             {item.name}
           </Text>
         </View>

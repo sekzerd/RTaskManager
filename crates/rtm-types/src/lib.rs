@@ -14,6 +14,6 @@ pub mod version;
 
 pub use error::{Failure, Result};
 pub use model::{
-    AppEntry, ConnInfo, DiskInfo, GpuAdapter, HistoryRange, NetInfo, ProcRow, ServiceItem,
+    AppEntry, CpuTopology, ConnInfo, DiskInfo, GpuAdapter, HistoryRange, NetInfo, ProcRow, ServiceItem,
     SessionInfo, Snapshot, StartupItem, strip_exe_suffix,
 };

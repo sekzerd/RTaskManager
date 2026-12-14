@@ -340,5 +340,11 @@
  "%{0} endpoints": "엔드포인트 %{0}개",
  "%{0} sessions": "세션 %{0}개",
  "%{0} services": "서비스 %{0}개",
- "%{0} selected": "%{0}개 선택됨"
+ "%{0} selected": "%{0}개 선택됨",
+ "Performance cores": "고성능 코어",
+ "Efficiency cores": "고효율 코어",
+ "L1 cache": "L1 캐시",
+ "L2 cache": "L2 캐시",
+ "L3 cache": "L3 캐시",
+ "Physical cores": "물리 코어"
 }

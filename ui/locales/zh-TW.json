@@ -340,5 +340,11 @@
  "%{0} endpoints": "%{0} 個端點",
  "%{0} sessions": "%{0} 個工作階段",
  "%{0} services": "%{0} 個服務",
- "%{0} selected": "已選取 %{0} 項"
+ "%{0} selected": "已選取 %{0} 項",
+ "Performance cores": "效能核心",
+ "Efficiency cores": "效率核心",
+ "L1 cache": "L1 快取",
+ "L2 cache": "L2 快取",
+ "L3 cache": "L3 快取",
+ "Physical cores": "實體核心"
 }

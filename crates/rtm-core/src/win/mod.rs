@@ -12,6 +12,7 @@
 //! the UI can surface a problem without the agent panicking.
 
 mod connections;
+mod cpu;
 mod elevate;
 mod fileinfo;
 mod gpu;
@@ -28,6 +29,7 @@ mod update;
 mod window;
 
 pub use connections::list_connections;
+pub use cpu::cpu_topology;
 pub use elevate::{is_elevated, restart_elevated, set_starts_elevated, starts_elevated};
 pub use fileinfo::file_publisher;
 pub use gpu::gpu_adapters;

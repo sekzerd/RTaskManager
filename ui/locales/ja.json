@@ -340,5 +340,11 @@
  "%{0} endpoints": "%{0} 個のエンドポイント",
  "%{0} sessions": "%{0} 個のセッション",
  "%{0} services": "%{0} 個のサービス",
- "%{0} selected": "%{0} 個を選択"
+ "%{0} selected": "%{0} 個を選択",
+ "Performance cores": "高性能コア",
+ "Efficiency cores": "高効率コア",
+ "L1 cache": "L1 キャッシュ",
+ "L2 cache": "L2 キャッシュ",
+ "L3 cache": "L3 キャッシュ",
+ "Physical cores": "物理コア"
 }
