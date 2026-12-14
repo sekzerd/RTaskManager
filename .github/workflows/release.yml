@@ -127,15 +127,19 @@ jobs:
         run: |
           $version = "${{ github.ref_name }}".TrimStart('v')
           $rsfxDir = Join-Path $env:RUNNER_TEMP "rsfx"
-          $zip = Join-Path $env:RUNNER_TEMP "rSFX-v0.1.1-win64.zip"
-          Invoke-WebRequest -Uri "https://github.com/sekzerd/rSFX/releases/download/v0.1.1/rSFX-v0.1.1-win64.zip" -OutFile $zip
+          $zip = Join-Path $env:RUNNER_TEMP "rSFX-v0.1.2-win64.zip"
+          Invoke-WebRequest -Uri "https://github.com/sekzerd/rSFX/releases/download/v0.1.2/rSFX-v0.1.2-win64.zip" -OutFile $zip
           Expand-Archive -Path $zip -DestinationPath $rsfxDir -Force
           $tool = Get-ChildItem $rsfxDir -Recurse -Filter "rsfx-tool.exe" | Select-Object -First 1
           if (-not $tool) {
             Write-Error "rSFX package did not contain rsfx-tool.exe"
             exit 1
           }
-          $stub = Join-Path $tool.DirectoryName "rsfx.exe"
+          $guiStub = Join-Path $tool.DirectoryName "rsfx-gui.exe"
+          if (-not (Test-Path $guiStub)) {
+            Write-Error "rSFX package did not contain rsfx-gui.exe"
+            exit 1
+          }
           $cfg = Join-Path $env:RUNNER_TEMP "rsfx.ini"
           @"
           [app]
@@ -149,7 +153,7 @@ jobs:
           prompt = false
           "@ | Set-Content -Path $cfg -Encoding utf8
           $single = "RTaskManager-$version-single.exe"
-          & $tool.FullName -c $cfg -dir ".nsh/out/RTaskManager" -o $single --stub $stub
+          & $tool.FullName -c $cfg -dir ".nsh/out/RTaskManager" -o $single --gui
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path $single)) {
             Write-Error "rSFX did not write $single"
