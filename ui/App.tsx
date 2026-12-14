@@ -2,7 +2,7 @@
 // rail, the page switch and the overlays. Data comes from the Rust sampler
 // through `lib/state`; nothing here touches the system directly.
 
-import { mount, setColorScheme, signal, Text, View, Scroll } from "nsh";
+import { createMotion, mount, setColorScheme, signal, Text, View, Scroll } from "nsh";
 import { Window, titleBar } from "nsh/desktop";
 import { Input } from "nsh/base";
 import { Actions } from "rtaskmanager-native";
@@ -104,6 +104,7 @@ function Rail() {
         backgroundColor: ui().shell,
         borderRightWidth: 1,
         borderColor: ui().border,
+        opacity: railExpanded() ? 0 : 1,
       }}
     >
       <View
@@ -131,13 +132,13 @@ function Rail() {
   );
 }
 
+/**
+ * The rail, opened: the same rows at the same heights and gaps, so every icon
+ * keeps its y and only slides right, with the labels taking the room the panel
+ * grows into. The motion is `fadeInLeft`, which is exactly that movement.
+ */
 function RailOverlay() {
-  const entries = navItems().concat([
-    { id: "settings" as PageId, label: t("Settings"), glyph: GLYPH.settings },
-  ]);
-  // The same geometry as the collapsed rail: a 40 px header, then 44 px rows
-  // with 2 px gaps and a 44 px icon column inset by 6 — so opening the flyout
-  // grows the rail to the right and no icon moves.
+  const motion = createMotion({ enter: "fadeInLeft", duration: 220 });
   return (
     <View
       testID="rail-overlay"
@@ -147,15 +148,19 @@ function RailOverlay() {
         top: 52,
         bottom: 0,
         width: 300,
+        paddingTop: 8,
+        paddingBottom: 8,
+        gap: 2,
         backgroundColor: ui().shell,
         borderRightWidth: 1,
         borderColor: ui().border,
-        paddingTop: 8,
+        ...motion.style,
       }}
     >
       <View style={{ height: 40, flexDirection: "row", alignItems: "center" }}>
         <View
           role="button"
+          testID="rail-close"
           accessibilityLabel={t("Close")}
           onPress={() => railExpanded.set(false)}
           style={{
@@ -172,56 +177,54 @@ function RailOverlay() {
         </View>
         <Text
           style={{
+            marginLeft: 10,
             fontSize: 13,
             fontWeight: "600",
             color: ui().text,
-            marginLeft: 8,
           }}
         >
           RTaskManager
         </Text>
       </View>
-      <Scroll style={{ flex: 1 }} contentStyle={{ paddingTop: 2, gap: 2 }}>
-        {entries.map((item) => {
-          return (
-            <View
-              role="button"
-              testID={`overlay-${item.id}`}
-              accessibilityState={{ selected: page() === item.id }}
-              onPress={() => {
-                page.set(item.id);
-                railExpanded.set(false);
-              }}
-              style={{
-                height: 44,
-                marginLeft: 6,
-                marginRight: 6,
-                borderRadius: 6,
-                flexDirection: "row",
-                alignItems: "center",
-                backgroundColor:
-                  page() === item.id ? ui().subtle : "transparent",
-              }}
-              hoverStyle={{ backgroundColor: ui().hover }}
-            >
-              <View
-                style={{
-                  width: 44,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Icon
-                  glyph={item.glyph}
-                  size={18}
-                  color={page() === item.id ? ui().railActive : ui().muted}
-                />
-              </View>
-              <Text style={{ fontSize: 13, color: ui().text }}>{item.label}</Text>
-            </View>
-          );
-        })}
-      </Scroll>
+      {navItems().map((item) => (
+        <OverlayItem id={item.id} label={item.label} glyph={item.glyph} />
+      ))}
+      <View style={{ flex: 1 }} />
+      <OverlayItem id="settings" label={t("Settings")} glyph={GLYPH.settings} />
+    </View>
+  );
+}
+
+/** One row of the opened rail: the rail's 44 px row, widened for its label. */
+function OverlayItem(props: { id: PageId; label: string; glyph: string }) {
+  return (
+    <View
+      role="button"
+      testID={`overlay-${props.id}`}
+      accessibilityState={{ selected: page() === props.id }}
+      onPress={() => {
+        page.set(props.id);
+        railExpanded.set(false);
+      }}
+      style={{
+        height: 44,
+        marginLeft: 6,
+        marginRight: 6,
+        borderRadius: 6,
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: page() === props.id ? ui().subtle : "transparent",
+      }}
+      hoverStyle={{ backgroundColor: ui().hover }}
+    >
+      <View style={{ width: 44, alignItems: "center", justifyContent: "center" }}>
+        <Icon
+          glyph={props.glyph}
+          size={18}
+          color={page() === props.id ? ui().railActive : ui().muted}
+        />
+      </View>
+      <Text style={{ fontSize: 13, color: ui().text }}>{props.label}</Text>
     </View>
   );
 }

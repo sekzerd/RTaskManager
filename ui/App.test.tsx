@@ -63,16 +63,33 @@ test("has no details pane under the process table", async () => {
   expect(app.layout("id:details-bar")).toBe(null);
 });
 
-test("opens the sidebar in line with the rail and closes on the page", async () => {
+test("opens the sidebar without moving any icon vertically", async () => {
   const app = await open("./App.tsx", window);
-  const rail = app.layout("id:rail-performance");
-  expect(rail).not.toBe(null);
+  const ids = [
+    "processes",
+    "performance",
+    "apphistory",
+    "startup",
+    "users",
+    "services",
+    "connections",
+    "details",
+    "settings",
+  ];
+  const rail = ids.map((id) => app.layout(`id:rail-${id}`));
+  expect(rail.every((box) => box !== null)).toBe(true);
+
   await app.press("id:rail-toggle");
-  const overlay = app.layout("id:overlay-performance");
-  expect(overlay).not.toBe(null);
-  expect(overlay!.x).toBe(rail!.x);
-  expect(overlay!.y).toBe(rail!.y);
-  expect(overlay!.height).toBe(rail!.height);
+  expect(app.layout("id:rail-overlay")).not.toBe(null);
+
+  ids.forEach((id, index) => {
+    const open = app.layout(`id:overlay-${id}`);
+    expect(open).not.toBe(null);
+    // The row keeps its place: only the panel (and so the label) grows right.
+    expect(open!.y).toBe(rail[index]!.y);
+    expect(open!.height).toBe(rail[index]!.height);
+  });
+
   await app.press("id:rail-backdrop");
   expect(app.layout("id:rail-overlay")).toBe(null);
 });
