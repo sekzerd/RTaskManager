@@ -18,7 +18,15 @@ import {
 } from "../components";
 import { bytes, percent } from "../lib/format";
 import { act, searchQuery, sessions, snapshot } from "../lib/state";
-import { bodyWeight, fs, tracking, ui, uiFont } from "../lib/theme";
+import {
+  bodyWeight,
+  COLOR_MOTION,
+  fs,
+  motion,
+  tracking,
+  ui,
+  uiFont,
+} from "../lib/theme";
 import { t, tr } from "../lib/i18n";
 
 interface UserRow {
@@ -186,6 +194,7 @@ export function UsersPage() {
           backgroundColor: ui().page,
           borderBottomWidth: 1,
           borderColor: ui().border,
+          ...motion(120, COLOR_MOTION),
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >

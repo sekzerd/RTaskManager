@@ -19,7 +19,7 @@ import {
   type Column,
 } from "../components";
 import { act, searchQuery, services } from "../lib/state";
-import { ui } from "../lib/theme";
+import { COLOR_MOTION, motion, ui } from "../lib/theme";
 import type { ServiceItem } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
@@ -147,6 +147,7 @@ export function ServicesPage() {
           backgroundColor: active ? ui().selected : ui().page,
           borderBottomWidth: 1,
           borderColor: ui().border,
+          ...motion(120, COLOR_MOTION),
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >

@@ -19,7 +19,15 @@ import {
   type Column,
 } from "../components";
 import { act, searchQuery, startup } from "../lib/state";
-import { bodyWeight, fs, tracking, ui, uiFont } from "../lib/theme";
+import {
+  bodyWeight,
+  COLOR_MOTION,
+  fs,
+  motion,
+  tracking,
+  ui,
+  uiFont,
+} from "../lib/theme";
 import type { StartupItem } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
@@ -194,6 +202,7 @@ export function StartupPage() {
           backgroundColor: active ? ui().selected : ui().page,
           borderBottomWidth: 1,
           borderColor: ui().border,
+          ...motion(120, COLOR_MOTION),
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >

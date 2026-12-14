@@ -2,10 +2,20 @@
 // header band, rows and cells, cards, toolbar buttons and the icon font.
 
 import { Menu } from "nsh/desktop";
-import { Image, Overlay, Scroll, Storage, signal, Text, View } from "nsh";
+import { createMotion, Image, Overlay, Scroll, Storage, signal, Text, View } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import type { Bounds, JSX, ViewRef } from "nsh";
-import { bodyWeight, FONT_ICON, fs, tracking, ui, uiFont } from "./lib/theme";
+import {
+  animationsEnabled,
+  bodyWeight,
+  COLOR_MOTION,
+  FONT_ICON,
+  fs,
+  motion,
+  tracking,
+  ui,
+  uiFont,
+} from "./lib/theme";
 import { tileColor } from "./lib/format";
 import { exeIcon } from "./lib/state";
 import type { ContextMenuEvent } from "nsh";
@@ -21,6 +31,7 @@ export function Icon(props: { glyph: string; size?: number; color?: string }) {
         fontWeight: "normal",
         letterSpacing: 0,
         color: props.color ?? ui().muted,
+        ...motion(160, COLOR_MOTION),
       }}
     >
       {props.glyph}
@@ -121,6 +132,7 @@ export function ToolButton(props: {
         borderWidth: props.primary ? 0 : 1,
         borderColor: ui().border,
         opacity: props.disabled ? 0.45 : 1,
+        ...motion(140),
       }}
       hoverStyle={{ backgroundColor: props.primary ? ui().accent : ui().hover }}
       activeStyle={{ opacity: 0.7 }}
@@ -529,6 +541,7 @@ export function TableHead(props: {
               paddingLeft: 4,
               paddingRight: 8,
               position: "relative",
+              ...motion(140, COLOR_MOTION),
             }}
             hoverStyle={{ opacity: 0.75 }}
           >
@@ -728,6 +741,7 @@ export function ColumnDivider(props: {
         bottom: 0,
         width: 1,
         backgroundColor: props.hovered?.() ? ui().accent : ui().border,
+        ...motion(140),
       }}
     />
   );
@@ -979,6 +993,7 @@ export function Bar(props: { ratio: number }) {
           width: `${Math.max(2, ratio * 100)}%`,
           borderRadius: 3,
           backgroundColor: ratio > 0.9 ? ui().danger : ui().accent,
+          ...motion(320),
         }}
       />
     </View>
@@ -987,6 +1002,9 @@ export function Bar(props: { ratio: number }) {
 
 /** A toast pinned to the bottom of the window. */
 export function Toast(props: { text: string; error: boolean }) {
+  const enter = createMotion(
+    animationsEnabled() ? { enter: "fadeInUp", duration: 180 } : {},
+  );
   return (
     <View
       style={{
@@ -1001,6 +1019,7 @@ export function Toast(props: { text: string; error: boolean }) {
         backgroundColor: ui().dark ? "#3A3A3A" : "#2B2B2B",
         borderWidth: 1,
         borderColor: props.error ? ui().danger : ui().border,
+        ...enter.style,
       }}
     >
       <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: "#FFFFFF" }}>{props.text}</Text>

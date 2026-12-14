@@ -4,7 +4,7 @@
 // choice among `THEME_COLORS`; selection and heat are mixed from it so every
 // page follows the same one color.
 
-import { colorScheme, signal } from "nsh";
+import { colorScheme, reduceMotion, signal } from "nsh";
 
 export interface Palette {
   dark: boolean;
@@ -92,6 +92,32 @@ export const THEME_COLORS: ThemeColorOption[] = [
 
 /** The accent the window draws with; Settings owns and persists it. */
 export const themeColor = signal<ThemeColor>("orange");
+
+/* ---------------------------------------------------------------- motion */
+
+/** Whether hover, state changes and movement animate; Settings owns it. */
+export const animationsEnabled = signal(true);
+
+export function setAnimations(enabled: boolean) {
+  animationsEnabled.set(enabled);
+}
+
+/**
+ * Transition styles shared by every interactive view: colour, opacity,
+ * borders and transforms ease when their state changes. Empty when the
+ * user turned animations off (or Windows asks for reduced motion).
+ */
+export function motion(ms = 160, property = "all") {
+  if (!animationsEnabled() || reduceMotion()) return {};
+  return {
+    transitionProperty: property,
+    transitionDuration: `${ms}ms` as `${number}ms`,
+    transitionTimingFunction: "ease-out" as const,
+  };
+}
+
+/** The colour-changing properties only, for cells whose width must follow a drag directly. */
+export const COLOR_MOTION = "background-color, border-color, color, opacity";
 
 /* ---------------------------------------------------------------- typography */
 

@@ -20,7 +20,15 @@ import {
 } from "../components";
 import { cpuTime, bytes } from "../lib/format";
 import { act, history, searchQuery } from "../lib/state";
-import { bodyWeight, fs, tracking, ui, uiFont } from "../lib/theme";
+import {
+  bodyWeight,
+  COLOR_MOTION,
+  fs,
+  motion,
+  tracking,
+  ui,
+  uiFont,
+} from "../lib/theme";
 import type { AppEntry } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
@@ -141,6 +149,7 @@ export function AppHistoryPage(props: {
           backgroundColor: active ? ui().selected : ui().page,
           borderBottomWidth: 1,
           borderColor: ui().border,
+          ...motion(120, COLOR_MOTION),
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >
@@ -178,6 +187,7 @@ export function AppHistoryPage(props: {
                   alignItems: "center",
                   justifyContent: "center",
                   backgroundColor: active ? ui().accent : "transparent",
+                  ...motion(140),
                 }}
                 hoverStyle={{
                   backgroundColor: active ? ui().accent : ui().hover,

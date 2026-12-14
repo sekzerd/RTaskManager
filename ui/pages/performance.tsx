@@ -16,7 +16,15 @@ import {
   netSeries,
   snapshot,
 } from "../lib/state";
-import { bodyWeight, fs, tracking, ui, uiFont } from "../lib/theme";
+import {
+  bodyWeight,
+  COLOR_MOTION,
+  fs,
+  motion,
+  tracking,
+  ui,
+  uiFont,
+} from "../lib/theme";
 import type { CpuTopology, DiskInfo, NetInfo } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
@@ -201,6 +209,7 @@ function ResourceRow(props: { resource: Resource }) {
         borderLeftWidth: 3,
         borderColor:
           selected() === props.resource ? ui().railActive : "transparent",
+        ...motion(160, COLOR_MOTION),
       }}
       hoverStyle={{ backgroundColor: ui().hover }}
     >

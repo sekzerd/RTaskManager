@@ -2,7 +2,7 @@
 // rail, the page switch and the overlays. Data comes from the Rust sampler
 // through `lib/state`; nothing here touches the system directly.
 
-import { createMotion, mount, setColorScheme, signal, Text, View, Scroll } from "nsh";
+import { createMotion, effect, mount, setColorScheme, signal, Text, View, Scroll } from "nsh";
 import { Window, titleBar } from "nsh/desktop";
 import { Input } from "nsh/base";
 import { Actions } from "rtaskmanager-native";
@@ -16,7 +16,16 @@ import {
   toastText,
 } from "./lib/state";
 import { detailsPid, openDetails, page, type PageId } from "./lib/nav";
-import { bodyWeight, displayFont, fs, tracking, ui, uiFont } from "./lib/theme";
+import {
+  animationsEnabled,
+  bodyWeight,
+  displayFont,
+  fs,
+  motion,
+  tracking,
+  ui,
+  uiFont,
+} from "./lib/theme";
 import { AppHistoryPage } from "./pages/apphistory";
 import { ConnectionsPage } from "./pages/connections";
 import { DetailsPage } from "./pages/details";
@@ -80,6 +89,7 @@ function RailItem(props: { id: PageId; label: string; glyph: string }) {
         justifyContent: "center",
         backgroundColor: page() === props.id ? ui().subtle : "transparent",
         borderLeftWidth: 0,
+        ...motion(160),
       }}
       hoverStyle={{ backgroundColor: ui().hover }}
     >
@@ -105,6 +115,7 @@ function Rail() {
         borderRightWidth: 1,
         borderColor: ui().border,
         opacity: railExpanded() ? 0 : 1,
+        ...motion(160),
       }}
     >
       <View
@@ -118,6 +129,7 @@ function Rail() {
           borderRadius: 6,
           alignItems: "center",
           justifyContent: "center",
+          ...motion(140),
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >
@@ -138,7 +150,9 @@ function Rail() {
  * grows into. The motion is `fadeInLeft`, which is exactly that movement.
  */
 function RailOverlay() {
-  const motion = createMotion({ enter: "fadeInLeft", duration: 220 });
+  const slide = createMotion(
+    animationsEnabled() ? { enter: "fadeInLeft", duration: 220 } : {},
+  );
   return (
     <View
       testID="rail-overlay"
@@ -154,7 +168,7 @@ function RailOverlay() {
         backgroundColor: ui().shell,
         borderRightWidth: 1,
         borderColor: ui().border,
-        ...motion.style,
+        ...slide.style,
       }}
     >
       <View style={{ height: 40, flexDirection: "row", alignItems: "center" }}>
@@ -170,6 +184,7 @@ function RailOverlay() {
             borderRadius: 6,
             alignItems: "center",
             justifyContent: "center",
+            ...motion(140),
           }}
           hoverStyle={{ backgroundColor: ui().hover }}
         >
@@ -214,6 +229,7 @@ function OverlayItem(props: { id: PageId; label: string; glyph: string }) {
         flexDirection: "row",
         alignItems: "center",
         backgroundColor: page() === props.id ? ui().subtle : "transparent",
+        ...motion(160),
       }}
       hoverStyle={{ backgroundColor: ui().hover }}
     >
@@ -290,7 +306,9 @@ function TitleBar() {
           alignItems: "center",
           paddingLeft: 8,
           gap: 6,
+          ...motion(160),
         }}
+        focusWithinStyle={{ borderColor: ui().accent }}
       >
         <Icon glyph={GLYPH.search} size={13} color={ui().muted} />
         <Input
@@ -315,7 +333,7 @@ function TitleBar() {
         testID="titlebar-action"
         tooltip={t("Run new task")}
         onPress={() => runTaskOpen.set(true)}
-        style={{ width: 32, height: 32, borderRadius: 5, alignItems: "center", justifyContent: "center" }}
+        style={{ width: 32, height: 32, borderRadius: 5, alignItems: "center", justifyContent: "center", ...motion(140) }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >
         <Icon glyph={GLYPH.plus} size={16} color={ui().muted} />
@@ -326,6 +344,12 @@ function TitleBar() {
 
 function RunTaskDialog() {
   if (!runTaskOpen()) return null;
+  const fade = createMotion(
+    animationsEnabled() ? { enter: "fadeIn", duration: 140 } : {},
+  );
+  const pop = createMotion(
+    animationsEnabled() ? { enter: "zoomIn", duration: 160 } : {},
+  );
   return (
     <View
       style={{
@@ -337,6 +361,7 @@ function RunTaskDialog() {
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: ui().dark ? "#00000066" : "#00000033",
+        ...fade.style,
       }}
     >
       <View
@@ -348,6 +373,7 @@ function RunTaskDialog() {
           borderColor: ui().border,
           padding: 20,
           gap: 14,
+          ...pop.style,
         }}
       >
         <Text style={{ fontFamily: uiFont(), letterSpacing: tracking(), fontSize: fs(20), fontWeight: "600", color: ui().text }}>
@@ -372,13 +398,15 @@ function RunTaskDialog() {
             fontWeight: bodyWeight(),
             letterSpacing: tracking(),
             color: ui().text,
+            ...motion(140),
           }}
+          focusStyle={{ borderColor: ui().accent }}
         />
         <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
           <View
             role="button"
             onPress={() => runTaskOpen.set(false)}
-            style={{ height: 32, paddingLeft: 16, paddingRight: 16, borderRadius: 5, borderWidth: 1, borderColor: ui().border, alignItems: "center", justifyContent: "center" }}
+            style={{ height: 32, paddingLeft: 16, paddingRight: 16, borderRadius: 5, borderWidth: 1, borderColor: ui().border, alignItems: "center", justifyContent: "center", ...motion(140) }}
             hoverStyle={{ backgroundColor: ui().hover }}
           >
             <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text }}>{t("Cancel")}</Text>
@@ -386,7 +414,7 @@ function RunTaskDialog() {
           <View
             role="button"
             onPress={() => runTask()}
-            style={{ height: 32, paddingLeft: 16, paddingRight: 16, borderRadius: 5, backgroundColor: ui().accent, alignItems: "center", justifyContent: "center" }}
+            style={{ height: 32, paddingLeft: 16, paddingRight: 16, borderRadius: 5, backgroundColor: ui().accent, alignItems: "center", justifyContent: "center", ...motion(140) }}
             hoverStyle={{ opacity: 0.9 }}
           >
             <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().accentText }}>OK</Text>
@@ -397,18 +425,28 @@ function RunTaskDialog() {
   );
 }
 
+const pageFade = createMotion();
+let lastPage: PageId | "" = "";
+
 export function App() {
   applyAppearance();
   if (!booted) {
     booted = true;
     page.set(settings().startPage);
   }
+  effect(() => {
+    const current = page();
+    if (lastPage && current !== lastPage && animationsEnabled()) {
+      pageFade.play("fadeIn", { duration: 160 });
+    }
+    lastPage = current;
+  });
   return (
     <View style={{ flex: 1, backgroundColor: ui().page, flexDirection: "column" }}>
       <TitleBar />
       <View style={{ flex: 1, flexDirection: "row", minWidth: 0 }}>
         <Rail />
-        <View style={{ flex: 1, minWidth: 0, backgroundColor: ui().page }}>
+        <View style={{ flex: 1, minWidth: 0, backgroundColor: ui().page, ...pageFade.style }}>
           {page() === "performance" ? (
             <PerformancePage />
           ) : page() === "details" ? (

@@ -306,6 +306,23 @@ test("changes the font settings from the settings page", async () => {
   expect(String(app.spanStyle(`text:${row} >> nth=0`).fontFamily ?? "")).toContain("Arial");
 });
 
+test("toggles animations in settings, on by default", async () => {
+  const app = await open("./App.tsx", window);
+  await app.press("label:Settings");
+  expect(app.texts()).toContain("Animations");
+  expect(app.accessibility("id:animations-toggle")!.checked).toBe("true");
+  await app.press("id:animations-toggle");
+  expect(app.accessibility("id:animations-toggle")!.checked).toBe("false");
+  expect(app.storage()["settings"]).toContain('"animations":false');
+
+  const reopened = await open("./App.tsx", {
+    ...window,
+    storage: { settings: JSON.stringify({ animations: false }) },
+  });
+  await reopened.press("label:Settings");
+  expect(reopened.accessibility("id:animations-toggle")!.checked).toBe("false");
+});
+
 test("scrolls wide tables sideways and keeps columns apart", async () => {
   const app = await open("./App.tsx", { ...window, width: 640, height: 620 });
 

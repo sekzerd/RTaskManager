@@ -23,7 +23,16 @@ import {
 } from "../components";
 import { bytes, percent, rate } from "../lib/format";
 import { act, searchQuery, snapshot } from "../lib/state";
-import { bodyWeight, fs, tracking, ui, uiFont, wash } from "../lib/theme";
+import {
+  bodyWeight,
+  COLOR_MOTION,
+  fs,
+  motion,
+  tracking,
+  ui,
+  uiFont,
+  wash,
+} from "../lib/theme";
 import type { ProcRow } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
@@ -565,6 +574,7 @@ export function ProcessesPage(props: {
               : ui().page,
           borderBottomWidth: 1,
           borderColor: ui().border,
+          ...motion(120, COLOR_MOTION),
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >

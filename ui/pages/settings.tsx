@@ -36,6 +36,8 @@ import {
   setFontWeight,
   setFontWidth,
   setThemeColor,
+  setAnimations,
+  motion,
   THEME_COLORS,
   type ThemeColor,
   ui,
@@ -56,6 +58,8 @@ export interface AppSettings {
   replaceTaskManager: boolean;
   /** A language tag, or `null` to follow Windows. */
   language: string | null;
+  /** Fade hover and state changes, and animate movement. */
+  animations: boolean;
 }
 
 const DEFAULTS: AppSettings = {
@@ -69,6 +73,7 @@ const DEFAULTS: AppSettings = {
   interval: 1000,
   replaceTaskManager: false,
   language: null,
+  animations: true,
 };
 
 const KEY = "settings";
@@ -101,6 +106,7 @@ void Storage.getItem(KEY)
     stored.fontSize = clampFontSize(stored.fontSize);
     if (!isFontWeight(stored.fontWeight)) stored.fontWeight = 400;
     if (!isFontWidth(stored.fontWidth)) stored.fontWidth = "standard";
+    if (typeof stored.animations !== "boolean") stored.animations = true;
     settings.set(stored);
     apply();
   })
@@ -247,6 +253,7 @@ function Segmented<T extends string | number>(props: {
             justifyContent: "center",
             backgroundColor:
               props.value === option.value ? ui().accent : ui().page,
+            ...motion(140),
           }}
           hoverStyle={{
             backgroundColor:
@@ -270,11 +277,13 @@ function Segmented<T extends string | number>(props: {
 function Toggle(props: {
   value: boolean;
   disabled?: boolean;
+  testID?: string;
   onChange: (value: boolean) => void;
 }) {
   return (
     <View
       role="switch"
+      testID={props.testID}
       accessibilityState={{ checked: props.value, disabled: props.disabled }}
       onPress={() => !props.disabled && props.onChange(!props.value)}
       style={{
@@ -284,9 +293,10 @@ function Toggle(props: {
         padding: 2,
         flexDirection: "row",
         alignItems: "center",
-        justifyContent: props.value ? "flex-end" : "flex-start",
+        justifyContent: "flex-start",
         backgroundColor: props.value ? ui().accent : ui().border,
         opacity: props.disabled ? 0.5 : 1,
+        ...motion(180),
       }}
     >
       <View
@@ -295,6 +305,8 @@ function Toggle(props: {
           height: 20,
           borderRadius: 10,
           backgroundColor: props.value ? ui().accentText : ui().page,
+          translate: props.value ? [20, 0] : [0, 0],
+          ...motion(180),
         }}
       />
     </View>
@@ -323,6 +335,7 @@ function Button(props: {
         borderWidth: props.primary ? 0 : 1,
         borderColor: ui().border,
         opacity: props.disabled ? 0.45 : 1,
+        ...motion(140),
       }}
       hoverStyle={{
         backgroundColor: props.primary ? ui().accent : ui().hover,
@@ -364,6 +377,7 @@ function ThemeColorPicker() {
               justifyContent: "center",
               borderWidth: 2,
               borderColor: active ? ui().text : "transparent",
+              ...motion(140),
             }}
             hoverStyle={{ opacity: 0.8 }}
           >
@@ -424,6 +438,7 @@ function LanguagePicker() {
               paddingRight: 10,
               borderRadius: 4,
               backgroundColor: active ? ui().subtle : "transparent",
+              ...motion(120),
             }}
             hoverStyle={{ backgroundColor: ui().hover }}
           >
@@ -470,6 +485,7 @@ function LanguagePicker() {
             borderWidth: 1,
             borderColor: ui().border,
             backgroundColor: ui().page,
+            ...motion(140),
           }}
           hoverStyle={{ backgroundColor: ui().hover }}
         >
@@ -517,6 +533,7 @@ function FontPicker() {
               paddingRight: 10,
               borderRadius: 4,
               backgroundColor: active ? ui().subtle : "transparent",
+              ...motion(120),
             }}
             hoverStyle={{ backgroundColor: ui().hover }}
           >
@@ -560,6 +577,7 @@ function FontPicker() {
             borderWidth: 1,
             borderColor: ui().border,
             backgroundColor: ui().page,
+            ...motion(140),
           }}
           hoverStyle={{ backgroundColor: ui().hover }}
         >
@@ -612,6 +630,7 @@ function FontWeightPicker() {
               paddingRight: 10,
               borderRadius: 4,
               backgroundColor: active ? ui().subtle : "transparent",
+              ...motion(120),
             }}
             hoverStyle={{ backgroundColor: ui().hover }}
           >
@@ -653,6 +672,7 @@ function FontWeightPicker() {
             borderWidth: 1,
             borderColor: ui().border,
             backgroundColor: ui().page,
+            ...motion(140),
           }}
           hoverStyle={{ backgroundColor: ui().hover }}
         >
@@ -692,6 +712,7 @@ function StepButton(props: {
         alignItems: "center",
         justifyContent: "center",
         opacity: props.disabled ? 0.35 : 1,
+        ...motion(120),
       }}
       hoverStyle={{ backgroundColor: ui().hover }}
     >
@@ -777,6 +798,16 @@ export function SettingsPage() {
             caption={t("Apply a color to the whole interface")}
           >
             <ThemeColorPicker />
+          </Row>
+          <Row
+            label={t("Animations")}
+            caption={t("Animate the navigation flyout, page changes and notifications")}
+          >
+            <Toggle
+              testID="animations-toggle"
+              value={settings().animations}
+              onChange={(animations) => update({ animations })}
+            />
           </Row>
           <Row
             label={t("Language")}
