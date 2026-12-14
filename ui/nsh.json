@@ -3,6 +3,7 @@
   "id": "com.sekzerd.rtaskmanager",
   "version": "0.2.3",
   "build": 1,
+  "icon": "icon.png",
   "appearance": "system",
   "dependencies": {
     "rtaskmanager-native": {
