@@ -13,7 +13,7 @@
 
 use std::io::{BufRead, Write};
 
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::error::Failure;
 use crate::model::{
@@ -36,16 +36,24 @@ pub enum Request {
     /// One immediate sample, regardless of the interval.
     Snapshot,
     /// Stop or resume the periodic snapshot stream.
-    SetPaused { paused: bool },
+    SetPaused {
+        paused: bool,
+    },
     /// Sampling period in milliseconds.
-    SetInterval { ms: u64 },
+    SetInterval {
+        ms: u64,
+    },
     Startup,
     Services,
     Connections,
     Sessions,
-    AppHistory { range: HistoryRange },
+    AppHistory {
+        range: HistoryRange,
+    },
     /// Shell icons for executables the UI has not seen yet.
-    Icons { exes: Vec<String> },
+    Icons {
+        exes: Vec<String>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -286,9 +294,7 @@ pub fn write_msg<W: Write, T: Serialize>(writer: &mut W, message: &T) -> std::io
 }
 
 /// Read one frame; `Ok(None)` means the peer closed the connection.
-pub fn read_msg<R: BufRead, T: DeserializeOwned>(
-    reader: &mut R,
-) -> std::io::Result<Option<T>> {
+pub fn read_msg<R: BufRead, T: DeserializeOwned>(reader: &mut R) -> std::io::Result<Option<T>> {
     let mut line = String::new();
     loop {
         line.clear();
@@ -311,7 +317,10 @@ mod tests {
     #[test]
     fn ready_line_round_trips() {
         let line = ready_line(50123, "abc123");
-        assert_eq!(parse_ready(line.trim()), Some((50123, "abc123".to_string())));
+        assert_eq!(
+            parse_ready(line.trim()),
+            Some((50123, "abc123".to_string()))
+        );
         assert_eq!(parse_ready("something else"), None);
         assert_eq!(parse_ready("READY not-a-port tok"), None);
     }
@@ -338,11 +347,7 @@ mod tests {
     #[test]
     fn list_events_decode() {
         let mut buffer: Vec<u8> = Vec::new();
-        write_msg(
-            &mut buffer,
-            &Event::ServiceList { items: Vec::new() },
-        )
-        .unwrap();
+        write_msg(&mut buffer, &Event::ServiceList { items: Vec::new() }).unwrap();
         let back: Event = read_msg(&mut buffer.as_slice()).unwrap().unwrap();
         assert!(matches!(back, Event::ServiceList { items } if items.is_empty()));
     }

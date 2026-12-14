@@ -83,8 +83,7 @@ pub fn show_properties(path: &str) -> Result<()> {
         ..Default::default()
     };
     unsafe {
-        ShellExecuteExW(&mut info)
-            .map_err(|e| failure!("Cannot show properties: %{0}", e))?;
+        ShellExecuteExW(&mut info).map_err(|e| failure!("Cannot show properties: %{0}", e))?;
     }
     Ok(())
 }

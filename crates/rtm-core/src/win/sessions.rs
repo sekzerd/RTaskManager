@@ -1,7 +1,7 @@
 //! Logged-on Windows sessions (the Users page) and their controls.
 
-use rtm_types::{Failure, Result};
 use rtm_types::SessionInfo;
+use rtm_types::{Failure, Result};
 
 pub fn list_sessions() -> Vec<SessionInfo> {
     use windows::Win32::System::RemoteDesktop::{

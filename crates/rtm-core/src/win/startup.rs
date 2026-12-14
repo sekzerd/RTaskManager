@@ -97,9 +97,7 @@ pub fn set_startup_enabled(item: &StartupItem, enabled: bool) -> Result<()> {
     };
     let key = root
         .create_subkey(&item.approved_key)
-        .map_err(|e| {
-            failure!("Failed to write the startup item state: %{0}", e)
-        })?
+        .map_err(|e| failure!("Failed to write the startup item state: %{0}", e))?
         .0;
 
     // 12-byte StartupApproved blob: 4-byte state + 8-byte FILETIME.
@@ -115,8 +113,6 @@ pub fn set_startup_enabled(item: &StartupItem, enabled: bool) -> Result<()> {
             vtype: REG_BINARY,
         },
     )
-    .map_err(|e| {
-        failure!("Failed to write the registry value: %{0}", e)
-    })?;
+    .map_err(|e| failure!("Failed to write the registry value: %{0}", e))?;
     Ok(())
 }

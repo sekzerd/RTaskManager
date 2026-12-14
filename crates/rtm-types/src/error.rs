@@ -131,12 +131,18 @@ mod tests {
     #[test]
     fn placeholders_fill_in_order() {
         let failure = Failure::with_args("Failed to open the service: %{0}", ["access denied"]);
-        assert_eq!(failure.english(), "Failed to open the service: access denied");
+        assert_eq!(
+            failure.english(),
+            "Failed to open the service: access denied"
+        );
         let pair = Failure::with_args("PID %{0} on %{1}", ["42", "C:"]);
         assert_eq!(pair.english(), "PID 42 on C:");
         let bare = Failure::with_args("old style {}", ["still works"]);
         assert_eq!(bare.english(), "old style still works");
-        assert_eq!(Failure::key("Cannot open the browser").english(), "Cannot open the browser");
+        assert_eq!(
+            Failure::key("Cannot open the browser").english(),
+            "Cannot open the browser"
+        );
     }
 
     #[test]

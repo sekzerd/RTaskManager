@@ -150,27 +150,22 @@ pub fn service_control(name: &str, start: bool) -> Result<()> {
     use windows::core::PCWSTR;
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
-        let scm =
-            OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT).map_err(|e| {
-                failure!("Failed to open the service manager: %{0}", e)
-            })?;
+        let scm = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT)
+            .map_err(|e| failure!("Failed to open the service manager: %{0}", e))?;
         let access = if start {
             SERVICE_START
         } else {
             SERVICE_STOP | SERVICE_QUERY_STATUS
         };
-        let handle = OpenServiceW(scm, PCWSTR(wide.as_ptr()), access).map_err(|e| {
-            failure!("Failed to open the service: %{0}", e)
-        })?;
+        let handle = OpenServiceW(scm, PCWSTR(wide.as_ptr()), access)
+            .map_err(|e| failure!("Failed to open the service: %{0}", e))?;
         let res = if start {
-            StartServiceW(handle, None).map_err(|e| {
-                failure!("Failed to start the service: %{0}", e)
-            })
+            StartServiceW(handle, None)
+                .map_err(|e| failure!("Failed to start the service: %{0}", e))
         } else {
             let mut status = SERVICE_STATUS::default();
-            ControlService(handle, SERVICE_CONTROL_STOP, &mut status).map_err(|e| {
-                failure!("Failed to stop the service (access may be denied): %{0}", e)
-            })
+            ControlService(handle, SERVICE_CONTROL_STOP, &mut status)
+                .map_err(|e| failure!("Failed to stop the service (access may be denied): %{0}", e))
         };
         let _ = CloseServiceHandle(handle);
         let _ = CloseServiceHandle(scm);

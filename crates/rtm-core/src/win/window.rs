@@ -125,8 +125,7 @@ pub fn set_window_topmost(pid: u32, on: bool) -> Result<()> {
         HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
     };
 
-    let hwnd =
-        main_window(pid).ok_or_else(|| failure!("This process has no window"))?;
+    let hwnd = main_window(pid).ok_or_else(|| failure!("This process has no window"))?;
     unsafe {
         SetWindowPos(
             hwnd,

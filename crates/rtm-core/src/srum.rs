@@ -10,9 +10,9 @@
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
-use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::core::{PCWSTR, PWSTR};
 
 use rtm_types::{AppEntry, HistoryRange};
 
@@ -105,12 +105,8 @@ fn api() -> Option<&'static SrumApi> {
         let query = GetProcAddress(module, windows::core::s!("SruQueryStatsEx"))?;
         let free = GetProcAddress(module, windows::core::s!("SruFreeRecordSet"))?;
         Some(SrumApi {
-            query: std::mem::transmute::<unsafe extern "system" fn() -> isize, QueryStatsEx>(
-                query,
-            ),
-            free: std::mem::transmute::<unsafe extern "system" fn() -> isize, FreeRecordSet>(
-                free,
-            ),
+            query: std::mem::transmute::<unsafe extern "system" fn() -> isize, QueryStatsEx>(query),
+            free: std::mem::transmute::<unsafe extern "system" fn() -> isize, FreeRecordSet>(free),
         })
     })
     .as_ref()
@@ -156,7 +152,14 @@ pub fn query(range: HistoryRange) -> Vec<AppEntry> {
         }
 
         let mut network_records = std::ptr::null_mut();
-        if (api.query)(0, &start, &end, 1, std::ptr::null_mut(), &mut network_records) == 0
+        if (api.query)(
+            0,
+            &start,
+            &end,
+            1,
+            std::ptr::null_mut(),
+            &mut network_records,
+        ) == 0
             && !network_records.is_null()
         {
             let set = &*network_records;
@@ -233,11 +236,7 @@ unsafe fn app_display_name(record: &SruRecord) -> String {
                 .file_stem()
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_default();
-            if stem.is_empty() {
-                raw
-            } else {
-                stem
-            }
+            if stem.is_empty() { raw } else { stem }
         }
         // Service name.
         1 => raw,

@@ -32,7 +32,10 @@ impl Sampler {
             users: Users::new_with_refreshed_list().expect("sysinfo: users"),
             user_names: HashMap::new(),
             pdh: crate::pdh::PerfCounters::new(),
-            gpu: crate::win::gpu_adapters().into_iter().next().unwrap_or_default(),
+            gpu: crate::win::gpu_adapters()
+                .into_iter()
+                .next()
+                .unwrap_or_default(),
             net_totals: HashMap::new(),
             net_at: None,
         }

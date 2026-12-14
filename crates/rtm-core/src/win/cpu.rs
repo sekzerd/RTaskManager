@@ -37,8 +37,9 @@ pub fn cpu_topology() -> CpuTopology {
 
     let mut offset = 0usize;
     while offset + std::mem::size_of::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>() <= buffer.len() {
-        let entry =
-            unsafe { &*(buffer.as_ptr().add(offset) as *const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX) };
+        let entry = unsafe {
+            &*(buffer.as_ptr().add(offset) as *const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)
+        };
         let size = entry.Size as usize;
         if size == 0 || offset + size > buffer.len() {
             break;

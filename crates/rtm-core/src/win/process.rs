@@ -14,12 +14,10 @@ pub fn terminate_process(pid: u32) -> Result<()> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
     unsafe {
-        let handle = OpenProcess(PROCESS_TERMINATE, false, pid).map_err(|e| {
-            failure!("Cannot open process (PID %{0}): %{1}", pid, e)
-        })?;
-        let res = TerminateProcess(handle, 1).map_err(|e| {
-            failure!("Failed to terminate the process: %{0}", e)
-        });
+        let handle = OpenProcess(PROCESS_TERMINATE, false, pid)
+            .map_err(|e| failure!("Cannot open process (PID %{0}): %{1}", pid, e))?;
+        let res = TerminateProcess(handle, 1)
+            .map_err(|e| failure!("Failed to terminate the process: %{0}", e));
         let _ = CloseHandle(handle);
         res
     }
@@ -137,9 +135,7 @@ pub fn set_efficiency(pid: u32, on: bool) -> Result<()> {
             false,
             pid,
         )
-        .map_err(|e| {
-            failure!("Cannot open process (PID %{0}): %{1}", pid, e)
-        })?;
+        .map_err(|e| failure!("Cannot open process (PID %{0}): %{1}", pid, e))?;
         let state = PROCESS_POWER_THROTTLING_STATE {
             Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
             ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
@@ -155,9 +151,7 @@ pub fn set_efficiency(pid: u32, on: bool) -> Result<()> {
             &state as *const _ as *const core::ffi::c_void,
             std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
         )
-        .map_err(|e| {
-            failure!("Efficiency mode is not supported for this process: %{0}", e)
-        });
+        .map_err(|e| failure!("Efficiency mode is not supported for this process: %{0}", e));
         let _ = CloseHandle(handle);
         res
     }
@@ -185,9 +179,7 @@ pub fn create_dump(pid: u32, name: &str) -> Result<std::path::PathBuf> {
 
     unsafe {
         let process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid)
-            .map_err(|e| {
-                failure!("Cannot open process (PID %{0}): %{1}", pid, e)
-            })?;
+            .map_err(|e| failure!("Cannot open process (PID %{0}): %{1}", pid, e))?;
         let file = CreateFileW(
             &wide,
             GENERIC_WRITE.0,
@@ -201,9 +193,7 @@ pub fn create_dump(pid: u32, name: &str) -> Result<std::path::PathBuf> {
         let result = MiniDumpWriteDump(process, pid, file, MiniDumpNormal, None, None, None);
         let _ = CloseHandle(file);
         let _ = CloseHandle(process);
-        result.map_err(|e| {
-            failure!("Cannot create a dump file: %{0}", e)
-        })?;
+        result.map_err(|e| failure!("Cannot create a dump file: %{0}", e))?;
     }
     Ok(path)
 }

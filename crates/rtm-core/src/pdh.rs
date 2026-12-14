@@ -43,8 +43,8 @@ pub struct PerfCounters {
 
 impl PerfCounters {
     pub fn new() -> Option<Self> {
-        use windows::core::PCWSTR;
         use windows::Win32::System::Performance::*;
+        use windows::core::PCWSTR;
 
         unsafe {
             let mut query = PDH_HQUERY::default();
@@ -54,8 +54,7 @@ impl PerfCounters {
             let add = |path: &str| -> Option<PDH_HCOUNTER> {
                 let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
                 let mut counter = PDH_HCOUNTER::default();
-                let status =
-                    PdhAddEnglishCounterW(query, PCWSTR(wide.as_ptr()), 0, &mut counter);
+                let status = PdhAddEnglishCounterW(query, PCWSTR(wide.as_ptr()), 0, &mut counter);
                 (status == 0).then_some(counter)
             };
 
@@ -151,15 +150,14 @@ impl Drop for PerfCounters {
     }
 }
 
-fn read_array(
-    counter: windows::Win32::System::Performance::PDH_HCOUNTER,
-) -> Vec<(String, f64)> {
+fn read_array(counter: windows::Win32::System::Performance::PDH_HCOUNTER) -> Vec<(String, f64)> {
     use windows::Win32::System::Performance::*;
 
     let mut size = 0u32;
     let mut count = 0u32;
     unsafe {
-        let status = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, None);
+        let status =
+            PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, None);
         if status != PDH_MORE_DATA && status != 0 {
             return Vec::new();
         }

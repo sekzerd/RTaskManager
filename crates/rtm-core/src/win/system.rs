@@ -38,8 +38,7 @@ pub fn set_task_manager_replaced(replace: bool) -> Result<()> {
             .map_err(|error| {
                 failure!("Could not change the Task Manager replacement: %{0}", error)
             })?;
-        key.delete_value("Debugger").map_err(|error| {
-            failure!("Could not change the Task Manager replacement: %{0}", error)
-        })
+        key.delete_value("Debugger")
+            .map_err(|error| failure!("Could not change the Task Manager replacement: %{0}", error))
     }
 }

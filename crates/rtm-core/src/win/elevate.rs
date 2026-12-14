@@ -99,9 +99,7 @@ pub fn set_starts_elevated(on: bool) -> Result<()> {
     let exe = std::env::current_exe().map_err(|e| Failure::plain(e.to_string()))?;
     let exe = exe.to_string_lossy();
     let arguments = if on {
-        format!(
-            "/Create /TN {TASK} /TR \"{exe}\" /SC ONLOGON /RL HIGHEST /F"
-        )
+        format!("/Create /TN {TASK} /TR \"{exe}\" /SC ONLOGON /RL HIGHEST /F")
     } else {
         format!("/Delete /TN {TASK} /F")
     };

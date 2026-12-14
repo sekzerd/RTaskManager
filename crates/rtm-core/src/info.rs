@@ -23,10 +23,7 @@ fn cache() -> &'static Mutex<(Option<Instant>, Hardware)> {
 /// The inventory, queried at most every five minutes.
 pub fn hardware() -> Hardware {
     let mut guard = cache().lock().unwrap_or_else(|e| e.into_inner());
-    let stale = guard
-        .0
-        .map(|at| at.elapsed() > CACHE_FOR)
-        .unwrap_or(true);
+    let stale = guard.0.map(|at| at.elapsed() > CACHE_FOR).unwrap_or(true);
     if stale {
         guard.1 = query().unwrap_or_else(|| std::mem::take(&mut guard.1));
         guard.0 = Some(Instant::now());

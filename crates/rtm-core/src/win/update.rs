@@ -80,20 +80,30 @@ pub fn parse_latest_version(text: &str) -> Result<String> {
             }
         }
     }
-    Err(failure!("Update check failed: %{0}", "latest.yml: missing version"))
+    Err(failure!(
+        "Update check failed: %{0}",
+        "latest.yml: missing version"
+    ))
 }
 
 pub fn parse_tag_name(json: &str) -> Result<String> {
     let Some(start) = json.find("\"tag_name\"") else {
-        return Err(failure!("Update check failed: %{0}", "release response has no tag_name"));
+        return Err(failure!(
+            "Update check failed: %{0}",
+            "release response has no tag_name"
+        ));
     };
     let rest = &json[start + "\"tag_name\"".len()..];
     let Some(colon) = rest.find(':') else {
         return Err(Failure::plain("missing ':'"));
     };
     let rest = rest[colon + 1..].trim_start();
-    let rest = rest.strip_prefix('"').ok_or(Failure::plain("tag_name is not a string"))?;
-    let end = rest.find('"').ok_or(Failure::plain("unterminated tag_name"))?;
+    let rest = rest
+        .strip_prefix('"')
+        .ok_or(Failure::plain("tag_name is not a string"))?;
+    let end = rest
+        .find('"')
+        .ok_or(Failure::plain("unterminated tag_name"))?;
     let tag = rest[..end].trim();
     if tag.is_empty() {
         return Err(Failure::plain("empty tag_name"));
@@ -147,13 +157,16 @@ pub fn install_update(version: &str) -> Result<()> {
     }
     let size = std::fs::metadata(&download).map(|m| m.len()).unwrap_or(0);
     if size < 1_000_000 {
-        return Err(Failure::plain(format!("downloaded file is too small ({size} bytes)")));
+        return Err(Failure::plain(format!(
+            "downloaded file is too small ({size} bytes)"
+        )));
     }
 
     let current = std::env::current_exe().map_err(|e| Failure::plain(e.to_string()))?;
     let backup = current.with_extension("old.exe");
     let _ = std::fs::remove_file(&backup);
-    std::fs::rename(&current, &backup).map_err(|e| Failure::plain(format!("rename current exe: {e}")))?;
+    std::fs::rename(&current, &backup)
+        .map_err(|e| Failure::plain(format!("rename current exe: {e}")))?;
     if let Err(error) = std::fs::copy(&download, &current) {
         let _ = std::fs::rename(&backup, &current);
         return Err(Failure::plain(format!("replace exe: {error}")));

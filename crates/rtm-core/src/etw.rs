@@ -8,15 +8,15 @@
 
 use std::sync::{Mutex, OnceLock};
 
-use windows::core::{GUID, PCWSTR};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS};
 use windows::Win32::System::Diagnostics::Etw::{
-    CloseTrace, ControlTraceW, EnableTraceEx2, EVENT_CONTROL_CODE_ENABLE_PROVIDER, EVENT_RECORD,
-    EVENT_TRACE_LOGFILEW, EVENT_TRACE_LOGFILEW_0, EVENT_TRACE_LOGFILEW_1, EVENT_TRACE_PROPERTIES,
-    CONTROLTRACE_HANDLE, EVENT_TRACE_REAL_TIME_MODE, OpenTraceW, PROCESS_TRACE_MODE_EVENT_RECORD,
-    PROCESS_TRACE_MODE_REAL_TIME, PROCESSTRACE_HANDLE, ProcessTrace, StartTraceW,
-    TRACE_LEVEL_INFORMATION, WNODE_FLAG_TRACED_GUID,
+    CONTROLTRACE_HANDLE, CloseTrace, ControlTraceW, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+    EVENT_RECORD, EVENT_TRACE_LOGFILEW, EVENT_TRACE_LOGFILEW_0, EVENT_TRACE_LOGFILEW_1,
+    EVENT_TRACE_PROPERTIES, EVENT_TRACE_REAL_TIME_MODE, EnableTraceEx2, OpenTraceW,
+    PROCESS_TRACE_MODE_EVENT_RECORD, PROCESS_TRACE_MODE_REAL_TIME, PROCESSTRACE_HANDLE,
+    ProcessTrace, StartTraceW, TRACE_LEVEL_INFORMATION, WNODE_FLAG_TRACED_GUID,
 };
+use windows::core::{GUID, PCWSTR};
 
 /// `Microsoft-Windows-Kernel-Network`: TCP/UDP send and receive sizes by PID.
 const KERNEL_NETWORK: GUID = GUID::from_u128(0x7dd42a49_5329_4832_8dfd_43d979153a88);
@@ -156,7 +156,10 @@ pub fn start() -> Result<(), String> {
     unsafe {
         let trace = OpenTraceW(&mut logfile);
         if trace == PROCESSTRACE_HANDLE::default() || trace.Value == u64::MAX {
-            return Err(format!("OpenTraceW failed ({})", std::io::Error::last_os_error()));
+            return Err(format!(
+                "OpenTraceW failed ({})",
+                std::io::Error::last_os_error()
+            ));
         }
         let _ = logfile.Context;
         std::thread::spawn(move || {
@@ -173,7 +176,9 @@ pub fn start() -> Result<(), String> {
 /// Ends the session (the app quitting; Windows also ends it with the process).
 pub fn stop() {
     let Some(session) = SESSION.get() else { return };
-    let Ok(mut guard) = session.lock() else { return };
+    let Ok(mut guard) = session.lock() else {
+        return;
+    };
     let Some(handle) = guard.take() else { return };
     let name = wide(SESSION_NAME);
     let mut buffer = properties_buffer(SESSION_NAME);
