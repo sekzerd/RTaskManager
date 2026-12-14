@@ -122,6 +122,40 @@ jobs:
           Copy-Item ".nsh/out/RTaskManager-setup.exe" "RTaskManager-$version-setup.exe" -Force
           Get-ChildItem "RTaskManager-$version*" | Format-Table Name, Length
 
+      - name: Build the single-file exe (rSFX)
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          $rsfxDir = Join-Path $env:RUNNER_TEMP "rsfx"
+          $zip = Join-Path $env:RUNNER_TEMP "rSFX-v0.1.0-win64.zip"
+          Invoke-WebRequest -Uri "https://github.com/sekzerd/rSFX/releases/download/v0.1.0/rSFX-v0.1.0-win64.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $rsfxDir -Force
+          $tool = Get-ChildItem $rsfxDir -Recurse -Filter "rsfx-tool.exe" | Select-Object -First 1
+          if (-not $tool) {
+            Write-Error "rSFX package did not contain rsfx-tool.exe"
+            exit 1
+          }
+          $stub = Join-Path $tool.DirectoryName "rsfx.exe"
+          $cfg = Join-Path $env:RUNNER_TEMP "rsfx.ini"
+          @"
+          [app]
+          entry = RTaskManager.exe
+          mode = staticfile
+          args =
+
+          [crypto]
+          password =
+          prompt = false
+          "@ | Set-Content -Path $cfg -Encoding utf8
+          $single = "RTaskManager-$version-single.exe"
+          & $tool.FullName -c $cfg -dir ".nsh/out/RTaskManager" -o $single --stub $stub
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path $single)) {
+            Write-Error "rSFX did not write $single"
+            exit 1
+          }
+          Get-Item $single | Format-Table Name, Length
+
       - name: Write update manifests (latest.json + latest.yml)
         shell: pwsh
         env:
@@ -189,6 +223,7 @@ jobs:
           $files = @(
             "RTaskManager-$version-windows-x86_64.zip",
             "RTaskManager-$version-setup.exe",
+            "RTaskManager-$version-single.exe",
             "latest.json",
             "latest.json.sig",
             "latest.yml"
