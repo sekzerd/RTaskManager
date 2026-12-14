@@ -56,20 +56,24 @@ test("shows the hardware inventory on the performance page", async () => {
   expect(texts.some((text) => /DDR\d|LPDDR\d|—/.test(text))).toBe(true);
   expect(texts.some((text) => /^\d+ \/ \d+$/.test(text))).toBe(true);
 
-  // Disk: the model, the file system and a usage percentage.
+  // Disk: the model, the file system and a usage percentage. On a CI VM the
+  // volume's file system may be unknown ("—").
   await app.press("text:Disk >> nth=0");
   texts = app.texts();
   expect(texts).toContain("Model");
-  expect(texts.some((text) => /NTFS|FAT32|exFAT|ReFS/.test(text))).toBe(true);
+  expect(texts.some((text) => /NTFS|FAT32|exFAT|ReFS|—/.test(text))).toBe(true);
   expect(texts.some((text) => /\d+%/.test(text))).toBe(true);
 
-  // Network: an adapter with its address, MAC and DHCP state.
+  // Network: an adapter with its address, MAC and DHCP state when WMI reports
+  // one; a CI VM may list no adapters, so only the count is guaranteed.
   await app.press("text:Network >> nth=0");
   texts = app.texts();
-  expect(texts).toContain("IP address");
-  expect(texts.some((text) => /\d+\.\d+\.\d+\.\d+/.test(text))).toBe(true);
-  expect(texts.some((text) => /([0-9A-F]{2}:){5}[0-9A-F]{2}/i.test(text))).toBe(true);
-  expect(texts).toContain("DHCP");
+  expect(texts).toContain("Adapters");
+  if (texts.includes("IP address")) {
+    expect(texts.some((text) => /\d+\.\d+\.\d+\.\d+/.test(text))).toBe(true);
+    expect(texts.some((text) => /([0-9A-F]{2}:){5}[0-9A-F]{2}/i.test(text))).toBe(true);
+    expect(texts).toContain("DHCP");
+  }
 });
 
 test("shows the administrator settings", async () => {
