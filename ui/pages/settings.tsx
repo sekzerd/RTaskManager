@@ -11,7 +11,7 @@ import {
   shellInfo,
 } from "nsh/updater";
 import { Actions } from "rtaskmanager-native";
-import { Card, PageHeading } from "../components";
+import { Card, GLYPH, Icon, PageHeading } from "../components";
 import { applyLocale, availableLanguages, languageName, t, tr } from "../lib/i18n";
 import type { PageId } from "../lib/nav";
 import { act, monitor } from "../lib/state";
@@ -308,19 +308,55 @@ export function SettingsPage() {
           </Row>
           <Row label={t("Language")} caption={t("Interface display language; follows the system by default")}>
             <Select
+              testID="language-select"
               value={settings().language ?? "system"}
-              onChange={(event) => {
-                const value = (event as { value: string }).value;
-                update({ language: value === "system" ? null : value });
-              }}
+              onChange={(event) =>
+                update({
+                  language:
+                    !event.value || event.value === "system"
+                      ? null
+                      : event.value,
+                })
+              }
               items={[
-                { value: "system", title: `${t("Follow system")} · ${languageName(locale())}` },
+                { value: "system", title: t("Follow system") },
                 ...availableLanguages().map((language) => ({
                   value: language.tag,
                   title: language.name,
                 })),
               ]}
-              style={{ width: 220 }}
+              trigger={
+                <View
+                  style={{
+                    width: 220,
+                    height: 32,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    paddingLeft: 10,
+                    paddingRight: 8,
+                    borderRadius: 5,
+                    borderWidth: 1,
+                    borderColor: ui().border,
+                    backgroundColor: ui().page,
+                  }}
+                  hoverStyle={{ backgroundColor: ui().hover }}
+                >
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontSize: 12,
+                      color: ui().text,
+                      numberOfLines: 1,
+                    }}
+                  >
+                    {settings().language
+                      ? languageName(settings().language!)
+                      : `${t("Follow system")} · ${languageName(locale())}`}
+                  </Text>
+                  <Icon glyph={GLYPH.chevronDown} size={10} color={ui().muted} />
+                </View>
+              }
             />
           </Row>
         </Card>

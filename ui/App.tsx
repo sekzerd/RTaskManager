@@ -40,6 +40,7 @@ function navItems(): { id: PageId; label: string; glyph: string }[] {
   { id: "users", label: t("Users"), glyph: GLYPH.users },
   { id: "services", label: t("Services"), glyph: GLYPH.services },
   { id: "connections", label: t("Connections"), glyph: GLYPH.connections },
+    { id: "details", label: t("Details"), glyph: GLYPH.info },
   ];
 }
 
@@ -125,7 +126,6 @@ function Rail() {
         <RailItem id={item.id} label={item.label} glyph={item.glyph} />
       ))}
       <View style={{ flex: 1 }} />
-      <RailItem id="details" label={t("Details")} glyph={GLYPH.info} />
       <RailItem id="settings" label={t("Settings")} glyph={GLYPH.settings} />
     </View>
   );
@@ -133,7 +133,6 @@ function Rail() {
 
 function RailOverlay() {
   const entries = navItems().concat([
-    { id: "details" as PageId, label: t("Details"), glyph: GLYPH.info },
     { id: "settings" as PageId, label: t("Settings"), glyph: GLYPH.settings },
   ]);
   // The same geometry as the collapsed rail: a 40 px header, then 44 px rows

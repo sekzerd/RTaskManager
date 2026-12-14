@@ -94,3 +94,26 @@ test("scrolls the settings page", async () => {
   expect(after).not.toBe(null);
   expect(after!.clipped).toBe(false);
 });
+
+test("lists Details under Connections on the rail", async () => {
+  const app = await open("./App.tsx", window);
+  const connections = app.layout("id:rail-connections");
+  const details = app.layout("id:rail-details");
+  const settings = app.layout("id:rail-settings");
+  expect(connections).not.toBe(null);
+  expect(details).not.toBe(null);
+  expect(settings).not.toBe(null);
+  expect(details!.y).toBeGreaterThan(connections!.y);
+  expect(details!.y).toBeLessThan(settings!.y);
+});
+
+test("switches the language from the settings combobox", async () => {
+  const app = await open("./App.tsx", window);
+  await app.press("label:Settings");
+  expect(app.texts()).toContain("Follow system · English");
+  expect(app.texts()).toContain("Language");
+  await app.press("id:language-select");
+  await app.press("text:简体中文");
+  expect(app.texts()).toContain("设置");
+  expect(app.texts()).toContain("简体中文");
+});

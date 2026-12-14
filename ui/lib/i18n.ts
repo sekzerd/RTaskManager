@@ -61,9 +61,17 @@ export function availableLanguages(): Language[] {
   return LANGUAGES.filter((language) => present.includes(language.tag));
 }
 
-/** The language name to show for a tag (`zh-CN` → 简体中文). */
+/**
+ * The language name to show for a tag (`zh-CN` → 简体中文, and a regional tag
+ * with no entry of its own falls back to its base language, `en-US` → English).
+ */
 export function languageName(tag: string): string {
-  return LANGUAGES.find((language) => language.tag === tag)?.name ?? tag;
+  const exact = LANGUAGES.find((language) => language.tag === tag);
+  if (exact) return exact.name;
+  const base = LANGUAGES.find(
+    (language) => language.tag === tag.split("-")[0],
+  );
+  return base?.name ?? tag;
 }
 
 /** `null` follows the system's language again. */
