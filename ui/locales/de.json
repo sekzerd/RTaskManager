@@ -354,5 +354,8 @@
  "Memory type": "Speichertyp",
  "Volumes": "Datenträger",
  "Gateway": "Gateway",
- "Modules": "Module"
+ "Modules": "Module",
+ "Overall utilization": "Gesamtauslastung",
+ "Manufacturer": "Hersteller",
+ "Used space": "Belegter Speicher"
 }

@@ -195,6 +195,12 @@ impl Sampler {
             cpu_brand,
             cpu_freq_mhz,
             ncpus: ncpus as usize,
+            cores: self
+                .system
+                .cpus()
+                .iter()
+                .map(|cpu| cpu.usage().clamp(0.0, 100.0))
+                .collect(),
             physical_cores: System::physical_core_count().unwrap_or(0),
             mem_used: self.system.used_memory(),
             mem_total: self.system.total_memory(),

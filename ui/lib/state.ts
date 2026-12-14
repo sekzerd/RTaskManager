@@ -35,6 +35,8 @@ export const memSeries = signal<number[]>([]);
 export const diskSeries = signal<number[]>([]);
 export const netSeries = signal<number[]>([]);
 export const gpuSeries = signal<number[]>([]);
+/** One rolling series per logical processor, for the CPU page's per-core view. */
+export const coreSeries = signal<number[][]>([]);
 
 function push(series: () => number[], value: number): number[] {
   const next = series().concat(value);
@@ -101,6 +103,14 @@ function poll() {
       push(netSeries, (next.nets.reduce((sum, n) => sum + n.rx_rate + n.tx_rate, 0) * 8) / 1_000_000),
     );
     gpuSeries.set(push(gpuSeries, next.gpu_util));
+    const previous = coreSeries();
+    coreSeries.set(
+      next.cores.map((usage, index) => {
+        const series = previous[index] ?? [];
+        const grown = series.concat(usage);
+        return grown.length > 60 ? grown.slice(grown.length - 60) : grown;
+      }),
+    );
   }
   services.set(parse<ServiceItem[]>(monitor.services, services()));
   startup.set(parse<StartupItem[]>(monitor.startup, startup()));

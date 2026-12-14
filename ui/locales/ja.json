@@ -354,5 +354,8 @@
  "Memory type": "メモリの種類",
  "Volumes": "ボリューム",
  "Gateway": "ゲートウェイ",
- "Modules": "モジュール"
+ "Modules": "モジュール",
+ "Overall utilization": "全体の使用率",
+ "Manufacturer": "製造元",
+ "Used space": "使用領域"
 }

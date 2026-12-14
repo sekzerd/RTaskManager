@@ -50,6 +50,8 @@ export interface Snapshot {
   cpu_brand: string;
   cpu_freq_mhz: number;
   ncpus: number;
+  /** Utilisation of every logical processor. */
+  cores: number[];
   physical_cores: number;
   mem_used: number;
   mem_total: number;
@@ -194,6 +196,7 @@ export const EMPTY_SNAPSHOT: Snapshot = {
   cpu_brand: "",
   cpu_freq_mhz: 0,
   ncpus: 1,
+  cores: [],
   physical_cores: 0,
   mem_used: 0,
   mem_total: 0,

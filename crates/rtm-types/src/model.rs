@@ -84,6 +84,9 @@ pub struct Snapshot {
     pub cpu_brand: String,
     pub cpu_freq_mhz: u64,
     pub ncpus: usize,
+    /// Utilisation of every logical processor, in the order Windows numbers
+    /// them: the Performance page's per-core view.
+    pub cores: Vec<f32>,
     pub physical_cores: usize,
     pub mem_used: u64,
     pub mem_total: u64,

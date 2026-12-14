@@ -354,5 +354,8 @@
  "Memory type": "메모리 종류",
  "Volumes": "볼륨",
  "Gateway": "게이트웨이",
- "Modules": "모듈"
+ "Modules": "모듈",
+ "Overall utilization": "전체 사용률",
+ "Manufacturer": "제조사",
+ "Used space": "사용 공간"
 }

@@ -354,5 +354,8 @@
  "Memory type": "記憶體類型",
  "Volumes": "磁碟區",
  "Gateway": "閘道",
- "Modules": "記憶體模組"
+ "Modules": "記憶體模組",
+ "Overall utilization": "整體使用率",
+ "Manufacturer": "製造商",
+ "Used space": "已用空間"
 }

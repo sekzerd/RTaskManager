@@ -354,5 +354,8 @@
  "Memory type": "内存类型",
  "Volumes": "卷",
  "Gateway": "网关",
- "Modules": "内存条"
+ "Modules": "内存条",
+ "Overall utilization": "总利用率",
+ "Manufacturer": "制造商",
+ "Used space": "已用空间"
 }

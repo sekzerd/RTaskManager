@@ -354,5 +354,8 @@
  "Memory type": "Tipo de memoria",
  "Volumes": "Volúmenes",
  "Gateway": "Puerta de enlace",
- "Modules": "Módulos"
+ "Modules": "Módulos",
+ "Overall utilization": "Uso total",
+ "Manufacturer": "Fabricante",
+ "Used space": "Espacio usado"
 }

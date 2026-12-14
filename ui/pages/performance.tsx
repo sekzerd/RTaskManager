@@ -1,12 +1,13 @@
 // Performance: one resource at a time, the way Task Manager lays it out —
 // the resource list down the left, the big number and its chart to the right.
 
-import { Canvas, computed, signal, Text, View } from "nsh";
+import { Canvas, computed, Scroll, signal, Text, View } from "nsh";
 import type { CanvasRenderingContext2D } from "nsh";
 import { Actions } from "rtaskmanager-native";
-import { Bar, Card, Field, GLYPH, Icon, PageHeading } from "../components";
+import { Bar, Card, Field, GLYPH, Icon, PageHeading, popupMenu } from "../components";
 import { bytes, cacheSize, duration, mhz, percent } from "../lib/format";
 import {
+  coreSeries,
   hardware,
   cpuSeries,
   diskSeries,
@@ -24,6 +25,8 @@ type Resource = "CPU" | "Memory" | "Disk" | "Network" | "GPU";
 const RESOURCES: Resource[] = ["CPU", "Memory", "Disk", "Network", "GPU"];
 
 const selected = signal<Resource>("CPU");
+/** CPU page: the overall line, or a small graph per logical processor. */
+const perCore = signal(false);
 
 /** The CPU's hardware shape, read once: it does not change while we run. */
 const topology = signal<CpuTopology>(readTopology());
@@ -126,7 +129,7 @@ function seriesOf(resource: Resource): () => number[] {
 }
 
 /** The area chart: grid lines and a filled series, drawn natively. */
-function Chart(props: { series: () => number[]; max: number; color: string }) {
+function Chart(props: { series: () => number[]; max: number; color: string; height?: number }) {
   const draw = (cx: CanvasRenderingContext2D) => {
     const width = cx.canvas.width;
     const height = cx.canvas.height;
@@ -172,7 +175,7 @@ function Chart(props: { series: () => number[]; max: number; color: string }) {
   };
   return (
     <Canvas
-      style={{ height: 200, width: "100%" }}
+      style={{ height: props.height ?? 200, width: "100%" }}
       draw={(cx) => draw(cx)}
     />
   );
@@ -241,15 +244,20 @@ export function PerformancePage() {
             borderColor: ui().border,
             borderRadius: 8,
             padding: 6,
-            gap: 2,
             backgroundColor: ui().page,
           }}
         >
-          {RESOURCES.map((item) => (
-            <ResourceRow resource={item} />
-          ))}
+          <Scroll style={{ flex: 1 }} contentStyle={{ gap: 2 }}>
+            {RESOURCES.map((item) => (
+              <ResourceRow resource={item} />
+            ))}
+          </Scroll>
         </View>
-        <View style={{ flex: 1, gap: 14 }}>
+        <Scroll
+          testID="performance-details"
+          style={{ flex: 1 }}
+          contentStyle={{ gap: 14, paddingBottom: 8, paddingRight: 4 }}
+        >
           <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10 }}>
             <Text style={{ fontSize: 34, fontWeight: "600", color: ui().text }}>
               {selected() === "Network"
@@ -265,6 +273,22 @@ export function PerformancePage() {
             </Text>
           </View>
           <View
+            onContextMenu={(event) =>
+              selected() === "CPU"
+                ? popupMenu(event, [
+                    {
+                      label: t("Overall utilization"),
+                      checked: !perCore(),
+                      onSelect: () => perCore.set(false),
+                    },
+                    {
+                      label: t("Logical processors"),
+                      checked: perCore(),
+                      onSelect: () => perCore.set(true),
+                    },
+                  ])
+                : undefined
+            }
             style={{
               borderWidth: 1,
               borderColor: ui().border,
@@ -276,7 +300,35 @@ export function PerformancePage() {
             <Text style={{ fontSize: 13, fontWeight: "600", color: ui().text }}>
               {`${tr(selected())} ${t("Utilization")}`}
             </Text>
-            <Chart series={seriesOf(selected())} max={info().max} color={color()} />
+            {selected() === "CPU" && perCore() ? (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                {snap().cores.map((usage, index) => (
+                  <View style={{ minWidth: 96, flexGrow: 1, gap: 2 }}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                      }}
+                    >
+                      <Text style={{ fontSize: 10, color: ui().muted }}>
+                        {`CPU ${index}`}
+                      </Text>
+                      <Text style={{ fontSize: 10, color: ui().text }}>
+                        {percent(usage)}
+                      </Text>
+                    </View>
+                    <Chart
+                      series={() => coreSeries()[index] ?? []}
+                      max={100}
+                      color={color()}
+                      height={44}
+                    />
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <Chart series={seriesOf(selected())} max={info().max} color={color()} />
+            )}
             <Text style={{ fontSize: 11, color: ui().muted }}>
               {tr("%{0} utilization % (60s)", tr(selected()))}
             </Text>
@@ -323,7 +375,6 @@ export function PerformancePage() {
                   <Field label={t("Threads")} value={String(snap().thread_count)} />
                   <Field label={t("Handles")} value={String(snap().handles_total)} />
                   <Field label={t("Uptime")} value={duration(snap().uptime)} />
-                  <Field label={t("Host")} value={snap().host_name} />
                 </>
               ) : null}
               {selected() === "Memory" ? (
@@ -354,12 +405,94 @@ export function PerformancePage() {
                   <Field label="Cached" value={bytes(snap().cache_bytes)} />
                   <Field label="Paged pool" value={bytes(snap().pool_paged)} />
                   <Field label="Non-paged pool" value={bytes(snap().pool_nonpaged)} />
-                  {hardware().memory.map((module) => (
-                    <Field
-                      label={module.locator || t("Modules")}
-                      value={`${bytes(module.capacity)}${module.speed ? ` · ${module.speed} MT/s` : ""}${module.manufacturer ? ` · ${module.manufacturer}` : ""}`}
-                    />
-                  ))}
+                  <View style={{ minWidth: 320, flexGrow: 1, gap: 0 }}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        gap: 8,
+                        paddingTop: 6,
+                        paddingBottom: 6,
+                        borderBottomWidth: 1,
+                        borderColor: ui().border,
+                      }}
+                    >
+                      <Text style={{ flex: 2, fontSize: 11, color: ui().muted }}>
+                        {t("Modules")}
+                      </Text>
+                      <Text
+                        style={{
+                          width: 84,
+                          fontSize: 11,
+                          color: ui().muted,
+                          textAlign: "right",
+                        }}
+                      >
+                        {t("Capacity")}
+                      </Text>
+                      <Text style={{ width: 84, fontSize: 11, color: ui().muted }}>
+                        {t("Speed")}
+                      </Text>
+                      <Text style={{ flex: 1, fontSize: 11, color: ui().muted }}>
+                        {t("Manufacturer")}
+                      </Text>
+                    </View>
+                    {hardware().memory.map((module) => (
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 8,
+                          height: 30,
+                          borderBottomWidth: 1,
+                          borderColor: ui().border,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            flex: 2,
+                            fontSize: 12,
+                            color: ui().text,
+                            numberOfLines: 1,
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {module.locator || "—"}
+                        </Text>
+                        <Text
+                          style={{
+                            width: 84,
+                            fontSize: 12,
+                            color: ui().text,
+                            textAlign: "right",
+                            numberOfLines: 1,
+                          }}
+                        >
+                          {bytes(module.capacity)}
+                        </Text>
+                        <Text
+                          style={{
+                            width: 84,
+                            fontSize: 12,
+                            color: ui().text,
+                            numberOfLines: 1,
+                          }}
+                        >
+                          {module.speed ? `${module.speed} MT/s` : "—"}
+                        </Text>
+                        <Text
+                          style={{
+                            flex: 1,
+                            fontSize: 12,
+                            color: ui().muted,
+                            numberOfLines: 1,
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {module.manufacturer || "—"}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
                 </>
               ) : null}
               {selected() === "Disk" ? (
@@ -373,6 +506,33 @@ export function PerformancePage() {
                     label="Average response time"
                     value={`${snap().disk_latency_ms.toFixed(1)} ms`}
                   />
+                  <View
+                    style={{
+                      width: "100%",
+                      flexDirection: "row",
+                      gap: 8,
+                      paddingBottom: 4,
+                      borderBottomWidth: 1,
+                      borderColor: ui().border,
+                    }}
+                  >
+                    <Text style={{ flex: 1, fontSize: 11, color: ui().muted }}>
+                      {t("Volumes")}
+                    </Text>
+                    <Text style={{ width: 90, fontSize: 11, color: ui().muted }}>
+                      {t("File system")}
+                    </Text>
+                    <Text
+                      style={{
+                        width: 190,
+                        fontSize: 11,
+                        color: ui().muted,
+                        textAlign: "right",
+                      }}
+                    >
+                      {t("Used space")}
+                    </Text>
+                  </View>
                   {(hardware().volumes.length
                     ? hardware().volumes
                     : snap().disks.map((disk) => ({
@@ -480,7 +640,7 @@ export function PerformancePage() {
               ) : null}
             </View>
           </Card>
-        </View>
+        </Scroll>
       </View>
     </View>
   );
