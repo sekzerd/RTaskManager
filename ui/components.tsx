@@ -340,7 +340,9 @@ export function TableHead(props: {
   const fixed = props.columns.length > 0 && props.columns.every((column) => column.width > 0);
   const dragKey = signal("");
   const dragDx = signal(0);
+  const dragDy = signal(0);
   const pressX = signal(0);
+  const pressY = signal(0);
   const suppressSort = signal(false);
   const resizingKey = signal("");
   const resizeX = signal(0);
@@ -384,6 +386,7 @@ export function TableHead(props: {
     if (target >= 0 && target !== from) props.controller?.move(key, target);
     dragKey.set("");
     dragDx.set(0);
+    dragDy.set(0);
   };
   const dragFromX = (): number => {
     const index = props.columns.findIndex((column) => column.key === dragKey());
@@ -394,6 +397,8 @@ export function TableHead(props: {
   };
   const dragWidth = (): number =>
     props.columns.find((column) => column.key === dragKey())?.width ?? 0;
+  const dragColumn = () =>
+    props.columns.find((column) => column.key === dragKey());
   const resizePreviewX = (): number => {
     const index = props.columns.findIndex(
       (column) => column.key === resizingKey(),
@@ -420,6 +425,7 @@ export function TableHead(props: {
         paddingLeft: ROW_PADDING,
         paddingRight: ROW_PADDING,
         flexShrink: 0,
+        position: "relative",
         width: fixed ? tableRowWidth(props.columns) : undefined,
       }}
     >
@@ -446,6 +452,7 @@ export function TableHead(props: {
             }}
             onTouchStart={(event) => {
               pressX.set(event.pageX);
+              pressY.set(event.pageY);
               suppressSort.set(false);
             }}
             onMoveShouldSetResponder={(_event, gesture) =>
@@ -462,11 +469,13 @@ export function TableHead(props: {
             }}
             onResponderMove={(event) => {
               dragDx.set(event.pageX - pressX());
+              dragDy.set(event.pageY - pressY());
             }}
             onResponderRelease={() => finishDrag(column.key)}
             onResponderTerminate={() => {
               dragKey.set("");
               dragDx.set(0);
+              dragDy.set(0);
             }}
             onResponderTerminationRequest={() => false}
             style={{
@@ -568,6 +577,54 @@ export function TableHead(props: {
             backgroundColor: ui().accent,
           }}
         />
+      ) : null}
+      {dragKey() && dragColumn() ? (
+        <View
+          testID="col-drag-ghost"
+          style={{
+            pointerEvents: "none",
+            position: "absolute",
+            left: dragFromX() + dragDx(),
+            top: dragDy(),
+            width: Math.max(60, dragWidth()),
+            height: 34,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            paddingLeft: 8,
+            paddingRight: 8,
+            borderRadius: 6,
+            borderWidth: 1,
+            borderColor: ui().accent,
+            backgroundColor: ui().card,
+            boxShadow: [{ x: 0, y: 4, blur: 12, color: "#00000040" }],
+            zIndex: 10,
+            opacity: 0.96,
+          }}
+        >
+          <Text
+            style={{
+              fontFamily: uiFont(),
+              letterSpacing: tracking(),
+              fontSize: fs(12),
+              fontWeight: "600",
+              color: ui().text,
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+              flexShrink: 1,
+              minWidth: 0,
+            }}
+          >
+            {dragColumn()!.label}
+          </Text>
+          {props.sort === dragColumn()!.key ? (
+            <Icon
+              glyph={props.descending ? GLYPH.down : GLYPH.up}
+              size={9}
+              color={ui().muted}
+            />
+          ) : null}
+        </View>
       ) : null}
       {resizingKey() ? (
         <View

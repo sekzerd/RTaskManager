@@ -363,6 +363,22 @@ test("moves and resizes columns by dragging, and remembers it", async () => {
   expect(restoredStatus.x).toBeLessThan(restoredName.x);
 });
 
+test("shows a floating column chip that follows the pointer while dragging", async () => {
+  const app = await open("./App.tsx", window);
+  await app.press("label:Services");
+  expect(app.layout("id:col-drag-ghost")).toBe(null);
+  const before = app.layout("id:colhead-status")!;
+
+  await app.dragAndHold("id:colhead-status", { x: -80, y: 0 });
+  const ghost = app.layout("id:col-drag-ghost");
+  expect(ghost).not.toBe(null);
+  expect(ghost!.x).toBeLessThan(before.x - 20);
+  expect(Math.round(ghost!.width)).toBe(Math.round(before.width));
+  expect(Math.round(ghost!.height)).toBe(34);
+  await app.drop();
+  expect(app.layout("id:col-drag-ghost")).toBe(null);
+});
+
 test("switches the language from the settings combobox", async () => {
   const app = await open("./App.tsx", window);
   await app.press("label:Settings");
