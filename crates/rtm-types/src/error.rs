@@ -46,20 +46,41 @@ impl Failure {
     }
 
     /// The English rendering, for logs and for the agent's own test output.
-    /// The UI must use `i18n::tr_failure` instead.
+    /// The UI must translate `key` instead (`t(key, args)`), so that a menu
+    /// item and a toast show the user's language.
+    ///
+    /// Placeholders are `%{0}`, `%{1}`… in the order the call site passes its
+    /// arguments — the same form rust-i18n fills, which is why the key can be
+    /// handed to `t` as it is. A bare `{}` still fills in order.
     pub fn english(&self) -> String {
         let mut out = String::with_capacity(self.key.len() + 24);
-        let mut rest = self.key.as_str();
-        let mut used = 0;
-        while let Some(at) = rest.find("{}") {
-            out.push_str(&rest[..at]);
-            if let Some(arg) = self.args.get(used) {
-                out.push_str(arg);
+        let mut next = 0usize;
+        let mut i = 0usize;
+        while i < self.key.len() {
+            let rest = &self.key[i..];
+            if let Some(inner) = rest.strip_prefix("%{") {
+                if let Some(close) = inner.find('}') {
+                    if let Ok(index) = inner[..close].parse::<usize>() {
+                        if let Some(arg) = self.args.get(index) {
+                            out.push_str(arg);
+                        }
+                        i += 2 + close + 1;
+                        continue;
+                    }
+                }
             }
-            used += 1;
-            rest = &rest[at + 2..];
+            if rest.starts_with("{}") {
+                if let Some(arg) = self.args.get(next) {
+                    out.push_str(arg);
+                }
+                next += 1;
+                i += 2;
+                continue;
+            }
+            let ch = rest.chars().next().unwrap_or(' ');
+            out.push(ch);
+            i += ch.len_utf8();
         }
-        out.push_str(rest);
         out
     }
 }
@@ -80,10 +101,10 @@ impl From<Failure> for String {
 
 pub type Result<T> = std::result::Result<T, Failure>;
 
-/// `failure!("Failed to open the service: {}", error)` — the argument list is
+/// `failure!("Failed to open the service: %{0}", error)` — the argument list is
 /// formatted lazily, so no call site has to build intermediate strings.
 /// `failure!("{name} failed: {error}")` is not supported: placeholders are
-/// positional, so write `failure!("{} failed: {}", name, error)`.
+/// positional, so write `failure!("%{0} failed: %{1}", name, error)`.
 #[macro_export]
 macro_rules! failure {
     ($key:literal) => {
@@ -109,8 +130,12 @@ mod tests {
 
     #[test]
     fn placeholders_fill_in_order() {
-        let failure = Failure::with_args("Failed to open the service: {}", ["access denied"]);
+        let failure = Failure::with_args("Failed to open the service: %{0}", ["access denied"]);
         assert_eq!(failure.english(), "Failed to open the service: access denied");
+        let pair = Failure::with_args("PID %{0} on %{1}", ["42", "C:"]);
+        assert_eq!(pair.english(), "PID 42 on C:");
+        let bare = Failure::with_args("old style {}", ["still works"]);
+        assert_eq!(bare.english(), "old style still works");
         assert_eq!(Failure::key("Cannot open the browser").english(), "Cannot open the browser");
     }
 

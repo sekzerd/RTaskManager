@@ -24,6 +24,7 @@ import { bytes, percent, rate, startMoment } from "../lib/format";
 import { act, searchQuery, snapshot } from "../lib/state";
 import { ui, wash } from "../lib/theme";
 import type { ProcRow } from "../lib/types";
+import { t, tr } from "../lib/i18n";
 
 type SortKey = "name" | "status" | "cpu" | "mem" | "disk" | "net" | "gpu";
 
@@ -46,15 +47,17 @@ const descending = signal(true);
 const collapsed = signal<string[]>([]);
 export const selectedPid = signal(0);
 
-const COLUMNS: Column[] = [
-  { key: "name", label: "Name", width: 0 },
-  { key: "status", label: "Status", width: 84 },
-  { key: "cpu", label: "CPU", width: 72, align: "right" },
-  { key: "mem", label: "Memory", width: 92, align: "right" },
-  { key: "disk", label: "Disk", width: 88, align: "right" },
-  { key: "net", label: "Network", width: 84, align: "right" },
-  { key: "gpu", label: "GPU", width: 62, align: "right" },
+function columns(): Column[] {
+  return [
+  { key: "name", label: t("Name"), width: 0 },
+  { key: "status", label: t("Status"), width: 84 },
+  { key: "cpu", label: t("CPU"), width: 72, align: "right" },
+  { key: "mem", label: t("Memory"), width: 92, align: "right" },
+  { key: "disk", label: t("Disk"), width: 88, align: "right" },
+  { key: "net", label: t("Network"), width: 84, align: "right" },
+  { key: "gpu", label: t("GPU"), width: 62, align: "right" },
 ];
+}
 
 interface Totals {
   cpu: number;
@@ -70,7 +73,7 @@ function totals(rows: ProcRow[]): Totals {
       cpu: sum.cpu + row.cpu,
       mem: sum.mem + row.mem,
       disk: sum.disk + row.disk_read + row.disk_write,
-      net: sum.net,
+      net: sum.net + row.net_rx + row.net_tx,
       gpu: sum.gpu + row.gpu,
     }),
     { cpu: 0, mem: 0, disk: 0, net: 0, gpu: 0 },
@@ -90,7 +93,7 @@ function metric(row: ProcRow, key: SortKey): number | string {
     case "disk":
       return row.disk_read + row.disk_write;
     case "net":
-      return 0;
+      return row.net_rx + row.net_tx;
     default:
       return row.gpu;
   }
@@ -169,7 +172,7 @@ function buildRows(): RowItem[] {
     out.push({
       kind: "section",
       key: `section:${section}`,
-      title: `${label} (${list.length})`,
+      title: `${tr(label)} (${list.length})`,
       count: list.length,
       depth: 0,
       row: null,
@@ -266,7 +269,7 @@ function menuFor(item: RowItem): MenuItem[] {
     items.push({ type: "separator" });
   }
   items.push({
-    label: "End task",
+    label: t("End task"),
     shortcut: "delete",
     onSelect: () => {
       if (item.kind === "app") act(Actions.terminateTree(row.pid));
@@ -275,22 +278,24 @@ function menuFor(item: RowItem): MenuItem[] {
   });
   if (item.kind === "app") {
     items.push({
-      label: "End process tree",
+      label: t("End process tree"),
       onSelect: () => act(Actions.terminateTree(row.pid)),
     });
   }
   items.push({ type: "separator" });
   items.push({
-    label: "Efficiency mode",
+    label: t("Efficiency mode"),
     checked: item.efficiency,
     onSelect: () =>
       act(
         Actions.setEfficiency(row.pid, !item.efficiency),
-        item.efficiency ? "Efficiency mode turned off" : "Efficiency mode turned on",
+        item.efficiency
+          ? tr("%{0}: efficiency mode off", item.title)
+          : tr("%{0}: efficiency mode on", item.title),
       ),
   });
   items.push({
-    label: "Always on top",
+    label: t("Always on top"),
     checked: item.topmost,
     disabled: !row.has_window,
     onSelect: () => act(Actions.setTopmost(row.pid, !item.topmost)),
@@ -304,14 +309,14 @@ function menuFor(item: RowItem): MenuItem[] {
   }
   items.push({ type: "separator" });
   items.push({
-    label: "Create dump file",
+    label: t("Create dump file"),
     onSelect: () => {
       const answer = Actions.createDump(row.pid, row.name);
       act(answer);
       try {
         const result = JSON.parse(answer) as { ok: boolean; path?: string };
         if (result.ok && result.path) {
-          act(Actions.openLocation(result.path), "Dump file created");
+          act(Actions.openLocation(result.path), t("Dump file created"));
         }
       } catch {
         /* the toast already says what failed */
@@ -319,16 +324,16 @@ function menuFor(item: RowItem): MenuItem[] {
     },
   });
   items.push({
-    label: "Open file location",
+    label: t("Open file location"),
     disabled: !row.exe,
     onSelect: () => act(Actions.openLocation(row.exe)),
   });
   items.push({
-    label: "Search online",
+    label: t("Search online"),
     onSelect: () => act(Actions.searchOnline(row.name)),
   });
   items.push({
-    label: "Properties",
+    label: t("Properties"),
     disabled: !row.exe,
     onSelect: () => act(Actions.properties(row.exe)),
   });
@@ -493,7 +498,12 @@ export function ProcessesPage(props: {
           text={bytes(item.sum.disk)}
           background={diskHeat ? wash(ui().page, ui().heat, diskHeat) : undefined}
         />
-        <Cell width={84} align="right" text={row ? rate(0) : "0 Mbps"} muted />
+        <Cell
+          width={84}
+          align="right"
+          text={rate(item.sum.net)}
+          muted={!item.sum.net}
+        />
         <Cell
           width={62}
           align="right"
@@ -506,16 +516,16 @@ export function ProcessesPage(props: {
 
   return (
     <View style={{ flex: 1, flexDirection: "column" }}>
-      <PageHeading title="Processes" subtitle={`${snapshot().procs.length} processes`}>
-        <ToolButton label="Run new task" glyph={GLYPH.plus} onPress={props.runTask} />
+      <PageHeading title={t("Processes")} subtitle={tr("%{0} processes", snapshot().procs.length)}>
+        <ToolButton label={t("Run new task")} glyph={GLYPH.plus} onPress={props.runTask} />
         <ToolButton
-          label="End task"
+          label={t("End task")}
           glyph={GLYPH.close}
           disabled={!chosen()}
           onPress={() => chosen() && act(Actions.terminate(chosen()!.pid))}
         />
         <ToolButton
-          label="Efficiency mode"
+          label={t("Efficiency mode")}
           glyph={GLYPH.leaf}
           disabled={!chosen()}
           onPress={() => {
@@ -527,7 +537,7 @@ export function ProcessesPage(props: {
       <View style={{ flex: 1, paddingLeft: 20, paddingRight: 20, paddingBottom: 12, gap: 12 }}>
         <TableFrame>
           <TableHead
-            columns={COLUMNS}
+            columns={columns()}
             sort={sortBy()}
             descending={descending()}
             onSort={setSort}
@@ -536,7 +546,7 @@ export function ProcessesPage(props: {
             each={rows()}
             keyExtractor={(item) => item.key}
             style={{ flex: 1 }}
-            empty={<Empty text="No processes match the search" />}
+            empty={<Empty text={t("No processes match the search")} />}
           >
             {(item) => rowView(item())}
           </List>
@@ -557,20 +567,24 @@ function ProcessCard(props: { row: ProcRow; goDetails: (pid: number) => void }) 
         </Text>
         <View style={{ flex: 1 }} />
         <ToolButton
-          label="Details"
+          label={t("Details")}
           onPress={() => props.goDetails(props.row.pid)}
         />
       </View>
       <Scroll style={{ maxHeight: 120 }}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14 }}>
-          <Field label="Status" value={props.row.status} />
-          <Field label="User name" value={props.row.user || "—"} />
-          <Field label="PID" value={String(props.row.pid)} />
-          <Field label="CPU" value={percent(props.row.cpu)} />
-          <Field label="Memory" value={bytes(props.row.mem)} />
-          <Field label="GPU" value={percent(props.row.gpu)} />
-          <Field label="Started" value={startMoment(props.row.start_time)} />
-          <Field label="Executable" value={props.row.exe || "—"} />
+          <Field label={t("Status")} value={props.row.status} />
+          <Field label={t("User name")} value={props.row.user || "—"} />
+          <Field label={t("PID")} value={String(props.row.pid)} />
+          <Field label={t("CPU")} value={percent(props.row.cpu)} />
+          <Field label={t("Memory")} value={bytes(props.row.mem)} />
+          <Field label={t("GPU")} value={percent(props.row.gpu)} />
+          <Field
+            label={t("Network")}
+            value={`↓ ${rate(props.row.net_rx)} · ↑ ${rate(props.row.net_tx)}`}
+          />
+          <Field label={t("Started")} value={startMoment(props.row.start_time)} />
+          <Field label={t("Location")} value={props.row.exe || "—"} />
         </View>
       </Scroll>
     </Card>

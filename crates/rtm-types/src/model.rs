@@ -24,6 +24,10 @@ pub struct ProcRow {
     pub virt: u64,
     pub disk_read: u64,
     pub disk_write: u64,
+    /// Bytes per second received / sent, from the ETW session; 0 when the
+    /// app does not run elevated (the session needs it).
+    pub net_rx: u64,
+    pub net_tx: u64,
     pub start_time: u64,
     pub run_secs: u64,
     pub threads: usize,
@@ -179,6 +183,9 @@ pub struct StartupItem {
     pub publisher: String,
     pub location: String,
     pub enabled: bool,
+    /// Boot impact band (`Low`, `Medium`, `High`, `Very high`), empty when the
+    /// log it comes from is unreadable (no elevation).
+    pub impact: String,
     /// Where the value lives, so toggling hits the same hive.
     pub hive_user: bool,
     pub approved_key: String,

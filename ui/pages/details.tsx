@@ -22,6 +22,7 @@ import { bytes, percent, startMoment } from "../lib/format";
 import { act, searchQuery, snapshot } from "../lib/state";
 import { ui } from "../lib/theme";
 import type { ProcRow } from "../lib/types";
+import { t, tr } from "../lib/i18n";
 
 type SortKey =
   | "name"
@@ -37,20 +38,22 @@ type SortKey =
   | "handles"
   | "start";
 
-const COLUMNS: Column[] = [
-  { key: "name", label: "Name", width: 0 },
-  { key: "pid", label: "PID", width: 64, align: "right" },
-  { key: "status", label: "Status", width: 84 },
-  { key: "user", label: "User name", width: 0 },
-  { key: "cpu", label: "CPU", width: 62, align: "right" },
-  { key: "mem", label: "Memory", width: 84, align: "right" },
-  { key: "virt", label: "Virtual", width: 84, align: "right" },
-  { key: "disk", label: "Disk", width: 74, align: "right" },
-  { key: "gpu", label: "GPU", width: 52, align: "right" },
-  { key: "threads", label: "Threads", width: 64, align: "right" },
-  { key: "handles", label: "Handles", width: 64, align: "right" },
-  { key: "start", label: "Started", width: 84, align: "right" },
+function columns(): Column[] {
+  return [
+  { key: "name", label: t("Name"), width: 0 },
+  { key: "pid", label: t("PID"), width: 64, align: "right" },
+  { key: "status", label: t("Status"), width: 84 },
+  { key: "user", label: t("User name"), width: 0 },
+  { key: "cpu", label: t("CPU"), width: 62, align: "right" },
+  { key: "mem", label: t("Memory"), width: 84, align: "right" },
+  { key: "virt", label: t("Virtual memory"), width: 84, align: "right" },
+  { key: "disk", label: t("Disk"), width: 74, align: "right" },
+  { key: "gpu", label: t("GPU"), width: 52, align: "right" },
+  { key: "threads", label: t("Threads"), width: 64, align: "right" },
+  { key: "handles", label: t("Handles"), width: 64, align: "right" },
+  { key: "start", label: t("Started"), width: 84, align: "right" },
 ];
+}
 
 const sortBy = signal<SortKey>("name");
 const descending = signal(false);
@@ -88,43 +91,43 @@ function sortValue(row: ProcRow, key: SortKey): number | string {
 function menuFor(row: ProcRow): MenuItem[] {
   return [
     {
-      label: "End task",
+      label: t("End task"),
       shortcut: "delete",
       onSelect: () => act(Actions.terminate(row.pid)),
     },
     {
-      label: "End process tree",
+      label: t("End process tree"),
       onSelect: () => act(Actions.terminateTree(row.pid)),
     },
     { type: "separator" },
     {
-      label: "Efficiency mode",
+      label: t("Efficiency mode"),
       checked: row.efficiency,
       onSelect: () => act(Actions.setEfficiency(row.pid, !row.efficiency)),
     },
     {
-      label: "Always on top",
+      label: t("Always on top"),
       checked: row.topmost,
       disabled: !row.has_window,
       onSelect: () => act(Actions.setTopmost(row.pid, !row.topmost)),
     },
     { type: "separator" },
     {
-      label: "Create dump file",
+      label: t("Create dump file"),
       onSelect: () => act(Actions.createDump(row.pid, row.name)),
     },
     {
-      label: "Open file location",
+      label: t("Open file location"),
       disabled: !row.exe,
       onSelect: () => act(Actions.openLocation(row.exe)),
     },
     {
-      label: "Search online",
+      label: t("Search online"),
       onSelect: () => act(Actions.searchOnline(row.name)),
     },
     { type: "separator" },
     {
-      label: "Copy",
+      label: t("Copy"),
       onSelect: () =>
         void Clipboard.writeText(
           [
@@ -142,7 +145,7 @@ function menuFor(row: ProcRow): MenuItem[] {
         ),
     },
     {
-      label: "Properties",
+      label: t("Properties"),
       disabled: !row.exe,
       onSelect: () => act(Actions.properties(row.exe)),
     },
@@ -227,11 +230,11 @@ export function DetailsPage(props: { pid: number }) {
   return (
     <View style={{ flex: 1, flexDirection: "column" }}>
       <PageHeading
-        title="Details"
-        subtitle={`${rows().length} processes`}
+        title={t("Details")}
+        subtitle={tr("%{0} processes", rows().length)}
       >
         <ToolButton
-          label="End task"
+          label={t("End task")}
           glyph={GLYPH.close}
           disabled={!chosen()}
           onPress={() => chosen() && act(Actions.terminate(chosen()!.pid))}
@@ -240,7 +243,7 @@ export function DetailsPage(props: { pid: number }) {
       <View style={{ flex: 1, paddingLeft: 20, paddingRight: 20, paddingBottom: 12, gap: 12 }}>
         <TableFrame>
           <TableHead
-            columns={COLUMNS}
+            columns={columns()}
             sort={sortBy()}
             descending={descending()}
             onSort={(key) => {
@@ -256,7 +259,7 @@ export function DetailsPage(props: { pid: number }) {
             each={rows()}
             keyExtractor={(item) => String(item.pid)}
             style={{ flex: 1 }}
-            empty={<Empty text="No processes match the search" />}
+            empty={<Empty text={t("No processes match the search")} />}
           >
             {(item) => row(item())}
           </List>
@@ -264,16 +267,16 @@ export function DetailsPage(props: { pid: number }) {
         {chosen() ? (
           <Card style={{ flexShrink: 0 }}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14 }}>
-              <Field label="Name" value={chosen()!.name} />
-              <Field label="PID" value={String(chosen()!.pid)} />
-              <Field label="User" value={chosen()!.user || "—"} />
-              <Field label="Status" value={chosen()!.status} />
-              <Field label="CPU" value={percent(chosen()!.cpu, 1)} />
-              <Field label="Memory" value={bytes(chosen()!.mem)} />
-              <Field label="Threads" value={String(chosen()!.threads)} />
-              <Field label="Handles" value={String(chosen()!.handles)} />
-              <Field label="Executable" value={chosen()!.exe || "—"} />
-              <Field label="Command line" value={chosen()!.cmd || "—"} />
+              <Field label={t("Name")} value={chosen()!.name} />
+              <Field label={t("PID")} value={String(chosen()!.pid)} />
+              <Field label={t("User")} value={chosen()!.user || "—"} />
+              <Field label={t("Status")} value={chosen()!.status} />
+              <Field label={t("CPU")} value={percent(chosen()!.cpu, 1)} />
+              <Field label={t("Memory")} value={bytes(chosen()!.mem)} />
+              <Field label={t("Threads")} value={String(chosen()!.threads)} />
+              <Field label={t("Handles")} value={String(chosen()!.handles)} />
+              <Field label={t("Location")} value={chosen()!.exe || "—"} />
+              <Field label={t("Command line")} value={chosen()!.cmd || "—"} />
             </View>
           </Card>
         ) : null}

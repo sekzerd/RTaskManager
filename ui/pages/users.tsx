@@ -16,6 +16,7 @@ import {
 import { bytes, percent } from "../lib/format";
 import { act, searchQuery, sessions, snapshot } from "../lib/state";
 import { ui } from "../lib/theme";
+import { t, tr } from "../lib/i18n";
 
 interface UserRow {
   key: string;
@@ -31,31 +32,31 @@ interface UserRow {
 }
 
 const COLUMNS: Column[] = [
-  { key: "user", label: "User", width: 0 },
-  { key: "id", label: "ID", width: 60, align: "right" },
-  { key: "status", label: "Status", width: 120 },
-  { key: "client", label: "Client", width: 0 },
-  { key: "cpu", label: "CPU", width: 74, align: "right" },
-  { key: "mem", label: "Memory", width: 92, align: "right" },
-  { key: "disk", label: "Disk", width: 90, align: "right" },
+  { key: "user", label: t("User"), width: 0 },
+  { key: "id", label: t("Session"), width: 60, align: "right" },
+  { key: "status", label: t("Status"), width: 120 },
+  { key: "client", label: t("Client"), width: 0 },
+  { key: "cpu", label: t("CPU"), width: 74, align: "right" },
+  { key: "mem", label: t("Memory"), width: 92, align: "right" },
+  { key: "disk", label: t("Disk"), width: 90, align: "right" },
 ];
 
 function menuFor(row: UserRow): MenuItem[] {
   return [
     {
-      label: "Disconnect",
+      label: t("Disconnect"),
       disabled: row.own,
       onSelect: () =>
-        act(Actions.disconnectSession(row.session), `Disconnected ${row.user}`),
+        act(Actions.disconnectSession(row.session), tr("Disconnected %{0}", row.user)),
     },
     {
-      label: "Sign off",
+      label: t("Sign off"),
       disabled: row.own,
-      onSelect: () => act(Actions.logoffSession(row.session), `Signed off ${row.user}`),
+      onSelect: () => act(Actions.logoffSession(row.session), tr("Signed off %{0}", row.user)),
     },
     { type: "separator" },
     {
-      label: "Copy user name",
+      label: t("Copy user name"),
       onSelect: () => void Clipboard.writeText(row.user),
     },
   ];
@@ -72,7 +73,7 @@ export function UsersPage() {
         const members = snap.procs.filter((row) => row.user === session.user);
         return {
           key: `${session.id}:${session.user}`,
-          user: session.user || "(no user)",
+          user: session.user || t("(no user)"),
           session: session.id,
           client: session.client || "—",
           state: session.state,
@@ -133,7 +134,7 @@ export function UsersPage() {
               {item.user}
             </Text>
             <Text style={{ fontSize: 11, color: ui().muted }}>
-              {`${item.processes} processes`}
+              {tr("%{0} processes", item.processes)}
             </Text>
           </View>
         </View>
@@ -150,8 +151,8 @@ export function UsersPage() {
   return (
     <View style={{ flex: 1, flexDirection: "column" }}>
       <PageHeading
-        title="Users"
-        subtitle={`${rows().length} sessions`}
+        title={t("Users")}
+        subtitle={tr("%{0} sessions", rows().length)}
       />
       <View style={{ flex: 1, paddingLeft: 20, paddingRight: 20, paddingBottom: 16 }}>
         <TableFrame>
@@ -160,7 +161,7 @@ export function UsersPage() {
             each={rows()}
             keyExtractor={(item) => item.key}
             style={{ flex: 1 }}
-            empty={<Empty text="No sessions" />}
+            empty={<Empty text={t("No sessions")} />}
           >
             {(item) => row(item())}
           </List>

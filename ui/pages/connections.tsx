@@ -18,14 +18,15 @@ import { openDetails } from "../lib/nav";
 import { act, connections, searchQuery, snapshot } from "../lib/state";
 import { ui } from "../lib/theme";
 import type { ConnInfo } from "../lib/types";
+import { t, tr } from "../lib/i18n";
 
 const COLUMNS: Column[] = [
-  { key: "name", label: "Name", width: 0 },
-  { key: "pid", label: "PID", width: 72, align: "right" },
-  { key: "protocol", label: "Protocol", width: 84 },
-  { key: "local", label: "Local address", width: 0 },
-  { key: "remote", label: "Remote address", width: 0 },
-  { key: "state", label: "State", width: 110 },
+  { key: "name", label: t("Name"), width: 0 },
+  { key: "pid", label: t("PID"), width: 72, align: "right" },
+  { key: "protocol", label: t("Protocol"), width: 84 },
+  { key: "local", label: t("Local address"), width: 0 },
+  { key: "remote", label: t("Remote address"), width: 0 },
+  { key: "state", label: t("Status"), width: 110 },
 ];
 
 const selected = signal("");
@@ -42,29 +43,29 @@ function menuFor(conn: ConnInfo, goDetails: (pid: number) => void): MenuItem[] {
   const exe = processExe(conn.pid);
   return [
     {
-      label: "End task",
+      label: t("End task"),
       onSelect: () => act(Actions.terminate(conn.pid)),
     },
     {
-      label: "Go to details",
+      label: t("Go to details"),
       onSelect: () => goDetails(conn.pid),
     },
     {
-      label: "Open file location",
+      label: t("Open file location"),
       disabled: !exe,
       onSelect: () => act(Actions.openLocation(exe)),
     },
     { type: "separator" },
     {
-      label: "Copy remote address",
+      label: t("Copy remote address"),
       onSelect: () => void Clipboard.writeText(conn.remote),
     },
     {
-      label: "Copy local address",
+      label: t("Copy local address"),
       onSelect: () => void Clipboard.writeText(conn.local),
     },
     {
-      label: "Search online",
+      label: t("Search online"),
       onSelect: () => act(Actions.searchOnline(`${processName(conn.pid)} port`)),
     },
   ];
@@ -117,7 +118,7 @@ export function ConnectionsPage() {
         >
           <ProcIcon exe={processExe(conn.pid)} name={processName(conn.pid)} />
           <Text style={{ fontSize: 13, color: ui().text, numberOfLines: 1 }}>
-            {processName(conn.pid) || `PID ${conn.pid}`}
+            {processName(conn.pid) || tr("PID %{0}", conn.pid)}
           </Text>
         </View>
         <Cell width={72} align="right" text={String(conn.pid)} muted />
@@ -132,8 +133,8 @@ export function ConnectionsPage() {
   return (
     <View style={{ flex: 1, flexDirection: "column" }}>
       <PageHeading
-        title="Connections"
-        subtitle={`${connections().length} endpoints`}
+        title={t("Connections")}
+        subtitle={tr("%{0} endpoints", connections().length)}
       />
       <View style={{ flex: 1, paddingLeft: 20, paddingRight: 20, paddingBottom: 16 }}>
         <TableFrame>
@@ -142,7 +143,7 @@ export function ConnectionsPage() {
             each={rows()}
             keyExtractor={(conn) => `${conn.protocol}:${conn.local}:${conn.remote}:${conn.pid}`}
             style={{ flex: 1 }}
-            empty={<Empty text="No connections match the search" />}
+            empty={<Empty text={t("No connections match the search")} />}
           >
             {(conn) => row(conn())}
           </List>

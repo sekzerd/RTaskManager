@@ -19,7 +19,8 @@ connections — in one native window.
 - **Users** — each session with its processes and aggregated CPU / memory / disk use; disconnect and sign-off, never against the session you are in.
 - **Connections** — TCP / UDP endpoints with the owning process, local and remote addresses.
 - **Details** — a wide, sortable table of every process (PID, status, user, CPU, memory, virtual memory, disk, GPU, threads, handles, start time).
-- **Settings** — light / dark / system theme, start page and refresh rate, remembered between launches, and a switch that points `taskmgr.exe` at this app.
+- **Network per process** — received / sent throughput per process, from the kernel's ETW provider (needs administrator rights; the Settings page offers to restart elevated).
+- **Settings** — theme, language (English, German, Spanish, French, Japanese, Korean, Chinese), start page and refresh rate, administrator rights with a single restart or an always-elevated logon task, and a self-updater that replaces the app with the next release.
 
 A search box in the title bar filters every table, the hamburger opens the
 labelled sidebar, and the rail keeps Settings one click away.
@@ -39,8 +40,9 @@ nsh package ui --target windows         # .nsh\out\RTaskManager\ + a .zip
 
 ## Status
 
-Per-process network usage and the startup-impact rating still show
-placeholders; both need an elevated ETW query. The UI is English only for now —
-the translation tables are in `locales/`, waiting for the port to nsh's i18n.
+Startup impact reads the boot log (`Diagnostics-Performance`) and per-process
+network the kernel's ETW provider; both need administrator rights, and the
+Settings page says so when the app runs standard. Releases are signed for the
+built-in updater — publish one tagged build before relying on it.
 
 Architecture, build details and the traps live in [AGENTS.md](AGENTS.md).

@@ -12,6 +12,7 @@
 //! the UI can surface a problem without the agent panicking.
 
 mod connections;
+mod elevate;
 mod fileinfo;
 mod gpu;
 mod icon;
@@ -20,12 +21,14 @@ mod services;
 mod sessions;
 mod shell;
 mod startup;
+mod startup_impact;
 mod system;
 mod text;
 mod update;
 mod window;
 
 pub use connections::list_connections;
+pub use elevate::{is_elevated, restart_elevated, set_starts_elevated, starts_elevated};
 pub use fileinfo::file_publisher;
 pub use gpu::gpu_adapters;
 pub use icon::icon_rgba;
@@ -37,6 +40,7 @@ pub use services::{list_services, service_control};
 pub use sessions::{current_session_id, disconnect_session, list_sessions, logoff_session};
 pub use shell::{open_file_location, open_url, run_new_task, search_online, show_properties};
 pub use startup::{list_startup, set_startup_enabled};
+pub use startup_impact::startup_impact;
 pub use system::{set_task_manager_replaced, task_manager_replaced};
 pub use text::{exe_from_command, nt_path_to_win};
 pub use update::{RELEASES_URL, fetch_latest_version, install_update, version_is_newer};

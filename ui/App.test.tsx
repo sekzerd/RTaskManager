@@ -27,12 +27,26 @@ test("switches to the performance page", async () => {
   const app = await open("./App.tsx", window);
   await app.press("label:Performance");
   expect(app.texts()).toContain("Performance");
-  expect(app.texts()).toContain("CPU utilization");
+  expect(app.texts()).toContain("CPU Utilization");
   expect(app.texts()).toContain("Memory");
+});
+
+test("shows the administrator settings", async () => {
+  const app = await open("./App.tsx", window);
+  await app.press("label:Settings");
+  expect(app.texts()).toContain("Administrator");
+  expect(app.texts()).toContain("Restart elevated");
+  expect(app.texts()).toContain("Always start elevated");
 });
 
 test("filters the process table from the search box", async () => {
   const app = await open("./App.tsx", window);
-  await app.type("id:search", "explorer");
+  await app.type("id:search", "zzz-no-such-process-zzz");
   expect(app.texts()).toContain("No processes match the search");
+});
+
+test("speaks the language it is opened in", async () => {
+  const app = await open("./App.tsx", { ...window, locale: "zh-CN" });
+  expect(app.texts()).toContain("进程");
+  expect(app.texts()).toContain("结束任务");
 });

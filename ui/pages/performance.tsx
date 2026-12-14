@@ -15,6 +15,7 @@ import {
 } from "../lib/state";
 import { ui } from "../lib/theme";
 import type { DiskInfo, NetInfo } from "../lib/types";
+import { t, tr } from "../lib/i18n";
 
 type Resource = "CPU" | "Memory" | "Disk" | "Network" | "GPU";
 
@@ -37,28 +38,28 @@ function current(resource: Resource) {
       return {
         value: snap.cpu_total,
         unit: "%",
-        caption: `${snap.cpu_brand || "CPU"} · ${snap.ncpus} threads`,
+        caption: `${snap.cpu_brand || t("CPU")} · ${snap.ncpus} × ${t("Logical processors")}`,
         max: 100,
       };
     case "Memory":
       return {
         value: snap.mem_total ? (snap.mem_used / snap.mem_total) * 100 : 0,
         unit: "%",
-        caption: `${bytes(snap.mem_used)} of ${bytes(snap.mem_total)}`,
+        caption: `${bytes(snap.mem_used)} / ${bytes(snap.mem_total)}`,
         max: 100,
       };
     case "Disk":
       return {
         value: snap.disk_active,
         unit: "%",
-        caption: `${snap.disk_latency_ms.toFixed(1)} ms average response time`,
+        caption: `${snap.disk_latency_ms.toFixed(1)} ms · ${t("Average response time")}`,
         max: 100,
       };
     case "Network":
       return {
         value: snap.nets.reduce((sum, net) => sum + net.rx_rate + net.tx_rate, 0) * 8 / 1_000_000,
         unit: "Mbps",
-        caption: `${snap.nets.length} adapters`,
+        caption: `${snap.nets.length} × ${t("Adapters")}`,
         max: Math.max(10, ...netSeries()) * 1.3,
       };
     default:
@@ -193,7 +194,7 @@ export function PerformancePage() {
   );
   return (
     <View style={{ flex: 1, flexDirection: "column" }}>
-      <PageHeading title="Performance" subtitle={selected()} />
+      <PageHeading title={t("Performance")} subtitle={selected()} />
       <View style={{ flex: 1, flexDirection: "row", paddingLeft: 20, paddingRight: 20, paddingBottom: 16, gap: 16 }}>
         <View
           style={{
@@ -235,35 +236,35 @@ export function PerformancePage() {
             }}
           >
             <Text style={{ fontSize: 13, fontWeight: "600", color: ui().text }}>
-              {`${selected()} utilization`}
+              {`${tr(selected())} ${t("Utilization")}`}
             </Text>
             <Chart series={seriesOf(selected())} max={info().max} color={color()} />
             <Text style={{ fontSize: 11, color: ui().muted }}>
-              {`60 seconds · ${info().max >= 100 ? "0 – 100%" : `0 – ${Math.round(info().max)} Mbps`}`}
+              {tr("%{0} utilization % (60s)", tr(selected()))}
             </Text>
           </View>
-          <Card title={`${selected()} details`}>
+          <Card title={tr("%{0} details", tr(selected()))}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
               {selected() === "CPU" ? (
                 <>
-                  <Field label="Cores" value={String(snap().physical_cores || snap().ncpus)} />
-                  <Field label="Logical processors" value={String(snap().ncpus)} />
-                  <Field label="Speed" value={mhz(snap().cpu_freq_mhz)} />
-                  <Field label="Processes" value={String(snap().procs.length)} />
-                  <Field label="Threads" value={String(snap().thread_count)} />
-                  <Field label="Handles" value={String(snap().handles_total)} />
-                  <Field label="Uptime" value={duration(snap().uptime)} />
-                  <Field label="Host" value={snap().host_name} />
+                  <Field label={t("Cores")} value={String(snap().physical_cores || snap().ncpus)} />
+                  <Field label={t("Logical processors")} value={String(snap().ncpus)} />
+                  <Field label={t("Speed")} value={mhz(snap().cpu_freq_mhz)} />
+                  <Field label={t("Processes")} value={String(snap().procs.length)} />
+                  <Field label={t("Threads")} value={String(snap().thread_count)} />
+                  <Field label={t("Handles")} value={String(snap().handles_total)} />
+                  <Field label={t("Uptime")} value={duration(snap().uptime)} />
+                  <Field label={t("Host")} value={snap().host_name} />
                 </>
               ) : null}
               {selected() === "Memory" ? (
                 <>
-                  <Field label="In use" value={bytes(snap().mem_used)} />
-                  <Field label="Available" value={bytes(snap().mem_available)} />
-                  <Field label="Committed" value={`${bytes(snap().commit)} / ${bytes(snap().commit_limit)}`} />
-                  <Field label="Cached" value={bytes(snap().cache_bytes)} />
-                  <Field label="Paged pool" value={bytes(snap().pool_paged)} />
-                  <Field label="Non-paged pool" value={bytes(snap().pool_nonpaged)} />
+                  <Field label={t("In use")} value={bytes(snap().mem_used)} />
+                  <Field label={t("Available")} value={bytes(snap().mem_available)} />
+                  <Field label={t("Committed")} value={`${bytes(snap().commit)} / ${bytes(snap().commit_limit)}`} />
+                  <Field label={t("Cached")} value={bytes(snap().cache_bytes)} />
+                  <Field label={t("Paged pool")} value={bytes(snap().pool_paged)} />
+                  <Field label={t("Non-paged pool")} value={bytes(snap().pool_nonpaged)} />
                 </>
               ) : null}
               {selected() === "Disk" ? (
@@ -271,11 +272,11 @@ export function PerformancePage() {
                   {snap().disks.map((disk: DiskInfo) => (
                     <Field
                       label={disk.name || disk.mount}
-                      value={`${bytes(disk.total - disk.available)} free of ${bytes(disk.total)}`}
+                      value={`${bytes(disk.total - disk.available)} / ${bytes(disk.total)}`}
                     />
                   ))}
-                  <Field label="Active time" value={percent(snap().disk_active, 1)} />
-                  <Field label="Response time" value={`${snap().disk_latency_ms.toFixed(1)} ms`} />
+                  <Field label={t("Active time")} value={percent(snap().disk_active, 1)} />
+                  <Field label={t("Average response time")} value={`${snap().disk_latency_ms.toFixed(1)} ms`} />
                 </>
               ) : null}
               {selected() === "Network" ? (
@@ -286,16 +287,16 @@ export function PerformancePage() {
                       value={`↓ ${(net.rx_rate / 1024).toFixed(0)} KB/s · ↑ ${(net.tx_rate / 1024).toFixed(0)} KB/s`}
                     />
                   ))}
-                  <Field label="Adapters" value={String(snap().nets.length)} />
+                  <Field label={t("Adapters")} value={String(snap().nets.length)} />
                 </>
               ) : null}
               {selected() === "GPU" ? (
                 <>
-                  <Field label="Adapter" value={snap().gpu_name || "—"} />
-                  <Field label="Driver" value={snap().gpu_driver || "—"} />
-                  <Field label="Dedicated memory" value={bytes(snap().gpu_memory)} />
-                  <Field label="In use" value={bytes(snap().gpu_dedicated_used)} />
-                  <Field label="Shared" value={bytes(snap().gpu_shared_used)} />
+                  <Field label={t("Adapter")} value={snap().gpu_name || "—"} />
+                  <Field label={t("Driver version")} value={snap().gpu_driver || "—"} />
+                  <Field label={t("Dedicated GPU memory")} value={bytes(snap().gpu_memory)} />
+                  <Field label={t("In use")} value={bytes(snap().gpu_dedicated_used)} />
+                  <Field label={t("Shared GPU memory")} value={bytes(snap().gpu_shared_used)} />
                 </>
               ) : null}
             </View>

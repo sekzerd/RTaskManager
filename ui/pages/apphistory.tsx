@@ -19,18 +19,19 @@ import { cpuTime, bytes } from "../lib/format";
 import { act, history, searchQuery } from "../lib/state";
 import { ui } from "../lib/theme";
 import type { AppEntry } from "../lib/types";
+import { t, tr } from "../lib/i18n";
 
 const COLUMNS: Column[] = [
-  { key: "name", label: "Name", width: 0 },
-  { key: "cpu", label: "CPU time", width: 120, align: "right" },
-  { key: "net", label: "Network", width: 120, align: "right" },
-  { key: "metered", label: "Metered network", width: 130, align: "right" },
+  { key: "name", label: t("Name"), width: 0 },
+  { key: "cpu", label: t("CPU time"), width: 120, align: "right" },
+  { key: "net", label: t("Network"), width: 120, align: "right" },
+  { key: "metered", label: t("Metered network"), width: 130, align: "right" },
 ];
 
 const RANGES: { id: string; label: string }[] = [
-  { id: "day", label: "Last 24 hours" },
-  { id: "week", label: "Last 7 days" },
-  { id: "month", label: "Last 30 days" },
+  { id: "day", label: t("Last 24 hours") },
+  { id: "week", label: t("Last 7 days") },
+  { id: "month", label: t("Last 30 days") },
 ];
 
 const selected = signal("");
@@ -38,11 +39,11 @@ const selected = signal("");
 function menuFor(entry: AppEntry): MenuItem[] {
   return [
     {
-      label: "Search online",
+      label: t("Search online"),
       onSelect: () => act(Actions.searchOnline(entry.name)),
     },
     {
-      label: "Copy name",
+      label: t("Copy name"),
       onSelect: () => void Clipboard.writeText(entry.name),
     },
   ];
@@ -106,8 +107,8 @@ export function AppHistoryPage(props: {
   return (
     <View style={{ flex: 1, flexDirection: "column" }}>
       <PageHeading
-        title="App history"
-        subtitle={`${history().length} apps in this range`}
+        title={t("App history")}
+        subtitle={tr("%{0} apps", history().length)}
       >
         <View
           style={{
@@ -157,7 +158,7 @@ export function AppHistoryPage(props: {
             each={rows()}
             keyExtractor={(entry) => entry.name}
             style={{ flex: 1 }}
-            empty={<Empty text="Nothing recorded for this range" />}
+            empty={<Empty text={t("Nothing recorded for this range")} />}
           >
             {(entry) => row(entry())}
           </List>

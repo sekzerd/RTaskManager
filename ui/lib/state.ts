@@ -3,6 +3,7 @@
 
 import { signal } from "nsh";
 import { Actions, Monitor } from "rtaskmanager-native";
+import { tr } from "./i18n";
 import {
   type ActionResult,
   type AppEntry,
@@ -54,17 +55,6 @@ export function toast(message: string, kind: "info" | "error" = "info") {
   toastTimer = setTimeout(() => toastText.set(""), 3200);
 }
 
-/** Fills `{}` placeholders, the same order the Rust side does. */
-function fill(key: string, args: string[]): string {
-  let out = key;
-  for (const arg of args) {
-    const at = out.indexOf("{}");
-    if (at < 0) break;
-    out = out.slice(0, at) + arg + out.slice(at + 2);
-  }
-  return out;
-}
-
 /** Runs an action and reports a failure as a toast; `true` when it worked. */
 export function act(answer: string, okMessage?: string): boolean {
   let result: ActionResult;
@@ -78,7 +68,7 @@ export function act(answer: string, okMessage?: string): boolean {
     if (okMessage) toast(okMessage);
     return true;
   }
-  toast(fill(result.key ?? "The action failed", result.args ?? []), "error");
+  toast(tr(result.key ?? "The action failed", ...(result.args ?? [])), "error");
   return false;
 }
 

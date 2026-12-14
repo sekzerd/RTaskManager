@@ -6,6 +6,7 @@
 //! call even by accident — the symbol is not there. The dependency graph
 //! enforces it; AGENTS.md only has to explain why.
 
+pub mod etw;
 pub mod pdh;
 pub mod sampler;
 pub mod srum;

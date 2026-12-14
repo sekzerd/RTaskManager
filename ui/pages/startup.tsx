@@ -18,12 +18,13 @@ import {
 import { act, searchQuery, startup } from "../lib/state";
 import { ui } from "../lib/theme";
 import type { StartupItem } from "../lib/types";
+import { t, tr } from "../lib/i18n";
 
 const COLUMNS: Column[] = [
-  { key: "name", label: "Name", width: 0 },
-  { key: "publisher", label: "Publisher", width: 0 },
-  { key: "status", label: "Status", width: 110 },
-  { key: "location", label: "Startup impact", width: 130, align: "right" },
+  { key: "name", label: t("Name"), width: 0 },
+  { key: "publisher", label: t("Publisher"), width: 0 },
+  { key: "status", label: t("Status"), width: 110 },
+  { key: "impact", label: t("Startup impact"), width: 130, align: "right" },
 ];
 
 const selected = signal("");
@@ -31,7 +32,9 @@ const selected = signal("");
 function toggle(item: StartupItem, enabled: boolean) {
   act(
     Actions.setStartup(enabled, JSON.stringify(item)),
-    enabled ? `Enabled ${item.name}` : `Disabled ${item.name}`,
+    enabled
+      ? `${t("Enabled")}: ${item.name}`
+      : `${t("Disabled")}: ${item.name}`,
   );
 }
 
@@ -43,7 +46,7 @@ function menuFor(item: StartupItem): MenuItem[] {
     },
     { type: "separator" },
     {
-      label: "Open file location",
+      label: t("Open file location"),
       disabled: !item.command,
       onSelect: () => {
         const exe = Actions.exeFromCommand(item.command);
@@ -51,11 +54,11 @@ function menuFor(item: StartupItem): MenuItem[] {
       },
     },
     {
-      label: "Search online",
+      label: t("Search online"),
       onSelect: () => act(Actions.searchOnline(item.name)),
     },
     {
-      label: "Properties",
+      label: t("Properties"),
       disabled: !item.command,
       onSelect: () => {
         const exe = Actions.exeFromCommand(item.command);
@@ -64,7 +67,7 @@ function menuFor(item: StartupItem): MenuItem[] {
     },
     { type: "separator" },
     {
-      label: "Copy command",
+      label: t("Copy command"),
       onSelect: () => void Clipboard.writeText(item.command),
     },
   ];
@@ -128,7 +131,7 @@ export function StartupPage() {
             {item.enabled ? "Enabled" : "Disabled"}
           </Text>
         </View>
-        <Cell width={130} align="right" text={item.location || "—"} muted />
+        <Cell width={130} align="right" text={item.impact ? tr(item.impact) : "—"} muted />
       </View>
     );
   };
@@ -136,8 +139,8 @@ export function StartupPage() {
   return (
     <View style={{ flex: 1, flexDirection: "column" }}>
       <PageHeading
-        title="Startup apps"
-        subtitle={`${startup().length} apps · ${enabled()} enabled`}
+        title={t("Startup apps")}
+        subtitle={tr("%{0} apps", startup().length)}
       />
       <View style={{ flex: 1, paddingLeft: 20, paddingRight: 20, paddingBottom: 16 }}>
         <TableFrame>
@@ -146,7 +149,7 @@ export function StartupPage() {
             each={rows()}
             keyExtractor={(item) => item.command + item.name}
             style={{ flex: 1 }}
-            empty={<Empty text="No startup apps match the search" />}
+            empty={<Empty text={t("No startup apps match the search")} />}
           >
             {(item) => row(item())}
           </List>

@@ -9,7 +9,7 @@ pub fn open_file_location(path: &str) -> Result<()> {
     std::process::Command::new("explorer.exe")
         .arg(format!("/select,{path}"))
         .spawn()
-        .map_err(|e| failure!("Cannot open File Explorer: {}", e))?;
+        .map_err(|e| failure!("Cannot open File Explorer: %{0}", e))?;
     Ok(())
 }
 
@@ -27,7 +27,7 @@ pub fn run_new_task(command: &str) -> Result<()> {
         .arg(command)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map_err(|e| failure!("Failed to launch: {}", e))?;
+        .map_err(|e| failure!("Failed to launch: %{0}", e))?;
     Ok(())
 }
 
@@ -84,7 +84,7 @@ pub fn show_properties(path: &str) -> Result<()> {
     };
     unsafe {
         ShellExecuteExW(&mut info)
-            .map_err(|e| failure!("Cannot show properties: {}", e))?;
+            .map_err(|e| failure!("Cannot show properties: %{0}", e))?;
     }
     Ok(())
 }

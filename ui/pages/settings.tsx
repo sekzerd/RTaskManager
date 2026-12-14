@@ -1,19 +1,30 @@
-// Settings: the few switches that change how the app behaves, stored with
-// nsh's own storage so they survive a restart.
+// Settings: appearance, language, the sampler, the elevated readings and the
+// updater. Everything here is stored with nsh's own storage and applied without
+// a restart, except the two things Windows only decides at process start.
 
-import { appInfo, setColorScheme, signal, Storage, Text, View } from "nsh";
-import type { JSX } from "nsh";
-import { Card, Icon, GLYPH, PageHeading } from "../components";
+import { appInfo, locale, setColorScheme, signal, Storage, Text, View } from "nsh";
+import { Select } from "nsh/base";
+import {
+  checkForUpdate,
+  downloadUpdate,
+  installAndRestart,
+  shellInfo,
+} from "nsh/updater";
+import { Actions } from "rtaskmanager-native";
+import { Card, PageHeading } from "../components";
+import { applyLocale, availableLanguages, languageName, t, tr } from "../lib/i18n";
 import type { PageId } from "../lib/nav";
 import { act, monitor } from "../lib/state";
 import { ui } from "../lib/theme";
-import { Actions } from "rtaskmanager-native";
+import type { JSX } from "nsh";
 
 export interface AppSettings {
   appearance: "system" | "light" | "dark";
   startPage: PageId;
   interval: number;
   replaceTaskManager: boolean;
+  /** A language tag, or `null` to follow Windows. */
+  language: string | null;
 }
 
 const DEFAULTS: AppSettings = {
@@ -21,6 +32,7 @@ const DEFAULTS: AppSettings = {
   startPage: "processes",
   interval: 1000,
   replaceTaskManager: false,
+  language: null,
 };
 
 const KEY = "settings";
@@ -45,6 +57,7 @@ function apply() {
         ? "light"
         : "system",
   );
+  applyLocale(current.language);
 }
 
 function update(patch: Partial<AppSettings>) {
@@ -53,12 +66,68 @@ function update(patch: Partial<AppSettings>) {
   void Storage.setItem(KEY, JSON.stringify(settings())).catch(() => undefined);
 }
 
-/** A row: a label, a caption and the control on the right. */
-function Row(props: {
-  label: string;
-  caption?: string;
-  children: JSX.Element;
-}) {
+/** The elevated readings and the logon task, as Windows answers them. */
+const elevated = signal(Actions.isElevated());
+const startsElevated = signal(Actions.startsElevated());
+
+function refreshElevation() {
+  elevated.set(Actions.isElevated());
+  startsElevated.set(Actions.startsElevated());
+}
+
+/** The updater: nsh checks the manifest, downloads and swaps the app. */
+type UpdatePhase =
+  | "idle"
+  | "checking"
+  | "current"
+  | "available"
+  | "downloading"
+  | "installing"
+  | "error";
+const updatePhase = signal<UpdatePhase>("idle");
+const updateVersion = signal("");
+const updateProgress = signal(0);
+const updateError = signal("");
+const updateInstallable = signal(true);
+
+async function checkUpdates() {
+  updatePhase.set("checking");
+  updateError.set("");
+  try {
+    const update = await checkForUpdate({ locale: locale() });
+    if (!update) {
+      updatePhase.set("current");
+      return;
+    }
+    updateVersion.set(update.version);
+    updateInstallable.set(update.canInstall);
+    updatePhase.set("available");
+  } catch (error) {
+    updateError.set(String(error));
+    updatePhase.set("error");
+  }
+}
+
+async function installUpdate() {
+  updatePhase.set("downloading");
+  updateProgress.set(0);
+  try {
+    await downloadUpdate((progress) => {
+      updateProgress.set(
+        progress.total
+          ? Math.round((progress.received / progress.total) * 100)
+          : 0,
+      );
+    });
+    updatePhase.set("installing");
+    await installAndRestart();
+  } catch (error) {
+    updateError.set(String(error));
+    updatePhase.set("error");
+  }
+}
+
+function Row(props: { label: string; caption?: string; children: JSX.Element }) {
   return (
     <View
       style={{
@@ -80,7 +149,7 @@ function Row(props: {
           </Text>
         ) : null}
       </View>
-      <View style={{ width: 232, alignItems: "flex-end" }}>{props.children}</View>
+      <View style={{ width: 260, alignItems: "flex-end" }}>{props.children}</View>
     </View>
   );
 }
@@ -100,44 +169,44 @@ function Segmented<T extends string | number>(props: {
         overflow: "hidden",
       }}
     >
-      {props.options.map((option) => {
-        const active = props.value === option.value;
-        return (
-          <View
-            role="radio"
-            accessibilityState={{ checked: active }}
-            onPress={() => props.onChange(option.value)}
+      {props.options.map((option) => (
+        <View
+          role="radio"
+          accessibilityState={{ checked: props.value === option.value }}
+          onPress={() => props.onChange(option.value)}
+          style={{
+            height: 32,
+            paddingLeft: 12,
+            paddingRight: 12,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor:
+              props.value === option.value ? ui().accent : ui().page,
+          }}
+          hoverStyle={{
+            backgroundColor: props.value === option.value ? ui().accent : ui().hover,
+          }}
+        >
+          <Text
             style={{
-              height: 32,
-              paddingLeft: 12,
-              paddingRight: 12,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: active ? ui().accent : ui().page,
+              fontSize: 12,
+              color: props.value === option.value ? ui().accentText : ui().text,
             }}
-            hoverStyle={{ backgroundColor: active ? ui().accent : ui().hover }}
           >
-            <Text
-              style={{
-                fontSize: 12,
-                color: active ? ui().accentText : ui().text,
-              }}
-            >
-              {option.label}
-            </Text>
-          </View>
-        );
-      })}
+            {option.label}
+          </Text>
+        </View>
+      ))}
     </View>
   );
 }
 
-function Toggle(props: { value: boolean; onChange: (value: boolean) => void }) {
+function Toggle(props: { value: boolean; disabled?: boolean; onChange: (value: boolean) => void }) {
   return (
     <View
       role="switch"
-      accessibilityState={{ checked: props.value }}
-      onPress={() => props.onChange(!props.value)}
+      accessibilityState={{ checked: props.value, disabled: props.disabled }}
+      onPress={() => !props.disabled && props.onChange(!props.value)}
       style={{
         width: 44,
         height: 24,
@@ -147,6 +216,7 @@ function Toggle(props: { value: boolean; onChange: (value: boolean) => void }) {
         alignItems: "center",
         justifyContent: props.value ? "flex-end" : "flex-start",
         backgroundColor: props.value ? ui().accent : ui().border,
+        opacity: props.disabled ? 0.5 : 1,
       }}
     >
       <View
@@ -161,18 +231,59 @@ function Toggle(props: { value: boolean; onChange: (value: boolean) => void }) {
   );
 }
 
-const PAGES: { value: PageId; label: string }[] = [
-  { value: "processes", label: "Processes" },
-  { value: "performance", label: "Performance" },
-  { value: "details", label: "Details" },
-  { value: "apphistory", label: "App history" },
+function Button(props: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  primary?: boolean;
+}) {
+  return (
+    <View
+      role="button"
+      accessibilityState={{ disabled: props.disabled }}
+      onPress={props.disabled ? undefined : props.onPress}
+      style={{
+        height: 32,
+        paddingLeft: 14,
+        paddingRight: 14,
+        borderRadius: 5,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: props.primary ? ui().accent : "transparent",
+        borderWidth: props.primary ? 0 : 1,
+        borderColor: ui().border,
+        opacity: props.disabled ? 0.45 : 1,
+      }}
+      hoverStyle={{
+        backgroundColor: props.primary ? ui().accent : ui().hover,
+        opacity: props.disabled ? 0.45 : 0.95,
+      }}
+    >
+      <Text
+        style={{
+          fontSize: 12,
+          color: props.primary ? ui().accentText : ui().text,
+        }}
+      >
+        {props.label}
+      </Text>
+    </View>
+  );
+}
+
+const PAGES: { value: PageId; label: () => string }[] = [
+  { value: "processes", label: () => t("Processes") },
+  { value: "performance", label: () => t("Performance") },
+  { value: "details", label: () => t("Details") },
+  { value: "apphistory", label: () => t("App history") },
 ];
 
 export function SettingsPage() {
   const info = appInfo();
+  const shell = shellInfo();
   return (
     <View style={{ flex: 1, flexDirection: "column" }}>
-      <PageHeading title="Settings" />
+      <PageHeading title={t("Settings")} />
       <View
         style={{
           flex: 1,
@@ -182,31 +293,45 @@ export function SettingsPage() {
           gap: 12,
         }}
       >
-        <Card title="Appearance">
-          <Row label="Theme" caption="Follow Windows, or force one appearance.">
+        <Card title={t("Appearance")}>
+          <Row label={t("Theme")} caption={t("Follow Windows, or force one appearance")}>
             <Segmented<AppSettings["appearance"]>
               value={settings().appearance}
               onChange={(appearance) => update({ appearance })}
               options={[
-                { value: "system", label: "System" },
-                { value: "light", label: "Light" },
-                { value: "dark", label: "Dark" },
+                { value: "system", label: t("Follow system") },
+                { value: "light", label: t("Light theme") },
+                { value: "dark", label: t("Dark theme") },
               ]}
             />
           </Row>
-          <Row label="Start page" caption="The page the window opens on.">
-            <Segmented<PageId>
-              value={settings().startPage}
-              onChange={(startPage) => update({ startPage })}
-              options={PAGES}
+          <Row label={t("Language")} caption={t("Interface display language; follows the system by default")}>
+            <Select
+              value={settings().language ?? "system"}
+              onChange={(event) => {
+                const value = (event as { value: string }).value;
+                update({ language: value === "system" ? null : value });
+              }}
+              items={[
+                { value: "system", title: `${t("Follow system")} · ${languageName(locale())}` },
+                ...availableLanguages().map((language) => ({
+                  value: language.tag,
+                  title: language.name,
+                })),
+              ]}
+              style={{ width: 220 }}
             />
           </Row>
         </Card>
-        <Card title="Behavior">
-          <Row
-            label="Refresh rate"
-            caption="How often the sampler takes a new sample."
-          >
+        <Card title={t("Behavior")}>
+          <Row label={t("Start page")} caption={t("The page the window opens on")}>
+            <Segmented<PageId>
+              value={settings().startPage}
+              onChange={(startPage) => update({ startPage })}
+              options={PAGES.map((page) => ({ value: page.value, label: page.label() }))}
+            />
+          </Row>
+          <Row label={t("Refresh rate")} caption={t("How often the sampler takes a new sample")}>
             <Segmented<number>
               value={settings().interval}
               onChange={(interval) => update({ interval })}
@@ -218,8 +343,8 @@ export function SettingsPage() {
             />
           </Row>
           <Row
-            label="Replace Task Manager"
-            caption="Point taskmgr.exe at this app (needs an elevated run)."
+            label={t("Replace Task Manager")}
+            caption={t("Point taskmgr.exe at this app (needs an elevated run)")}
           >
             <Toggle
               value={settings().replaceTaskManager}
@@ -231,21 +356,53 @@ export function SettingsPage() {
             />
           </Row>
         </Card>
-        <Card title="About">
+        <Card title={t("Administrator")}>
           <Row
-            label="Version"
-            caption={`${info.name ?? "RTaskManager"} ${info.version ?? ""}`}
+            label={elevated() ? t("Running elevated") : t("Standard rights — some readings are limited")}
+            caption={
+              elevated()
+                ? t("This app runs with administrator rights, so its readings include every process")
+                : t("Per-process network usage needs administrator rights")
+            }
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Icon glyph={GLYPH.info} size={14} color={ui().muted} />
-              <Text style={{ fontSize: 12, color: ui().muted }}>
-                {info.development ? "development build" : "release build"}
-              </Text>
-            </View>
+            <Button
+              label={t("Restart elevated")}
+              disabled={elevated()}
+              onPress={() => act(Actions.restartElevated(), tr("Restart elevated"))}
+            />
           </Row>
-          <Row label="Releases" caption="Download page of the project.">
-            <View
-              role="button"
+          <Row
+            label={t("Always start elevated")}
+            caption={t("Startup impact needs administrator rights")}
+          >
+            <Toggle
+              value={startsElevated()}
+              onChange={(on) => {
+                if (act(Actions.setStartsElevated(on))) {
+                  setTimeout(refreshElevation, 1500);
+                }
+              }}
+            />
+          </Row>
+        </Card>
+        <Card title={t("About RTaskManager")}>
+          <Row
+            label={tr("Version %{0}", info.version ?? shell.version ?? "—")}
+            caption={info.development ? t("development build") : t("release build")}
+          >
+            <Button
+              label={
+                updatePhase() === "checking"
+                  ? t("Checking for updates…")
+                  : t("Check for updates")
+              }
+              disabled={updatePhase() === "checking" || updatePhase() === "downloading"}
+              onPress={() => void checkUpdates()}
+            />
+          </Row>
+          <Row label={t("Open the release page")} caption={t("Download page of the project")}>
+            <Button
+              label={t("Open the release page")}
               onPress={() =>
                 act(
                   Actions.openUrl(
@@ -253,21 +410,41 @@ export function SettingsPage() {
                   ),
                 )
               }
-              style={{
-                height: 32,
-                paddingLeft: 12,
-                paddingRight: 12,
-                borderRadius: 5,
-                borderWidth: 1,
-                borderColor: ui().border,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-              hoverStyle={{ backgroundColor: ui().hover }}
-            >
-              <Text style={{ fontSize: 12, color: ui().text }}>Open GitHub</Text>
-            </View>
+            />
           </Row>
+          {updatePhase() === "current" ? (
+            <Text style={{ fontSize: 12, color: ui().muted }}>
+              {tr("You are up to date (version %{0})", info.version ?? "")}
+            </Text>
+          ) : null}
+          {updatePhase() === "available" ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <Text style={{ fontSize: 12, color: ui().text }}>
+                {tr("A new version is available: %{0} (current %{1})", updateVersion(), info.version ?? "")}
+              </Text>
+              <Button
+                label={t("Update now")}
+                primary
+                disabled={!updateInstallable()}
+                onPress={() => void installUpdate()}
+              />
+            </View>
+          ) : null}
+          {updatePhase() === "downloading" ? (
+            <Text style={{ fontSize: 12, color: ui().muted }}>
+              {`${t("Downloading update…")} ${updateProgress()}%`}
+            </Text>
+          ) : null}
+          {updatePhase() === "installing" ? (
+            <Text style={{ fontSize: 12, color: ui().muted }}>
+              {t("Update installed, restarting…")}
+            </Text>
+          ) : null}
+          {updatePhase() === "error" ? (
+            <Text style={{ fontSize: 12, color: ui().danger, numberOfLines: 3 }}>
+              {tr("Update check failed: %{0}", updateError())}
+            </Text>
+          ) : null}
         </Card>
       </View>
     </View>

@@ -1,3 +1,8 @@
 /target
 
 /.cargo/
+
+# The release signing key: keep the secret out of the repository,
+# add it to the repo as the UPDATE_KEY action secret instead.
+/keys/*.secret
+/keys/update.secret

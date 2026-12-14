@@ -176,15 +176,48 @@ root (column, flex_1, backgroundColor = palette.page)
 
 ## 7. Internationalisation
 
-`locales/*.json` still holds the seven translation tables from the gpui build and
-`i18n.rs` still exists in git history, but the nsh UI renders English source
-strings. When porting it back, use nsh's own i18n: `locales/*.yml` with
-rust-i18n's format, `t("Key")` from `nsh/i18n`, `setLocale()` at runtime — the
-keys in `locales/` are already the English source text, and the only mechanical
-change is `{}` → `%{arg}`. The failure `key`/`args` pair that crosses the Rust
-boundary is designed for exactly that (`t(key, args)`).
+- `ui/locales/*.json` (nsh reads `locales/` beside `nsh.json`), one file per
+  language, keys are the **English source text**. `en.json` maps every key to
+  itself, so English is a translation like the others and no key ever falls back
+  to `<locale>.<key>`.
+- Placeholders are `%{0}`, `%{1}`… in the order the call site passes them, in the
+  locale files *and* in the Rust keys: `Failure::key` carries that same template,
+  and `Failure::english()` / the UI's `tr()` fill it. Never write `{}` in a new
+  key.
+- In TSX: `t("End task")` for a literal, `tr(key, ...args)` for a key known only
+  at run time (a `Failure` from Rust, an OS status). `t` needs an options object
+  (`t("k", { 0: value })`), which is why parameters go through `tr`.
+- Never call `t()` at module scope for a value that has to follow the language:
+  a component body is untracked and a module constant is evaluated once. Column
+  definitions are `function columns()` returning them, nav items are
+  `navItems()`, and the label is read inside JSX.
+- The language is a setting (`settings().language`, `null` = follow Windows) and
+  applies through `applyLocale()`, which calls `setLocale`.
+- Windows' own status words (`Running`, `Established`, …) are keys too, so
+  `trStatus()` translates them without a table of its own.
+- `nsh check` warns about a locale that misses a key or mismatches a `%{0}`;
+  keep the files level with `en.json`.
 
-## 8. Commits
+## 8. Elevation and updates
+
+- `Actions.isElevated()` is the token check; the ETW session and the
+  `Diagnostics-Performance` query both need it.
+- "Restart elevated" runs the exe through `ShellExecuteW("runas")` and the nshm
+  quits the old instance 400 ms later, so one window is left.
+- "Always start elevated" creates a scheduled task (`RTaskManagerElevated`,
+  `ONLOGON`, `RL HIGHEST`) through `schtasks /Create`, itself run with `runas`:
+  one UAC prompt per change. `Actions.startsElevated()` queries the task, and
+  the Settings page re-reads it 1.5 s after a change.
+- Updates use nsh's own updater (`nsh/updater`): `checkForUpdate` reads the
+  manifest from `nsh.json` `updater.github`, `downloadUpdate` + `installAndRestart`
+  replace the packaged app. Signing uses the key in `keys/` — `update.pub` is in
+  `nsh.json`, `update.secret` is gitignored and belongs in the `UPDATE_KEY`
+  repository secret. A development run resolves `checkForUpdate()` to `null`.
+- Releasing: `nsh package ui --target windows` writes
+  `.nsh/out/RTaskManager-<version>-windows-x86_64.zip`; `nsh update-manifest`
+  turns it into `latest.json` + `.sig`, and all of them go on the release.
+
+## 9. Commits
 
 [Conventional Commits](https://www.conventionalcommits.org), English only:
 `<type>(<scope>): <subject>` (imperative, lowercase, ≤ 50 chars), body wrapped at
@@ -192,11 +225,12 @@ boundary is designed for exactly that (`t(key, args)`).
 One commit = one logical change; `git add <path>`, never `git add -A`; ask before
 pushing, rebasing or deleting branches.
 
-## 9. TODO
+## 10. TODO
 
-- Port the translations to nsh i18n and the language switch in Settings.
-- Per-process network (ETW) and the startup-impact rating still show
-  placeholders — both need elevation; probe with `logman`/`wevtutil` first.
+- The ETW IPv6/UDP event ids are grouped with IPv4/TCP by parity; verify the
+  totals against `Get-NetTCPConnection` byte counters on a busy machine.
+- The signature that `latest.json` carries has never been checked by a real
+  release: publish one tagged build before trusting the updater.
 - `nsh package` in `.github/workflows/release.yml` (replaces the cargo build and
   the hand-written `latest.yml`); the in-app updater then uses `nsh/updater`.
 - The About dialog links to the releases page; it does not self-update yet.

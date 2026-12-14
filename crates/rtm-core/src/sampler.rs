@@ -15,6 +15,10 @@ pub struct Sampler {
     user_names: HashMap<String, String>,
     pdh: Option<crate::pdh::PerfCounters>,
     gpu: GpuAdapter,
+    /// Cumulative ETW byte counts from the last tick, for the per-second
+    /// difference, and when they were read.
+    net_totals: HashMap<u32, (u64, u64)>,
+    net_at: Option<std::time::Instant>,
 }
 
 impl Sampler {
@@ -29,6 +33,8 @@ impl Sampler {
             user_names: HashMap::new(),
             pdh: crate::pdh::PerfCounters::new(),
             gpu: crate::win::gpu_adapters().into_iter().next().unwrap_or_default(),
+            net_totals: HashMap::new(),
+            net_at: None,
         }
     }
 
@@ -48,6 +54,24 @@ impl Sampler {
             .as_mut()
             .map(|counters| counters.sample())
             .unwrap_or_default();
+        // Per-process network: only while the ETW session runs (elevated).
+        let net_totals = crate::etw::totals_snapshot();
+        let now = std::time::Instant::now();
+        let elapsed = self
+            .net_at
+            .map(|at| now.duration_since(at).as_secs_f64())
+            .filter(|secs| *secs > 0.05)
+            .unwrap_or(1.0);
+        let net_rate = |pid: u32| -> (u64, u64) {
+            let Some((rx, tx)) = net_totals.get(&pid) else {
+                return (0, 0);
+            };
+            let (last_rx, last_tx) = self.net_totals.get(&pid).copied().unwrap_or((0, 0));
+            let rx = rx.saturating_sub(last_rx) as f64 / elapsed;
+            let tx = tx.saturating_sub(last_tx) as f64 / elapsed;
+            (rx as u64, tx as u64)
+        };
+
         let mut procs = Vec::with_capacity(self.system.processes().len());
 
         for (pid, process) in self.system.processes() {
@@ -97,6 +121,8 @@ impl Sampler {
                 virt: process.virtual_memory(),
                 disk_read: disk.read_bytes,
                 disk_write: disk.written_bytes,
+                net_rx: net_rate(pid.as_u32()).0,
+                net_tx: net_rate(pid.as_u32()).1,
                 start_time: process.start_time(),
                 run_secs: process.run_time(),
                 threads: threads.get(&pid.as_u32()).copied().unwrap_or(0),
@@ -110,6 +136,8 @@ impl Sampler {
                 efficiency: crate::win::efficiency_mode(pid.as_u32()),
             });
         }
+        self.net_totals = net_totals;
+        self.net_at = Some(now);
         procs.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
 
         let cpu_brand = self

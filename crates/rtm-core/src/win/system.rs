@@ -29,17 +29,17 @@ pub fn set_task_manager_replaced(replace: bool) -> Result<()> {
         key.0
             .set_value("Debugger", &exe.display().to_string())
             .map_err(|error| {
-                failure!("Could not change the Task Manager replacement: {}", error)
+                failure!("Could not change the Task Manager replacement: %{0}", error)
             })?;
         Ok(())
     } else {
         let key = machine
             .open_subkey_with_flags(TM_IFEO_KEY, KEY_WRITE)
             .map_err(|error| {
-                failure!("Could not change the Task Manager replacement: {}", error)
+                failure!("Could not change the Task Manager replacement: %{0}", error)
             })?;
         key.delete_value("Debugger").map_err(|error| {
-            failure!("Could not change the Task Manager replacement: {}", error)
+            failure!("Could not change the Task Manager replacement: %{0}", error)
         })
     }
 }

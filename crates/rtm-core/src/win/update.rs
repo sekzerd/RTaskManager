@@ -57,7 +57,7 @@ pub fn fetch_text(url: &str) -> Result<String> {
         .arg(url)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| failure!("Update check failed: {}", e))?;
+        .map_err(|e| failure!("Update check failed: %{0}", e))?;
     if !output.status.success() {
         let error = String::from_utf8_lossy(&output.stderr).trim().to_string();
         let error = if error.is_empty() {
@@ -65,7 +65,7 @@ pub fn fetch_text(url: &str) -> Result<String> {
         } else {
             error
         };
-        return Err(failure!("Update check failed: {}", error));
+        return Err(failure!("Update check failed: %{0}", error));
     }
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
@@ -80,12 +80,12 @@ pub fn parse_latest_version(text: &str) -> Result<String> {
             }
         }
     }
-    Err(failure!("Update check failed: {}", "latest.yml: missing version"))
+    Err(failure!("Update check failed: %{0}", "latest.yml: missing version"))
 }
 
 pub fn parse_tag_name(json: &str) -> Result<String> {
     let Some(start) = json.find("\"tag_name\"") else {
-        return Err(failure!("Update check failed: {}", "release response has no tag_name"));
+        return Err(failure!("Update check failed: %{0}", "release response has no tag_name"));
     };
     let rest = &json[start + "\"tag_name\"".len()..];
     let Some(colon) = rest.find(':') else {

@@ -17,13 +17,14 @@ import {
 import { act, searchQuery, services } from "../lib/state";
 import { ui } from "../lib/theme";
 import type { ServiceItem } from "../lib/types";
+import { t, tr } from "../lib/i18n";
 
 const COLUMNS: Column[] = [
-  { key: "name", label: "Name", width: 0 },
-  { key: "pid", label: "PID", width: 72, align: "right" },
-  { key: "description", label: "Description", width: 0 },
-  { key: "status", label: "Status", width: 100 },
-  { key: "group", label: "Group", width: 140 },
+  { key: "name", label: t("Name"), width: 0 },
+  { key: "pid", label: t("PID"), width: 72, align: "right" },
+  { key: "description", label: t("Description"), width: 0 },
+  { key: "status", label: t("Status"), width: 100 },
+  { key: "group", label: t("Group"), width: 140 },
 ];
 
 const sortBy = signal("name");
@@ -33,38 +34,38 @@ const selected = signal("");
 function menuFor(service: ServiceItem): MenuItem[] {
   const items: MenuItem[] = [];
   items.push({
-    label: "Start",
+    label: t("Start"),
     disabled: service.running,
     onSelect: () =>
-      act(Actions.serviceControl(service.name, true), `Started ${service.display}`),
+      act(Actions.serviceControl(service.name, true), tr("%{0} started", service.display)),
   });
   items.push({
-    label: "Stop",
+    label: t("Stop"),
     disabled: !service.running,
     onSelect: () =>
-      act(Actions.serviceControl(service.name, false), `Stopped ${service.display}`),
+      act(Actions.serviceControl(service.name, false), tr("%{0} stopped", service.display)),
   });
   items.push({
-    label: "Restart",
+    label: t("Restart"),
     disabled: !service.running,
     onSelect: () => {
       if (act(Actions.serviceControl(service.name, false))) {
-        act(Actions.serviceControl(service.name, true), `Restarted ${service.display}`);
+        act(Actions.serviceControl(service.name, true), tr("%{0} restarted", service.display));
       }
     },
   });
   items.push({ type: "separator" });
   items.push({
-    label: "Open Services",
+    label: t("Open Services"),
     onSelect: () => act(Actions.runTask("services.msc")),
   });
   items.push({ type: "separator" });
   items.push({
-    label: "Search online",
+    label: t("Search online"),
     onSelect: () => act(Actions.searchOnline(service.display)),
   });
   items.push({
-    label: "Copy name",
+    label: t("Copy name"),
     onSelect: () => void Clipboard.writeText(service.display),
   });
   return items;
@@ -124,11 +125,11 @@ export function ServicesPage() {
   return (
     <View style={{ flex: 1, flexDirection: "column" }}>
       <PageHeading
-        title="Services"
-        subtitle={`${services().length} services · ${running()} running`}
+        title={t("Services")}
+        subtitle={tr("%{0} services", services().length)}
       >
         <ToolButton
-          label="Open Services"
+          label={t("Open Services")}
           onPress={() => act(Actions.runTask("services.msc"))}
         />
       </PageHeading>
@@ -150,7 +151,7 @@ export function ServicesPage() {
             each={rows()}
             keyExtractor={(service) => service.name}
             style={{ flex: 1 }}
-            empty={<Empty text="No services match the search" />}
+            empty={<Empty text={t("No services match the search")} />}
           >
             {(service) => row(service())}
           </List>

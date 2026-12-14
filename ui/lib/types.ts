@@ -15,6 +15,9 @@ export interface ProcRow {
   virt: number;
   disk_read: number;
   disk_write: number;
+  /** Bytes per second, from the ETW session (0 without elevation). */
+  net_rx: number;
+  net_tx: number;
   start_time: number;
   run_secs: number;
   threads: number;
@@ -89,6 +92,8 @@ export interface StartupItem {
   publisher: string;
   location: string;
   enabled: boolean;
+  /** `Low` | `Medium` | `High` | `Very high`, empty when unreadable. */
+  impact: string;
   hive_user: boolean;
   approved_key: string;
 }

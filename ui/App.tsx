@@ -26,18 +26,22 @@ import { ServicesPage } from "./pages/services";
 import { SettingsPage, settings } from "./pages/settings";
 import { StartupPage } from "./pages/startup";
 import { UsersPage } from "./pages/users";
+import { t } from "./lib/i18n";
 
 export type { PageId } from "./lib/nav";
 
-const NAV: { id: PageId; label: string; glyph: string }[] = [
-  { id: "processes", label: "Processes", glyph: GLYPH.processes },
-  { id: "performance", label: "Performance", glyph: GLYPH.performance },
-  { id: "apphistory", label: "App history", glyph: GLYPH.appHistory },
-  { id: "startup", label: "Startup apps", glyph: GLYPH.startup },
-  { id: "users", label: "Users", glyph: GLYPH.users },
-  { id: "services", label: "Services", glyph: GLYPH.services },
-  { id: "connections", label: "Connections", glyph: GLYPH.connections },
-];
+/** The rail's items; a function so their labels follow the language. */
+function navItems(): { id: PageId; label: string; glyph: string }[] {
+  return [
+  { id: "processes", label: t("Processes"), glyph: GLYPH.processes },
+  { id: "performance", label: t("Performance"), glyph: GLYPH.performance },
+  { id: "apphistory", label: t("App history"), glyph: GLYPH.appHistory },
+  { id: "startup", label: t("Startup apps"), glyph: GLYPH.startup },
+  { id: "users", label: t("Users"), glyph: GLYPH.users },
+  { id: "services", label: t("Services"), glyph: GLYPH.services },
+  { id: "connections", label: t("Connections"), glyph: GLYPH.connections },
+  ];
+}
 
 const railExpanded = signal(false);
 let booted = false;
@@ -115,20 +119,20 @@ function Rail() {
       >
         <Icon glyph={GLYPH.menu} size={18} color={ui().text} />
       </View>
-      {NAV.map((item) => (
+      {navItems().map((item) => (
         <RailItem id={item.id} label={item.label} glyph={item.glyph} />
       ))}
       <View style={{ flex: 1 }} />
-      <RailItem id="details" label="Details" glyph={GLYPH.info} />
-      <RailItem id="settings" label="Settings" glyph={GLYPH.settings} />
+      <RailItem id="details" label={t("Details")} glyph={GLYPH.info} />
+      <RailItem id="settings" label={t("Settings")} glyph={GLYPH.settings} />
     </View>
   );
 }
 
 function RailOverlay() {
-  const entries = NAV.concat([
-    { id: "details" as PageId, label: "Details", glyph: GLYPH.info },
-    { id: "settings" as PageId, label: "Settings", glyph: GLYPH.settings },
+  const entries = navItems().concat([
+    { id: "details" as PageId, label: t("Details"), glyph: GLYPH.info },
+    { id: "settings" as PageId, label: t("Settings"), glyph: GLYPH.settings },
   ]);
   return (
     <View
@@ -255,7 +259,7 @@ function TitleBar() {
         <Input
           testID="search"
           value={searchQuery()}
-          placeholder="Search processes"
+          placeholder={t("Search processes")}
           onChange={({ value }) => searchQuery.set(value)}
           style={{ flex: 1, fontSize: 12, color: ui().text, height: 28 }}
         />
@@ -263,7 +267,7 @@ function TitleBar() {
       <View style={{ flex: 1 }} />
       <View
         role="button"
-        tooltip="Run new task"
+        tooltip={t("Run new task")}
         onPress={() => runTaskOpen.set(true)}
         style={{ width: 32, height: 32, borderRadius: 5, alignItems: "center", justifyContent: "center" }}
         hoverStyle={{ backgroundColor: ui().hover }}
@@ -301,15 +305,14 @@ function RunTaskDialog() {
         }}
       >
         <Text style={{ fontSize: 20, fontWeight: "600", color: ui().text }}>
-          Create new task
+          {t("Run new task")}
         </Text>
         <Text style={{ fontSize: 13, color: ui().muted }}>
-          Type the name of a program, folder, document or web resource, and
-          Windows will open it for you.
+          {t("Create a new process with the current user's privileges — a program path, arguments or a URL")}
         </Text>
         <Input
           value={runTaskText()}
-          placeholder="Open:"
+          placeholder={`${t("Open")}:`}
           onChange={({ value }) => runTaskText.set(value)}
           onSubmit={() => runTask()}
           style={{
@@ -329,7 +332,7 @@ function RunTaskDialog() {
             style={{ height: 32, paddingLeft: 16, paddingRight: 16, borderRadius: 5, borderWidth: 1, borderColor: ui().border, alignItems: "center", justifyContent: "center" }}
             hoverStyle={{ backgroundColor: ui().hover }}
           >
-            <Text style={{ fontSize: 13, color: ui().text }}>Cancel</Text>
+            <Text style={{ fontSize: 13, color: ui().text }}>{t("Cancel")}</Text>
           </View>
           <View
             role="button"
@@ -394,7 +397,7 @@ export function App() {
 mount(() => (
   <Window
     id="main"
-    title="RTaskManager"
+    title={t("RTaskManager")}
     defaultSize={{ width: 920, height: 700 }}
     minSize={{ width: 780, height: 520 }}
     titleBar={{ style: "hidden", height: 52 }}

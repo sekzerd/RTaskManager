@@ -10,6 +10,8 @@ pub fn list_startup() -> Vec<StartupItem> {
     use winreg::types::FromRegValue;
 
     let mut out = Vec::new();
+    // Read once per refresh: the query behind it takes about a second.
+    let impact = super::startup_impact::startup_impact();
     let sources: [(bool, &str, &str); 3] = [
         (
             true,
@@ -57,16 +59,30 @@ pub fn list_startup() -> Vec<StartupItem> {
                 publisher: exe_from_command(&command)
                     .map(|e| file_publisher(&e))
                     .unwrap_or_default(),
-                command,
+                command: command.clone(),
                 location: label.to_string(),
                 enabled,
                 hive_user: user,
                 approved_key: approved_path.clone(),
+                impact: startup_impact_for(&impact, &command),
             });
         }
     }
     out.sort_by(|a, b| b.enabled.cmp(&a.enabled).then(a.name.cmp(&b.name)));
     out
+}
+
+/// The impact of the executable a Run command starts, by its file name.
+fn startup_impact_for(impact: &std::collections::HashMap<String, String>, command: &str) -> String {
+    let Some(exe) = exe_from_command(command) else {
+        return String::new();
+    };
+    let name = exe
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(exe.as_str())
+        .to_lowercase();
+    impact.get(&name).cloned().unwrap_or_default()
 }
 
 pub fn set_startup_enabled(item: &StartupItem, enabled: bool) -> Result<()> {
@@ -82,7 +98,7 @@ pub fn set_startup_enabled(item: &StartupItem, enabled: bool) -> Result<()> {
     let key = root
         .create_subkey(&item.approved_key)
         .map_err(|e| {
-            failure!("Failed to write the startup item state: {}", e)
+            failure!("Failed to write the startup item state: %{0}", e)
         })?
         .0;
 
@@ -100,7 +116,7 @@ pub fn set_startup_enabled(item: &StartupItem, enabled: bool) -> Result<()> {
         },
     )
     .map_err(|e| {
-        failure!("Failed to write the registry value: {}", e)
+        failure!("Failed to write the registry value: %{0}", e)
     })?;
     Ok(())
 }

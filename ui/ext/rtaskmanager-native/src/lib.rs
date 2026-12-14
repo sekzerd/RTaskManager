@@ -161,6 +161,14 @@ impl Monitor {
 fn start_sampler(shared: Arc<Shared>) {
     use std::time::Duration;
 
+    // The kernel's per-process network provider needs an elevated process; off
+    // the session the network columns stay 0 and the Settings page says why.
+    if sys::win::is_elevated() {
+        if let Err(error) = sys::etw::start() {
+            eprintln!("[rtm] ETW session not started: {error}");
+        }
+    }
+
     // The snapshot thread: CPU percentages are deltas, so one long-lived
     // sampler, sampled on its own cadence. `Sampler` is not `Send`, so it is
     // built inside the thread; the first sample lands within milliseconds and
@@ -401,6 +409,64 @@ impl Actions {
         }
         #[cfg(not(windows))]
         String::from("{\"ok\":true}")
+    }
+
+    /// Whether this process already runs elevated.
+    pub fn is_elevated() -> bool {
+        #[cfg(windows)]
+        {
+            return sys::win::is_elevated();
+        }
+        #[cfg(not(windows))]
+        false
+    }
+
+    /// Restarts the app elevated (one UAC prompt); this instance quits once
+    /// the new one starts, so only one window is left.
+    pub fn restart_elevated() -> String {
+        #[cfg(windows)]
+        {
+            let answer = outcome(sys::win::restart_elevated());
+            if answer.contains("\"ok\":true") {
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    std::process::exit(0);
+                });
+            }
+            return answer;
+        }
+        #[cfg(not(windows))]
+        String::from("{\"ok\":true}")
+    }
+
+    /// Whether a logon task starts the app elevated.
+    pub fn starts_elevated() -> bool {
+        #[cfg(windows)]
+        {
+            return sys::win::starts_elevated();
+        }
+        #[cfg(not(windows))]
+        false
+    }
+
+    /// Creates or removes that logon task (through one UAC prompt).
+    pub fn set_starts_elevated(on: bool) -> String {
+        #[cfg(windows)]
+        {
+            return outcome(sys::win::set_starts_elevated(on));
+        }
+        #[cfg(not(windows))]
+        String::from("{\"ok\":true}")
+    }
+
+    /// Whether per-process network and boot impact can be read here.
+    pub fn elevated_readings() -> bool {
+        #[cfg(windows)]
+        {
+            return sys::win::is_elevated();
+        }
+        #[cfg(not(windows))]
+        false
     }
 
     /// The current session id, so the UI can grey out its own session's actions.

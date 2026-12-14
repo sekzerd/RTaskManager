@@ -137,6 +137,6 @@ pub fn set_window_topmost(pid: u32, on: bool) -> Result<()> {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         )
-        .map_err(|e| failure!("Cannot change the window: {}", e))
+        .map_err(|e| failure!("Cannot change the window: %{0}", e))
     }
 }

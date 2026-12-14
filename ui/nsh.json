@@ -8,5 +8,9 @@
     "rtaskmanager-native": {
       "path": "ext/rtaskmanager-native"
     }
+  },
+  "updater": {
+    "github": "sekzerd/RTaskManager",
+    "publicKey": "olZR9pUF0EtQjBqA4rlOQUZCljE1+01cwPesqFrsnFs="
   }
 }
