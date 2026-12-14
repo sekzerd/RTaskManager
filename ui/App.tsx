@@ -309,7 +309,7 @@ function TitleBar() {
         style={{ width: 32, height: 32, borderRadius: 5, alignItems: "center", justifyContent: "center" }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >
-        <Icon glyph={GLYPH.refresh} size={15} color={ui().muted} />
+        <Icon glyph={GLYPH.plus} size={16} color={ui().muted} />
       </View>
     </View>
   );

@@ -130,6 +130,13 @@ test("switches the language from the settings combobox", async () => {
   expect(app.texts()).toContain("Follow system · English");
   expect(app.texts()).toContain("Language");
   await app.press("id:language-select");
+  // The popup is a list of 32 px rows, not a wall of text: every language has
+  // its own row, in order.
+  const rows = ["system", "en", "de", "es", "fr", "ja", "ko", "zh-CN", "zh-TW"];
+  const boxes = rows.map((row) => app.layout(`id:language-${row}`));
+  expect(boxes.every((box) => box !== null)).toBe(true);
+  expect(boxes.every((box) => box!.height === 32)).toBe(true);
+  expect(boxes[8]!.y).toBeGreaterThan(boxes[0]!.y);
   await app.press("text:简体中文");
   expect(app.texts()).toContain("设置");
   expect(app.texts()).toContain("简体中文");

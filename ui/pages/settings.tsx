@@ -127,6 +127,7 @@ async function installUpdate() {
   }
 }
 
+/** A row: a label, a caption and the control on the right. */
 function Row(props: { label: string; caption?: string; children: JSX.Element }) {
   return (
     <View
@@ -184,7 +185,8 @@ function Segmented<T extends string | number>(props: {
               props.value === option.value ? ui().accent : ui().page,
           }}
           hoverStyle={{
-            backgroundColor: props.value === option.value ? ui().accent : ui().hover,
+            backgroundColor:
+              props.value === option.value ? ui().accent : ui().hover,
           }}
         >
           <Text
@@ -201,7 +203,11 @@ function Segmented<T extends string | number>(props: {
   );
 }
 
-function Toggle(props: { value: boolean; disabled?: boolean; onChange: (value: boolean) => void }) {
+function Toggle(props: {
+  value: boolean;
+  disabled?: boolean;
+  onChange: (value: boolean) => void;
+}) {
   return (
     <View
       role="switch"
@@ -278,6 +284,104 @@ const PAGES: { value: PageId; label: () => string }[] = [
   { value: "apphistory", label: () => t("App history") },
 ];
 
+/** The language combobox: a styled trigger and a styled popup, since the app
+ * carries no Tailwind theme tokens to fall back on. */
+function LanguagePicker() {
+  const chosen = () => settings().language ?? "system";
+  return (
+    <Select
+      testID="language-select"
+      value={chosen()}
+      onChange={(event) =>
+        update({
+          language:
+            !event.value || event.value === "system" ? null : event.value,
+        })
+      }
+      items={[
+        { value: "system", title: t("Follow system") },
+        ...availableLanguages().map((language) => ({
+          value: language.tag,
+          title: language.name,
+        })),
+      ]}
+      renderItem={(entry) => {
+        const active = entry.value === chosen();
+        return (
+          <View
+            testID={`language-${entry.value}`}
+            style={{
+              height: 32,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingLeft: 10,
+              paddingRight: 10,
+              borderRadius: 4,
+              backgroundColor: active ? ui().subtle : "transparent",
+            }}
+            hoverStyle={{ backgroundColor: ui().hover }}
+          >
+            <Text
+              style={{
+                flex: 1,
+                fontSize: 12,
+                color: active ? ui().railActive : ui().text,
+                fontWeight: active ? "600" : "400",
+                numberOfLines: 1,
+              }}
+            >
+              {entry.title}
+            </Text>
+            {entry.value === "system" ? (
+              <Text style={{ fontSize: 11, color: ui().muted, numberOfLines: 1 }}>
+                {languageName(locale())}
+              </Text>
+            ) : null}
+          </View>
+        );
+      }}
+      popupStyle={{
+        backgroundColor: ui().page,
+        borderWidth: 1,
+        borderColor: ui().border,
+        borderRadius: 6,
+        paddingTop: 4,
+        paddingBottom: 4,
+        boxShadow: [{ x: 0, y: 4, blur: 14, color: "#00000033" }],
+      }}
+      listStyle={{ gap: 1 }}
+      trigger={
+        <View
+          style={{
+            width: 220,
+            height: 32,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            paddingLeft: 10,
+            paddingRight: 8,
+            borderRadius: 5,
+            borderWidth: 1,
+            borderColor: ui().border,
+            backgroundColor: ui().page,
+          }}
+          hoverStyle={{ backgroundColor: ui().hover }}
+        >
+          <Text
+            style={{ flex: 1, fontSize: 12, color: ui().text, numberOfLines: 1 }}
+          >
+            {settings().language
+              ? languageName(settings().language!)
+              : `${t("Follow system")} · ${languageName(locale())}`}
+          </Text>
+          <Icon glyph={GLYPH.chevronDown} size={10} color={ui().muted} />
+        </View>
+      }
+    />
+  );
+}
+
 export function SettingsPage() {
   const info = appInfo();
   const shell = shellInfo();
@@ -295,7 +399,10 @@ export function SettingsPage() {
         }}
       >
         <Card title={t("Appearance")}>
-          <Row label={t("Theme")} caption={t("Follow Windows, or force one appearance")}>
+          <Row
+            label={t("Theme")}
+            caption={t("Follow Windows, or force one appearance")}
+          >
             <Segmented<AppSettings["appearance"]>
               value={settings().appearance}
               onChange={(appearance) => update({ appearance })}
@@ -306,58 +413,11 @@ export function SettingsPage() {
               ]}
             />
           </Row>
-          <Row label={t("Language")} caption={t("Interface display language; follows the system by default")}>
-            <Select
-              testID="language-select"
-              value={settings().language ?? "system"}
-              onChange={(event) =>
-                update({
-                  language:
-                    !event.value || event.value === "system"
-                      ? null
-                      : event.value,
-                })
-              }
-              items={[
-                { value: "system", title: t("Follow system") },
-                ...availableLanguages().map((language) => ({
-                  value: language.tag,
-                  title: language.name,
-                })),
-              ]}
-              trigger={
-                <View
-                  style={{
-                    width: 220,
-                    height: 32,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 8,
-                    paddingLeft: 10,
-                    paddingRight: 8,
-                    borderRadius: 5,
-                    borderWidth: 1,
-                    borderColor: ui().border,
-                    backgroundColor: ui().page,
-                  }}
-                  hoverStyle={{ backgroundColor: ui().hover }}
-                >
-                  <Text
-                    style={{
-                      flex: 1,
-                      fontSize: 12,
-                      color: ui().text,
-                      numberOfLines: 1,
-                    }}
-                  >
-                    {settings().language
-                      ? languageName(settings().language!)
-                      : `${t("Follow system")} · ${languageName(locale())}`}
-                  </Text>
-                  <Icon glyph={GLYPH.chevronDown} size={10} color={ui().muted} />
-                </View>
-              }
-            />
+          <Row
+            label={t("Language")}
+            caption={t("Interface display language; follows the system by default")}
+          >
+            <LanguagePicker />
           </Row>
         </Card>
         <Card title={t("Behavior")}>
@@ -365,10 +425,16 @@ export function SettingsPage() {
             <Segmented<PageId>
               value={settings().startPage}
               onChange={(startPage) => update({ startPage })}
-              options={PAGES.map((page) => ({ value: page.value, label: page.label() }))}
+              options={PAGES.map((page) => ({
+                value: page.value,
+                label: page.label(),
+              }))}
             />
           </Row>
-          <Row label={t("Refresh rate")} caption={t("How often the sampler takes a new sample")}>
+          <Row
+            label={t("Refresh rate")}
+            caption={t("How often the sampler takes a new sample")}
+          >
             <Segmented<number>
               value={settings().interval}
               onChange={(interval) => update({ interval })}
@@ -395,7 +461,11 @@ export function SettingsPage() {
         </Card>
         <Card title={t("Administrator")}>
           <Row
-            label={elevated() ? t("Running elevated") : t("Standard rights — some readings are limited")}
+            label={
+              elevated()
+                ? t("Running elevated")
+                : t("Standard rights — some readings are limited")
+            }
             caption={
               elevated()
                 ? t("This app runs with administrator rights, so its readings include every process")
@@ -433,11 +503,16 @@ export function SettingsPage() {
                   ? t("Checking for updates…")
                   : t("Check for updates")
               }
-              disabled={updatePhase() === "checking" || updatePhase() === "downloading"}
+              disabled={
+                updatePhase() === "checking" || updatePhase() === "downloading"
+              }
               onPress={() => void checkUpdates()}
             />
           </Row>
-          <Row label={t("Open the release page")} caption={t("Download page of the project")}>
+          <Row
+            label={t("Open the release page")}
+            caption={t("Download page of the project")}
+          >
             <Button
               label={t("Open the release page")}
               onPress={() =>
@@ -457,7 +532,11 @@ export function SettingsPage() {
           {updatePhase() === "available" ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
               <Text style={{ fontSize: 12, color: ui().text }}>
-                {tr("A new version is available: %{0} (current %{1})", updateVersion(), info.version ?? "")}
+                {tr(
+                  "A new version is available: %{0} (current %{1})",
+                  updateVersion(),
+                  info.version ?? "",
+                )}
               </Text>
               <Button
                 label={t("Update now")}
