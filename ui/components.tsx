@@ -448,7 +448,7 @@ export function TableHead(props: {
           }}
         />
       ) : null}
-      {props.columns.map((column) => {
+      {props.columns.map((column, columnIndex) => {
         return (
           <View
             testID={`colhead-${column.key}`}
@@ -584,6 +584,7 @@ export function TableHead(props: {
                 activeStyle={{ backgroundColor: ui().accent, opacity: 0.7 }}
               />
             ) : null}
+            {columnIndex < props.columns.length - 1 ? <ColumnDivider /> : null}
           </View>
         );
       })}
@@ -686,6 +687,48 @@ export function TableFrame(props: {
       }}
     >
       {props.children}
+    </View>
+  );
+}
+
+
+/** The vertical rule that separates two table columns, in the accent color. */
+export function ColumnDivider() {
+  return (
+    <View
+      style={{
+        pointerEvents: "none",
+        position: "absolute",
+        right: 0,
+        top: 0,
+        bottom: 0,
+        width: 1,
+        backgroundColor: ui().accent,
+        opacity: 0.6,
+      }}
+    />
+  );
+}
+
+/** One column's box in a row: the cell plus its trailing divider. */
+export function CellSlot(props: {
+  width: number;
+  last?: boolean;
+  children?: JSX.Element | null;
+}) {
+  return (
+    <View
+      style={{
+        width: props.width,
+        flexShrink: 0,
+        height: "100%",
+        flexDirection: "row",
+        alignItems: "center",
+        position: "relative",
+      }}
+    >
+      {props.children}
+      {props.last ? null : <ColumnDivider />}
     </View>
   );
 }
