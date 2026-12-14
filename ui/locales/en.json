@@ -357,5 +357,14 @@
  "Modules": "Modules",
  "Overall utilization": "Overall utilization",
  "Manufacturer": "Manufacturer",
- "Used space": "Used space"
+ "Used space": "Used space",
+ "Theme color": "Theme color",
+ "Apply a color to the whole interface": "Apply a color to the whole interface",
+ "Blue": "Blue",
+ "Teal": "Teal",
+ "Green": "Green",
+ "Purple": "Purple",
+ "Pink": "Pink",
+ "Orange": "Orange",
+ "Red": "Red"
 }

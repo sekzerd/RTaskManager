@@ -357,5 +357,14 @@
  "Modules": "모듈",
  "Overall utilization": "전체 사용률",
  "Manufacturer": "제조사",
- "Used space": "사용 공간"
+ "Used space": "사용 공간",
+ "Theme color": "테마 색",
+ "Apply a color to the whole interface": "전체 인터페이스에 색 적용",
+ "Blue": "파랑",
+ "Teal": "청록",
+ "Green": "초록",
+ "Purple": "보라",
+ "Pink": "분홍",
+ "Orange": "주황",
+ "Red": "빨강"
 }

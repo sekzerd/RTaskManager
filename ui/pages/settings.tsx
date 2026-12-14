@@ -2,7 +2,7 @@
 // updater. Everything here is stored with nsh's own storage and applied without
 // a restart, except the two things Windows only decides at process start.
 
-import { appInfo, locale, Scroll, setColorScheme, signal, Storage, Text, View } from "nsh";
+import { appInfo, colorScheme, locale, Scroll, setColorScheme, signal, Storage, Text, View } from "nsh";
 import { Select } from "nsh/base";
 import {
   checkForUpdate,
@@ -12,14 +12,21 @@ import {
 } from "nsh/updater";
 import { Actions } from "rtaskmanager-native";
 import { Card, GLYPH, Icon, PageHeading } from "../components";
-import { applyLocale, availableLanguages, languageName, t, tr } from "../lib/i18n";
+import { applyLocale, availableLanguages, languageName, t, tr, type Key } from "../lib/i18n";
 import type { PageId } from "../lib/nav";
 import { act, monitor } from "../lib/state";
-import { ui } from "../lib/theme";
+import {
+  isThemeColor,
+  setThemeColor,
+  THEME_COLORS,
+  type ThemeColor,
+  ui,
+} from "../lib/theme";
 import type { JSX } from "nsh";
 
 export interface AppSettings {
   appearance: "system" | "light" | "dark";
+  themeColor: ThemeColor;
   startPage: PageId;
   interval: number;
   replaceTaskManager: boolean;
@@ -29,6 +36,7 @@ export interface AppSettings {
 
 const DEFAULTS: AppSettings = {
   appearance: "system",
+  themeColor: "blue",
   startPage: "processes",
   interval: 1000,
   replaceTaskManager: false,
@@ -42,7 +50,13 @@ export const settings = signal<AppSettings>(DEFAULTS);
 void Storage.getItem(KEY)
   .then((raw) => {
     if (!raw) return;
-    settings.set({ ...DEFAULTS, ...(JSON.parse(raw) as Partial<AppSettings>) });
+    const stored = {
+      ...DEFAULTS,
+      ...(JSON.parse(raw) as Partial<AppSettings>),
+    };
+    // An unknown accent from an older or edited file falls back to the default.
+    if (!isThemeColor(stored.themeColor)) stored.themeColor = DEFAULTS.themeColor;
+    settings.set(stored);
     apply();
   })
   .catch(() => undefined);
@@ -57,6 +71,7 @@ function apply() {
         ? "light"
         : "system",
   );
+  setThemeColor(current.themeColor);
   applyLocale(current.language);
 }
 
@@ -277,6 +292,47 @@ function Button(props: {
   );
 }
 
+/** Seven radio swatches: each draws its own accent for the current scheme. */
+function ThemeColorPicker() {
+  const dark = colorScheme() === "dark";
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      {THEME_COLORS.map((option) => {
+        const active = settings().themeColor === option.id;
+        return (
+          <View
+            role="radio"
+            testID={`theme-color-${option.id}`}
+            accessibilityLabel={t(option.label as Key)}
+            accessibilityState={{ checked: active }}
+            tooltip={t(option.label as Key)}
+            onPress={() => update({ themeColor: option.id })}
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: 14,
+              alignItems: "center",
+              justifyContent: "center",
+              borderWidth: 2,
+              borderColor: active ? ui().text : "transparent",
+            }}
+            hoverStyle={{ opacity: 0.8 }}
+          >
+            <View
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: 9,
+                backgroundColor: dark ? option.dark : option.light,
+              }}
+            />
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 const PAGES: { value: PageId; label: () => string }[] = [
   { value: "processes", label: () => t("Processes") },
   { value: "performance", label: () => t("Performance") },
@@ -412,6 +468,12 @@ export function SettingsPage() {
                 { value: "dark", label: t("Dark theme") },
               ]}
             />
+          </Row>
+          <Row
+            label={t("Theme color")}
+            caption={t("Apply a color to the whole interface")}
+          >
+            <ThemeColorPicker />
           </Row>
           <Row
             label={t("Language")}

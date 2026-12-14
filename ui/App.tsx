@@ -252,6 +252,7 @@ function TitleBar() {
       }}
     >
       <View
+        testID="app-mark"
         style={{
           width: 20,
           height: 20,

@@ -357,5 +357,14 @@
  "Modules": "記憶體模組",
  "Overall utilization": "整體使用率",
  "Manufacturer": "製造商",
- "Used space": "已用空間"
+ "Used space": "已用空間",
+ "Theme color": "主題色",
+ "Apply a color to the whole interface": "為整個介面套用一種顏色",
+ "Blue": "藍色",
+ "Teal": "青色",
+ "Green": "綠色",
+ "Purple": "紫色",
+ "Pink": "粉紅色",
+ "Orange": "橘色",
+ "Red": "紅色"
 }

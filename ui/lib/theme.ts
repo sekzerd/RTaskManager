@@ -1,8 +1,10 @@
 // Windows 11 Task Manager's palette: a light shell around white pages, one
-// blue for emphasis and a heat wash for the resource columns. Dark mode keeps
-// the same structure with its own ramp.
+// accent color for emphasis and a heat wash for the resource columns. Dark
+// mode keeps the same structure with its own ramp. The accent is the user's
+// choice among `THEME_COLORS`; selection and heat are mixed from it so every
+// page follows the same one color.
 
-import { colorScheme } from "nsh";
+import { colorScheme, signal } from "nsh";
 
 export interface Palette {
   dark: boolean;
@@ -58,9 +60,67 @@ const DARK: Palette = {
   danger: "#FF99A4",
 };
 
-/** The palette the current appearance draws with (reactive). */
+export type ThemeColor =
+  | "blue"
+  | "teal"
+  | "green"
+  | "purple"
+  | "pink"
+  | "orange"
+  | "red";
+
+export interface ThemeColorOption {
+  id: ThemeColor;
+  /** English source text; the UI translates it with `t()`. */
+  label: string;
+  /** The accent in the light appearance. */
+  light: string;
+  /** The accent in the dark appearance. */
+  dark: string;
+}
+
+/** The seven accents Settings offers, default first. */
+export const THEME_COLORS: ThemeColorOption[] = [
+  { id: "blue", label: "Blue", light: "#0067C0", dark: "#4CC2FF" },
+  { id: "teal", label: "Teal", light: "#038387", dark: "#4ED6D6" },
+  { id: "green", label: "Green", light: "#107C10", dark: "#6CCB5F" },
+  { id: "purple", label: "Purple", light: "#8764B8", dark: "#C3A6F0" },
+  { id: "pink", label: "Pink", light: "#C239B3", dark: "#EE9BE6" },
+  { id: "orange", label: "Orange", light: "#CA5010", dark: "#FFA364" },
+  { id: "red", label: "Red", light: "#C42B1C", dark: "#FF8B84" },
+];
+
+/** The accent the window draws with; Settings owns and persists it. */
+export const themeColor = signal<ThemeColor>("blue");
+
+/** Applies a new accent to every page at once (reactive). */
+export function setThemeColor(color: ThemeColor) {
+  themeColor.set(isThemeColor(color) ? color : "blue");
+}
+
+export function isThemeColor(value: unknown): value is ThemeColor {
+  return THEME_COLORS.some((option) => option.id === value);
+}
+
+function palette(option: ThemeColorOption, dark: boolean): Palette {
+  const base = dark ? DARK : LIGHT;
+  const accent = dark ? option.dark : option.light;
+  return {
+    ...base,
+    accent,
+    accentText: dark ? wash("#000000", accent, 0.12) : "#FFFFFF",
+    railActive: accent,
+    selected: wash(base.page, accent, dark ? 0.22 : 0.1),
+    heat: wash(base.page, accent, dark ? 0.3 : 0.18),
+  };
+}
+
+/** The palette the current appearance and accent draw with (reactive). */
 export function ui(): Palette {
-  return colorScheme() === "dark" ? DARK : LIGHT;
+  const option =
+    THEME_COLORS.find((candidate) => candidate.id === themeColor()) ??
+    THEME_COLORS[0];
+  return palette(option, colorScheme() === "dark");
 }
 
 export const FONT = "Segoe UI Variable Text";

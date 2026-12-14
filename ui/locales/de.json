@@ -357,5 +357,14 @@
  "Modules": "Module",
  "Overall utilization": "Gesamtauslastung",
  "Manufacturer": "Hersteller",
- "Used space": "Belegter Speicher"
+ "Used space": "Belegter Speicher",
+ "Theme color": "Akzentfarbe",
+ "Apply a color to the whole interface": "Eine Farbe auf die gesamte Oberfläche anwenden",
+ "Blue": "Blau",
+ "Teal": "Blaugrün",
+ "Green": "Grün",
+ "Purple": "Lila",
+ "Pink": "Rosa",
+ "Orange": "Orange",
+ "Red": "Rot"
 }

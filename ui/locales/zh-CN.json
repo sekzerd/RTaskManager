@@ -357,5 +357,14 @@
  "Modules": "内存条",
  "Overall utilization": "总利用率",
  "Manufacturer": "制造商",
- "Used space": "已用空间"
+ "Used space": "已用空间",
+ "Theme color": "主题色",
+ "Apply a color to the whole interface": "为整个界面应用一种颜色",
+ "Blue": "蓝色",
+ "Teal": "青色",
+ "Green": "绿色",
+ "Purple": "紫色",
+ "Pink": "粉色",
+ "Orange": "橙色",
+ "Red": "红色"
 }

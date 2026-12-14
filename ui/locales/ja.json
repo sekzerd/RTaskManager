@@ -357,5 +357,14 @@
  "Modules": "モジュール",
  "Overall utilization": "全体の使用率",
  "Manufacturer": "製造元",
- "Used space": "使用領域"
+ "Used space": "使用領域",
+ "Theme color": "テーマの色",
+ "Apply a color to the whole interface": "インターフェイス全体に色を適用します",
+ "Blue": "青",
+ "Teal": "ティール",
+ "Green": "緑",
+ "Purple": "紫",
+ "Pink": "ピンク",
+ "Orange": "オレンジ",
+ "Red": "赤"
 }

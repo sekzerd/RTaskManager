@@ -163,6 +163,33 @@ test("lists Details under Connections on the rail", async () => {
   expect(details!.y).toBeLessThan(settings!.y);
 });
 
+test("switches the theme color from the settings page", async () => {
+  const app = await open("./App.tsx", window);
+  expect(app.viewStyle("id:app-mark")!.backgroundColor).toBe("#0067c0ff");
+  await app.press("label:Settings");
+  expect(app.texts()).toContain("Theme color");
+  for (const id of ["blue", "teal", "green", "purple", "pink", "orange", "red"]) {
+    expect(app.layout(`id:theme-color-${id}`)).not.toBe(null);
+  }
+  await app.press("id:theme-color-purple");
+  expect(app.viewStyle("id:app-mark")!.backgroundColor).toBe("#8764b8ff");
+  expect(app.accessibility("id:theme-color-purple")!.checked).toBe("true");
+  expect(app.storage()["settings"]).toContain('"themeColor":"purple"');
+
+  // A stored accent is applied on the next start, in either appearance.
+  const light = await open("./App.tsx", {
+    ...window,
+    storage: { settings: JSON.stringify({ themeColor: "green" }) },
+  });
+  expect(light.viewStyle("id:app-mark")!.backgroundColor).toBe("#107c10ff");
+  const dark = await open("./App.tsx", {
+    ...window,
+    colorScheme: "dark",
+    storage: { settings: JSON.stringify({ themeColor: "purple" }) },
+  });
+  expect(dark.viewStyle("id:app-mark")!.backgroundColor).toBe("#c3a6f0ff");
+});
+
 test("switches the language from the settings combobox", async () => {
   const app = await open("./App.tsx", window);
   await app.press("label:Settings");
