@@ -117,7 +117,18 @@ function poll() {
   connections.set(parse<ConnInfo[]>(monitor.connections, connections()));
   sessions.set(parse<SessionInfo[]>(monitor.sessions, sessions()));
   history.set(parse<AppEntry[]>(monitor.history, history()));
-  hardware.set(parse<Hardware>(monitor.hardware, hardware()));
+  // The hardware inventory can come back empty (for example on a CI VM whose
+  // WMI queries fail); fill in the defaults so the Performance page never
+  // reads missing arrays or zero fields.
+  const rawHardware = parse<Partial<Hardware>>(monitor.hardware, {});
+  hardware.set({
+    ...EMPTY_HARDWARE,
+    ...rawHardware,
+    memory: rawHardware.memory ?? [],
+    physical_disks: rawHardware.physical_disks ?? [],
+    volumes: rawHardware.volumes ?? [],
+    adapters: rawHardware.adapters ?? [],
+  });
 }
 
 // The first poll runs at once, then often until the sampler's first snapshot

@@ -52,7 +52,8 @@ test("shows the hardware inventory on the performance page", async () => {
   await app.press("text:Memory >> nth=0");
   let texts = app.texts();
   expect(texts).toContain("Memory type");
-  expect(texts.some((text) => /DDR\d|LPDDR\d/.test(text))).toBe(true);
+  // A CI VM may not expose SMBIOS modules, in which case the page shows "—".
+  expect(texts.some((text) => /DDR\d|LPDDR\d|—/.test(text))).toBe(true);
   expect(texts.some((text) => /^\d+ \/ \d+$/.test(text))).toBe(true);
 
   // Disk: the model, the file system and a usage percentage.
