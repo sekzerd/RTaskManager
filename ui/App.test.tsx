@@ -369,10 +369,14 @@ test("shows a floating column chip that follows the pointer while dragging", asy
   expect(app.layout("id:col-drag-ghost")).toBe(null);
   const before = app.layout("id:colhead-status")!;
 
-  await app.dragAndHold("id:colhead-status", { x: -80, y: 0 });
+  await app.dragAndHold("id:colhead-status", { x: -700, y: 80 });
   const ghost = app.layout("id:col-drag-ghost");
   expect(ghost).not.toBe(null);
-  expect(ghost!.x).toBeLessThan(before.x - 20);
+  // It is drawn above the table frame (not clipped by the scroll view): even
+  // dragged past the table's left edge and below the header it stays whole.
+  expect(ghost!.x).toBeLessThan(70);
+  expect(ghost!.y).toBeGreaterThan(before.y + 40);
+  expect(ghost!.clipped).toBe(false);
   expect(Math.round(ghost!.width)).toBe(Math.round(before.width));
   expect(Math.round(ghost!.height)).toBe(34);
   await app.drop();
