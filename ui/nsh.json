@@ -1,0 +1,12 @@
+{
+  "name": "RTaskManager",
+  "id": "com.sekzerd.rtaskmanager",
+  "version": "0.2.0",
+  "build": 1,
+  "appearance": "system",
+  "dependencies": {
+    "rtaskmanager-native": {
+      "path": "ext/rtaskmanager-native"
+    }
+  }
+}

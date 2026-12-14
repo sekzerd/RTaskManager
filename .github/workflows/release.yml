@@ -8,12 +8,9 @@ on:
 permissions:
   contents: write
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   build:
-    name: Build & package (Windows x64)
+    name: Package (Windows x64)
     runs-on: windows-latest
 
     steps:
@@ -29,12 +26,15 @@ jobs:
       - name: Cache cargo registry and target
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "."
+          workspaces: "ui/ext/rtaskmanager-native -> target"
 
-      - name: Build release binary
-        run: cargo build --release
+      - name: Install nsh
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
-      - name: Package artifact (name + tag)
+      - name: Stamp the tag into nsh.json
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
@@ -42,50 +42,34 @@ jobs:
             Write-Error "Tag '$tag' does not match the vX.Y.Z pattern"
             exit 1
           }
-          $exe = "RTaskManager-$tag.exe"
-          Copy-Item "target/release/rtaskmanager.exe" $exe -Force
-          Compress-Archive -Path $exe -DestinationPath "RTaskManager-$tag.zip" -Force
-          Get-ChildItem $exe, "RTaskManager-$tag.zip" | Format-Table Name, Length
-          "ASSET_NAME=$exe" >> $env:GITHUB_ENV
-          "ASSET_ZIP=RTaskManager-$tag.zip" >> $env:GITHUB_ENV
+          $version = $tag.TrimStart('v')
+          $path = "ui/nsh.json"
+          $json = Get-Content $path -Raw | ConvertFrom-Json
+          $json.version = $version
+          $json | ConvertTo-Json -Depth 10 | Set-Content $path -Encoding utf8
+          Get-Content $path
 
-      - name: Generate latest.yml (update manifest)
+      - name: Package the app
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
-          $version = $tag.TrimStart('v')
-          $exe = "$env:ASSET_NAME"
-          $size = (Get-Item $exe).Length
-          # electron-updater expects the digest as base64, not hex.
-          $hash = (Get-FileHash $exe -Algorithm SHA512).Hash.ToLower()
-          # Hex -> base64 without FromHexString, which PowerShell 5.1 lacks.
-          $bytes = for ($i = 0; $i -lt $hash.Length; $i += 2) {
-            [Convert]::ToByte($hash.Substring($i, 2), 16)
+          nsh package ui --target windows
+          if (-not (Test-Path ".nsh/out/RTaskManager/RTaskManager.exe")) {
+            Get-ChildItem ".nsh/out" -Recurse | Format-Table FullName
+            Write-Error "nsh package produced no executable"
+            exit 1
           }
-          $sha512 = [Convert]::ToBase64String([byte[]]$bytes)
-          $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-          $lines = @(
-            "version: $version",
-            "files:",
-            "  - url: $exe",
-            "    sha512: $sha512",
-            "    size: $size",
-            "path: $exe",
-            "sha512: $sha512",
-            "releaseDate: '$date'"
-          )
-          Set-Content -Path latest.yml -Value ($lines -join "`n") -Encoding utf8
-          Get-Content latest.yml
-          "ASSET_YML=latest.yml" >> $env:GITHUB_ENV
+          Copy-Item ".nsh/out/RTaskManager.zip" "RTaskManager-$tag.zip" -Force
+          if (Test-Path ".nsh/out/RTaskManager-setup.exe") {
+            Copy-Item ".nsh/out/RTaskManager-setup.exe" "RTaskManager-$tag-setup.exe" -Force
+          }
+          Get-ChildItem "RTaskManager-$tag*" | Format-Table Name, Length
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: RTaskManager-${{ github.ref_name }}
-          path: |
-            ${{ env.ASSET_NAME }}
-            ${{ env.ASSET_ZIP }}
-            ${{ env.ASSET_YML }}
+          path: RTaskManager-${{ github.ref_name }}*
           if-no-files-found: error
 
       - name: Publish GitHub release
@@ -94,8 +78,5 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: RTaskManager ${{ github.ref_name }}
           generate_release_notes: true
-          files: |
-            ${{ env.ASSET_NAME }}
-            ${{ env.ASSET_ZIP }}
-            ${{ env.ASSET_YML }}
+          files: RTaskManager-${{ github.ref_name }}*
           fail_on_unmatched_files: true

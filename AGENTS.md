@@ -1,165 +1,202 @@
 # AGENTS.md — RTaskManager developer guide
 
-For anyone (human or AI) picking this project up: this file records **how to build it, how the UI is structured, which traps already cost hours, how to verify a change, and how to commit**. Read sections 3 and 4 before touching code.
+For anyone (human or AI) picking this project up: what it is, how to build and
+verify it, how the UI is put together, and the traps that already cost hours.
+Read §2 and §5 before touching code.
 
 ## 1. What this project is
 
-a Rust + [GPUI Kit](https://gpui-kit.com/) 0.13 desktop app that reproduces the UI and data, a Windows 11–style Task Manager.
+A Windows 11–style Task Manager: every process, CPU / memory / disk / network /
+GPU use, startup entries, services, users and connections in one native window.
 
-- Dependencies: `gpui-kit` (gpui / gpui-base / gpui-component / bundled icons), `sysinfo` 0.40, `windows` 0.62, `image` 0.25, `serde`, `winreg`.
-- Data flow: a background `Sampler` thread (sysinfo + Win32 + PDH) → `mpsc` → the UI polls every 180 ms → `Snapshot` → page delegates / row lists. App history is queried from SRUM on its own thread; Users data comes from WTS sessions.
+It is a [Native Shell](https://nsh.dev) app: the window, layout and interaction
+are **TSX** running on nsh's native engine, and everything that touches the
+system is **Rust** in `ui/ext/rtaskmanager-native`, an nshm (nsh module) that
+links `crates/rtm-core`.
 
-## 2. Build and run
+```
+ui/                     the nsh app: what `nsh run` builds and packages
+├─ App.tsx              mount, <Window>, title bar, rail, page switch, overlays
+├─ components.tsx       page heading, table head/frame, cell, card, icon font, toast
+├─ lib/
+│  ├─ state.ts          the only door to Rust: sampler JSON, polls, actions, toasts
+│  ├─ nav.ts            page + details-pid signals (shared so menus can navigate)
+│  ├─ types.ts          the JSON shape of rtm-types
+│  ├─ format.ts         bytes, rates, durations, dates, tile colours
+│  └─ theme.ts          Windows 11 palette for light and dark
+├─ pages/               one file per page: processes, performance, apphistory,
+│                       startup, services, users, connections, details, settings
+└─ ext/rtaskmanager-native/    the Rust half: sampler threads, list caches, actions
+crates/
+├─ rtm-types/           plain data (Snapshot, ProcRow, ServiceItem, …) and Failure
+└─ rtm-core/            sysinfo + PDH + SRUM + Win32: sampling and every action
+locales/                the old JSON translation tables, kept for the port back
+```
+
+The UI never calls Win32: `lib/state.ts` reads JSON strings from the nshm.
+
+## 2. Build, run, verify
 
 ```bash
-# Local builds keep an UNTRACKED .cargo/config.toml that pins rustc to this
-# machine's stable toolchain (the rustup shim otherwise resolves an old 1.83
-# and fails with "compiled by an incompatible version of rustc"). The file is
-# gitignored on purpose: CI must use its own toolchain, and a committed pin
-# with a local path breaks every GitHub Actions run.
-cargo build
-
-# Run a specific page / open the sidebar, useful for per-page screenshot checks
-RTM_PAGE=performance ./target/debug/rtaskmanager.exe
-RTM_RAIL=1 ./target/debug/rtaskmanager.exe
+nsh check ui          # cargo check the Rust half, then TypeScript 7 type check
+nsh test ui           # headless: builds a runner, runs App.test.tsx
+nsh run ui            # a real Win32 window, hot reload on save
+nsh package ui --target windows   # .nsh/out/RTaskManager/ + .zip (+ .iss)
 ```
 
-- Pages accepted by `RTM_PAGE`: `processes`, `performance`, `apphistory`, `startup`, `services`, `users`, `connections`, `details`, `settings`.
+- The first `nsh test` / `nsh run` compiles nsh's core and the runner; it takes
+  minutes. Later runs are seconds.
+- `nsh` builds the crate with the `cargo` on `PATH`. On this machine that is the
+  huacnlee wrapper, which nsh itself recommends — fine here, but a project that
+  must use a specific toolchain has to pin it in the ext crate's
+  `.cargo/config.toml`.
+- `nsh check` is the fast loop: it catches Rust and TypeScript errors without
+  building a window.
+- `failed to remove ...\rtaskmanager.exe`: the previous window is still running;
+  close it (or `taskkill /F /IM RTaskManager.exe`) and rebuild.
 
-- `failed to remove target\debug\rtaskmanager.exe` means the app is still running: `taskkill /F /IM rtaskmanager.exe`, then rebuild.
-- After any UI change, build **and** take a screenshot (section 6).
-
-## 3. UI structure
-
-```
-src/
-├─ app.rs           Page enum, TaskManager state, sampler loop, every action
-├─ shell/           window chrome: titlebar.rs, rail.rs, dialogs.rs (toast/run/about)
-├─ ui.rs            page_heading, page_subtitle, list_header, row_bg, row_hover
-├─ theme.rs         FONTS, apply_shell_theme, apply_backdrop, zoomed_window_size
-├─ pages/           one file per page; processes/ splits its model, delegate and page;
-│                   list.rs holds the kit the hand-drawn list pages share
-├─ win/             one module per Windows domain, re-exported from win/mod.rs
-└─ sampler.rs, pdh.rs, srum.rs, i18n.rs, settings.rs, tray.rs, format.rs, z.rs
-```
-
-`TaskManager`'s `impl` blocks are spread over the modules that own the behaviour
-(rail and title bar in `shell/`, each page's render + actions in `pages/`); only
-`Render` and the state live in `app.rs`.
+## 3. How the data gets to the screen
 
 ```
-root (relative, bg = background)
-├─ titlebar (52px, custom-drawn, on_mouse_down → start_window_move)
-│   ├─ left:  app icon + tr("Task Manager")
-│   ├─ centre: search box, absolutely positioned (left_0/right_0, centred)
-│   └─ right: minimised/maximised/close as plain divs + on_mouse_down, absolute right_0
-├─ body (relative, min_w_0, overflow_hidden)
-│   ├─ rail (64px, icons only; active item = blue icon + 3px blue bar)
-│   ├─ page (flex_1, min_w_0, min_h_0, overflow_hidden)
-│   └─ rail_overlay()   ← 300px overlay when rail_expanded (180ms eased width+opacity)
-└─ overlays: toast / run-new-task / about
+rtm-core::Sampler (thread, 1 s)  ──┐
+rtm-core::win::list_* (thread, 5 s)├─► Shared { Mutex<String> }  ──► Monitor getters (JSON)
+rtm-core::srum::query (thread)   ──┘                                  │
+                                                            lib/state.ts polls 1 s
+                                                                      │
+                                                    signals: snapshot, services, startup,
+                                                    connections, sessions, history, series
+                                                                      │
+                                                            pages read the signals
 ```
 
-The shell mirrors Windows 11 Task Manager: 52px title bar with a hairline bottom border, a 52px icon rail, white content area on a `#F3F3F3` shell, window default 920×700. The title bar carries a gradient app mark, the centred search field (magnifier + bordered white pill) and the three window buttons. The rail draws a 34px rounded pill per item, a 3px blue indicator on the active row, and a hairline above the pinned Settings entry. The Processes page draws a 56px heading row (title + run/end/efficiency toolbar) then a `DataTable` (`with_size(28)`, `header_row_height(52)`); other pages draw rows themselves and share `list_header()`. Every table's header band is the same one style: the `table_head` tint, a `table_row_border` hairline and 12px `pages::list::header_label()` labels (muted, semibold + solid while that column sorts) — the Details `DataTable` gets it through `DetailTable::render_th`, the five hand-drawn lists through `list_header()`. Every page starts with `ui::page_heading()` — the same 56px band, 20px left inset and 22px semibold title the Processes page shows — plus an optional `ui::page_subtitle()`, so the title never shifts when switching pages; Performance, App history, Startup, Services, Users, Connections and Details all use it. The Details table is striped (`DataTable::stripe(true)`) and the hand-drawn lists use `pages/list.rs` (`list_page`, `list_row`, `cell`, `name_cell`, `menu_item`) on top of `ui::row_bg` / `ui::row_hover`; the Processes table follows Task Manager instead (plain white rows, no separators, blue heat-washed resource cells, recessed section bands for Apps / Background). Startup, Services, Users, Connections and App history are full-width framed tables: `list_page` draws one bordered, rounded surface with the header band capped into its top edge and a `table_row_border` hairline under it — the same frame `DataTable` gives the Details table (actions in row context menus); Processes and Details show a detail card under the table for the selected row. Every card in the app comes from `pages/card.rs`: `card_shell` (10px radius, `tokens.table` fill, a `border.opacity(0.75)` hairline and `shadow_sm`), `card_frame` (the same surface with `p_4`/`gap_3`) for the detail cards, `card_caption` + `card_divider` for a card's own labels and internal hairlines, and two grids — `field_grid` (11px muted label over a 13px value, equal columns that wrap) and `stat_grid`/`stat_tile` (same geometry, a 15px semibold number on a tinted tile). The Performance chart card, its statistics and the Settings groups all draw from that kit instead of declaring their own surface. A process row's right-click menu mirrors Windows 11 (expand/collapse, end task, efficiency mode, always on top, create dump file, go to details, go to services, open file location, search online, copy, properties) and selects the row before it opens; `win::create_dump` writes `<name> (<pid>).DMP` to `%TEMP%` on the background executor, `win::set_window_topmost` pins the process's own main window, and `go_to_service` jumps to the Services page when the PID hosts a service. The Details table carries the Details-tab menu instead: end task, end process tree (a `ConfirmDialog`, `win::terminate_process_tree` ends the descendants children-first and never this process), a `Resource values` submenu that shows or hides the CPU/Memory/Disk/Network/GPU columns (`DetailTable::set_resource_visible` + `TableState::refresh`), efficiency mode, always on top (disabled when the process has no window), create dump file, go to services, open file location, search online, copy (the whole row as tab-separated text) and properties; like the Processes rows it selects the row on right-click, so the card and toolbar follow the menu. Rail order: Processes, Performance, App history, Startup apps, Services, Users, Connections, Details; Settings sits at the bottom. Settings groups its rows into Appearance / Behavior / System cards (`setting_section`); every control sits in a fixed 232px right-hand column, dropdowns are `Size::Medium` (32px) and the font-size stepper is 36px tall so rows stay comfortable mouse targets. The Performance page uses a 308px card rail with sparkline tiles and a 4-column stat grid. Zoom 50–200 % comes from `z.rs` (`zp()`), settings persist in `AppSettings { zoom, animations }`, and animations gate the rail flyout, page fade and toast. The App history / Startup / Services / Users / Connections pages have no side panel: actions live in row context menus (`ContextMenuExt` + `PopupMenu`).
+- `Monitor` (an nshm class) starts the threads in `new()`; module-level
+  `new Monitor()` in `lib/state.ts` is the only instance.
+- Getters are **not reactive**: `monitor.snapshot` is a Rust call. `state.ts`
+  polls them on one `setInterval` and writes signals. Do not read a getter inside
+  JSX — the compiler cannot see it change.
+- Every action returns `{"ok":true}` or `{"ok":false,"key":"…","args":[…]}`;
+  `act()` in `state.ts` turns the second into a toast. `key` is an English
+  source string (see §7).
+- Slow work (SRUM, a 1–2 s query) is a request: `requestHistory(range)` sets a
+  flag, the Rust thread fills the cache, the next poll renders it.
+- Process icons are PNG `data:` URLs built in Rust (`base64` + `image`), cached
+  per executable on both sides; nsh decodes a `data:` URI once and caches it by
+  digest.
 
-## 4. Traps you must know
+## 4. UI structure
 
-1. **Toolchain**: `.cargo/config.toml` pins `rustc` to the stable rustup toolchain. Without it the rustup cargo resolves an old 1.83 shim and every dep fails with `compiled by an incompatible version of rustc`; if `target/` already holds 1.83 artifacts, `cargo clean` once.
-2. **Icons**: `gpui_kit::assets::IconName` is the full Lucide catalog, but the `Assets` source only embeds `default-icons.txt`. Use `application().with_assets(assets::AllAssets)` — with `assets::Assets`, newer names (`Users`, `Activity`, `Server`, `List`, `Pin`, `Wifi`) render **silently blank**.
-3. **`theme.accent` is a pale hover tint, not a brand colour.** Use `theme.blue` for emphasis, white on top of it, and `theme.foreground.opacity(0.65)` for inactive icons.
-4. **A plain `div()` needs `.id(..)` to be hit-testable**; without an id, `on_mouse_down` / `hover` never fire (rail items, hamburger, overlay rows).
-5. **Missing window buttons on the right = horizontal page overflow.** Add `min_w_0().overflow_hidden()` to the body and every page root; do not go chasing icons.
-6. **Icon colours**: `GetDIBits` returns **BGRA**, and `gpui::RenderImage` reads BGRA as well — do not `swap(0,2)` or red/blue end up exchanged.
-7. **CPU percentages**: `sysinfo::Process::cpu_usage()` is per-core; machine-wide is `cpu_usage() / cpu_count`. Do not multiply by 100 again.
-8. **Memory metric**: `Process::memory()` is the working set (includes shared pages); KTM shows the _private_ working set. `process_extras()` reads `WorkingSetPrivateSize`, `HandleCount` and `SessionId` from one `NtQuerySystemInformation(SystemProcessInformation)` sweep (private WS is at entry offset +8, inside the binding's `Reserved1`).
-9. **Thread counts**: `Process::tasks()` is always `None` on Windows — use a `TH32CS_SNAPTHREAD` snapshot.
-10. **Seed `PWSTR` reads**: service config pointers (`lpDescription`, `lpLoadOrderGroup`) and WTS strings can be **null**. Calling `.to_string()` on a null `PWSTR` is an access violation at startup; guard with `is_null()` (`pwstr_to_string`).
-11. **Table delegates**: data lives on `TableState::delegate()` / `delegate_mut()`, not on `TableState`. Row clicks arrive as `TableEvent::SelectRow`.
-12. **`when()`** needs `use gpui_kit::prelude::FluentBuilder as _;`; use `.font_weight(FontWeight::SEMIBOLD)` (there is no `font_semibold()`).
-13. **Scroll containers** need `.id("x").overflow_y_scroll()`; a bare `Div` has no scroll method.
-14. **Column widths must sum to the content width.** Fixed-width rows and `DataTable` columns do not shrink; a sum wider than the page pushes the rightmost column (and the window buttons) out of view. Check every header/row pair after widening a column. The 920×700 default leaves 872 logical px of content; the Processes columns (260/108/76/72/76/76/76/100) fit with room to spare.
-15. **`h_flex()` centres its children vertically.** A page wrapped as `h_flex().child(table_column).child(side_panel)` vertically centres the column: the heading, the header row and the first rows vanish and the list looks scrolled mid-way. Add `.items_stretch()` to the wrapper. `v_flex()` does not do this.
-16. **Screenshots on a scaled display need a DPI-aware capture process.** At 125 % a DPI-unaware script gets virtualised `GetWindowRect` values and `PrintWindow` then renders only the left ~80 % of the window: titlebar buttons and the rightmost columns look missing. Call `SetProcessDpiAwareness(2)` before `GetWindowRect`/`PrintWindow` and check that the bitmap is physical size (920×700 logical → 1168×884 here at 125%).
-17. **`Theme::change` resets every palette it touches.** The light shell colours (`background` #F3F3F3, `border` #E3E3E3) and the font family/size must be re-applied *after* each theme switch via `apply_shell_theme`. Setting them only in `TaskManager::new` leaves dark mode with light chrome and white-on-white rail icons and title text. Only override the colours in light mode — the dark defaults are already correct.
-18. **The Processes heat tint is theme-aware.** `heat_tint(t, dark)` ramps #D6F1FF→#79CFFF in light mode and navy→saturated blue in dark mode; pass `cx.theme().is_dark()` from `render_td`. A single light ramp makes dark-mode cells near-white with unreadable row text.
-19. **`TableState::set_selected_row` emits `TableEvent::SelectRow`.** On the Processes page that event is routed to `handle_proc_row_click`, where a section or group row toggles its expansion. Selecting from a context menu must wrap the call in `selecting_for_menu`, or right-clicking a group expands it.
-20. **A context menu needs an owning entity.** `TableDelegate` has no `App`, so the row menu snapshots a `MenuTarget` at render time and dispatches through `RowAction` on the `TaskManager` (`proc_menu_action`); never hold a live borrow of the delegate across the menu's lifetime, the table rebuilds every sample.
-21. **`PrintWindow` orientation is not fixed across builds.** This gpui/DComp build returns rows top-down (the blue logo lands in the top-left corner); an older capture in this repo needed flipped rows. Before trusting a screenshot, assert the blue logo pixel mass in the top-left vs bottom-left; never assume the flip direction.
+```
+root (column, flex_1, backgroundColor = palette.page)
+├─ TitleBar      52 px, desktop={{windowDrag:true}}, padding from titleBar().left/.right
+│                app mark + name, centred search <Input>, "run new task"
+├─ row
+│  ├─ Rail       56 px, 44 px icon buttons, active = tint + subtle fill
+│  └─ page       56 px heading band (title + actions) + the page body
+├─ RailOverlay   300 px flyout with the same items and its own toggle
+├─ RunTaskDialog
+└─ Toast
+```
 
-## 5. Data and grouping semantics
+- The window is a real Win32 window with `titleBar: { style: "hidden", height: 52 }`.
+  Windows keeps drawing the caption buttons: inset the bar by `titleBar().right`
+  instead of drawing your own (`desktop={{ windowControl: "close" }}` exists for
+  platforms where the app draws them).
+- Icons are Segoe Fluent Icons glyphs in `components.tsx`'s `GLYPH` map, drawn
+  with `fontFamily: "Segoe Fluent Icons"`. The codes were picked by rendering the
+  font, not guessed: E71D list, E9D9 chart, E917 clock, E74A arrow, E716 people,
+  E90F wrench, E909 globe, E713 gear, E721 search, E710 plus.
+- Tables are `<TableHead>` + `<List>`; `Column.width = 0` means "flexible".
+  Every table sits in `<TableFrame>`, one border and one radius, header band
+  capped into the top edge — the same surface on every page.
+- Resource columns are heat-washed: `wash(page, heat, amount)` with `amount`
+  scaled to the largest visible value, nothing below 4 %.
+- Charts are `<Canvas>` with a `draw` closure that reads the series signal; the
+  canvas re-records when a signal it read changes.
 
-- `Snapshot` (sampler.rs): per-process rows (pid / parent / name / exe / cmd / user / status / cpu / mem / virt / disk_read / disk_write / start / run / threads / handles / session_id / gpu / has_window / efficiency) plus machine-wide CPU, memory, disk activity/latency, network, GPU, memory pools and uptime.
-- Grouping: aggregate by **full executable path**; `count > 1` becomes an expandable group row, otherwise a single row.
-- `Apps / Background` split: `has_window` (owns a visible, titled, non-tool, non-cloaked top-level window) and the process is not a host (`conhost` / `OpenConsole` / `csrss` / `dwm` / `RuntimeBroker` / `SearchHost` / …).
-- The `(N)` in a section header counts **groups**, not processes.
-- Memory heat: blue wash that deepens with the value relative to the largest visible row; below 4% no tint.
-- GPU: `pdh.rs` opens one PDH query for `GPU Engine(*)\\Utilization Percentage` (values are per engine; sum per `pid_N_...` instance and clamp to 100), `GPU Adapter Memory` (dedicated/shared) and `PhysicalDisk(_Total)` disk time/latency. Adapter name, driver version and dedicated total come from the display class registry key.
-- App history: `srum.rs` dynamically loads `srumapi.dll` (`SruQueryStatsEx`), calls `CoInitializeEx` first, queries CPU provider 1 (columns 0/1 = foreground/background cycle time, 100 ns units) and network provider 0 (columns 3/4 = sent/received bytes, column 5 = profile flags; bit 0 = metered). It aggregates per executable and converts NT device paths with `nt_path_to_win`.
-- Users: `win::list_sessions()` uses WTS (`WTSEnumerateSessionsW` + `WTSQuerySessionInformationW`); the page groups interactive-session processes by user name and aggregates CPU/memory/disk.
+## 5. Traps (each one already cost time)
 
-## 5b. Desktop integration (settings.rs, tray.rs, win/)
+1. **nshm functions take owned values.** `#[module]` / `#[class]` methods cannot
+   take `&str` (the macro fails with "a module function takes values"); take
+   `String` and pass `&value` to `rtm-core`. TS sees camelCase
+   (`set_efficiency` → `setEfficiency`, `history_request` → `historyRequest`).
+   The generated `.nsh/types/rtaskmanager-native.d.ts` is the contract.
+2. **`key` is not a prop.** Do not put `key={…}` on a `<View>` — TS rejects it.
+3. **`numberOfLines` is a style, not a prop**: `style={{ numberOfLines: 1 }}`.
+   `selectable` is a View prop, not a Text style.
+4. **`List` recycles cells.** Never create a signal inside a row; read the item
+   accessor inside JSX (`item().name`) and keep per-row state in shared signals
+   keyed by pid.
+5. **The rail must keep its toggle reachable**: the flyout draws the same
+   hamburger at its top, otherwise collapsing needs a click outside.
+6. **A `<Canvas>` needs a size** from style or layout; without one it draws
+   nothing.
+7. **Process icons come from `icon_rgba` as BGRA** (`GetDIBits`); the nshm
+   swaps to RGBA before PNG-encoding. Swapping the other way makes every icon
+   red/blue.
+8. **A null `PWSTR` is an access violation**: service descriptions and WTS
+   strings are nullable — `rtm-core` guards with `is_null()`; keep it that way.
+9. **CPU percentages**: `sysinfo::Process::cpu_usage()` is per-core; machine-wide
+   is `cpu_usage() / cpu_count`. Never multiply by 100 again.
+10. **Memory**: `Process::memory()` is the working set; Task Manager shows the
+    *private* working set, read from `NtQuerySystemInformation` (entry offset +8).
+11. **Only one thread may own the sampler.** `Sampler::new()` twice gives two CPU
+    baselines and nonsense percentages.
+12. **`Bitmap`/PS5.1 style YAML**: the CI workflow's PowerShell blocks stay plain
+    ASCII.
+13. **A component body is untracked.** `const active = page() === props.id` in a
+    component body reads the signal *once*, forever; the component never runs
+    again. Read signals inside JSX expressions (`style={{ color: page() === id
+    ? a : b }}`) or inside a `computed`, and for a page switch put the
+    conditional in the parent's JSX (`{page() === "performance" ? <P /> : …}`),
+    not inside a `<CurrentPage />` that switches in its body.
+14. **`nsh test` opens a phone-sized viewport** (390×844) unless the test says
+    otherwise: pass `{ width: 1000, height: 700, platform: "windows" }` to
+    `open()`, or every table clips and the heading looks missing.
+15. **`Sampler` is not `Send`**: build it inside the sampler thread, and let the
+    UI poll every ~100 ms until `procs` is non-empty before settling on the
+    sampling interval — otherwise the first frame shows an empty table.
+16. **The app's `eprintln!` reaches `nsh test`'s output but not `nsh run`'s**,
+    so a diagnostic print is a debugging tool for the headless loop only.
 
-- **Settings dropdowns**: `pages/settings.rs` defines `Choice` + `build_select`.
-  Each choice's `title()` goes through `i18n::tr` at paint time, so the six
-  `SelectState` entities on `TaskManager` relabel on a language change instead of
-  being rebuilt. Add a new choice list next to the existing ones and a `Setting`
-  variant for the setter.
-- **Tray**: `tray.rs` runs a hidden Win32 window on its own thread (GPUI has no tray
-  API). Closing the app window is intercepted with `window.on_window_should_close`
-  and hides it while `tray::is_enabled()`; the menu's Show posts `WM_APP + 2`.
-  The helper window carries the same title as the app, so `main_window()` skips
-  class `RTaskManagerTray` when looking for the real window.
-- **Task Manager replacement**: `win::task_manager_replaced` /
-  `set_task_manager_replaced` write `Debugger` under the `taskmgr.exe` IFEO key.
-  HKLM needs an elevated process; the plain build shows the error toast.
-- **Updates**: the About dialog compares `CARGO_PKG_VERSION` with the `version:`
-  line of `latest.yml` fetched from
-  `https://github.com/sekzerd/RTaskManager/releases/latest/download/latest.yml`
-  (curl.exe, no TLS dependency). The release workflow writes that manifest next to
-  the exe, so a tagged release is all the feed needs.
+## 6. Windows data semantics (unchanged from the gpui build)
 
-## 6. Internationalisation (i18n.rs + locales/)
+- Grouping by full executable path; `count > 1` becomes an expandable group row.
+- `Apps` section: `has_window` (visible, titled, non-tool, non-cloaked top-level
+  window) and not a host process (`conhost`, `csrss`, `dwm`, `RuntimeBroker`, …).
+  The `(N)` counts groups, not processes.
+- GPU: one PDH query for `\GPU Engine(*)\Utilization Percentage`, summed per
+  `pid_N_…` instance, clamped to 100. Adapter name/driver/memory come from the
+  display class registry key.
+- App history is SRUM, not a local database: `srumapi.dll` → `SruQueryStatsEx`,
+  provider 1 (CPU, 100 ns units) and provider 0 (network, bytes, metered flag).
+- Startup entries are toggled through `Explorer\StartupApproved\Run`
+  (`0x02` enabled / `0x03` disabled), never by moving the value.
+- Sessions come from WTS; the app refuses to disconnect/sign off its own session
+  (Rust checks `current_session_id()`).
 
-The UI is translated at runtime; nothing in `src/` may contain non-English text.
+## 7. Internationalisation
 
-- **Key = English source text.** `i18n::tr("Processes")` returns `"进程"` / `"Prozesse"` / … and the key itself for English. `tr_args("Ended {}", &[&name])` fills `{}` placeholders in order (the same number of `{}` must survive translation).
-- **Tables** are flat JSON objects (`key -> translation`, plus `_native_name`) in `locales/`: `zh-CN`, `zh-TW`, `ja`, `ko`, `fr`, `de`, `es`. They are embedded with `include_str!` and parsed on first use; `System` follows `GetUserDefaultUILanguage()`.
-- **Dynamic labels** (process/service/TCP states produced by `win/` and `sampler.rs`) are English keys too; translate them where they are rendered with `i18n::tr_owned(&state)`.
-- **Table column names are built once**, so `localize_tables()` in `render()` rebuilds them when the language changes; long-lived widgets (input placeholders, cached labels like `start_page_label`) must be refreshed in `TaskManager::set_language`.
-- **Adding a string**: write `tr("English text")` at the call site, then add the key to all seven locale files. `cargo test` fails (`every_key_used_in_the_sources_is_translated`) when a call-site key is missing from a table, when tables have different key sets, when a translation is empty, or when placeholder counts differ.
-- `sources_contain_no_cjk` fails if any `src/**/*.rs` file carries CJK, kana, hangul or fullwidth text — put such text in `locales/` only.
-
-## 7. Verification loop (mandatory for UI work)
-
-1. Launch the page: `RTM_PAGE=processes|performance|apphistory|startup|services|users|connections|details|settings`.
-2. Screenshot with `PrintWindow(hwnd, hdc, 2)`, selecting the window by **process id**, not title: the Hermes desktop window can also be titled `RTaskManager`. `ImageGrab` + `SetForegroundWindow` is unreliable when another app holds the foreground lock and silently captures the wrong window.
-3. Compare row height, column widths, header structure, section bands and empty states against the reference capture.
-4. To capture the reference app: KTaskManager runs at **high integrity**, so UIPI blocks injected mouse/keyboard — do not script clicks. Start it with `--smoke-pages` (it walks every page itself) and grab frames with `PrintWindow(hwnd, hdc, 2)`.
+`locales/*.json` still holds the seven translation tables from the gpui build and
+`i18n.rs` still exists in git history, but the nsh UI renders English source
+strings. When porting it back, use nsh's own i18n: `locales/*.yml` with
+rust-i18n's format, `t("Key")` from `nsh/i18n`, `setLocale()` at runtime — the
+keys in `locales/` are already the English source text, and the only mechanical
+change is `{}` → `%{arg}`. The failure `key`/`args` pair that crosses the Rust
+boundary is designed for exactly that (`t(key, args)`).
 
 ## 8. Commits
 
 [Conventional Commits](https://www.conventionalcommits.org), English only:
-
-```
-<type>(<scope>): <subject>
-
-<body>
-
-<footer>
-```
-
-- **type**: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci` `chore` `revert`; **scope** = module, lowercase (`ui`, `sampler`, `srum`, `i18n`, `win`, `pdh`).
-- **subject**: imperative, lowercase, ≤50 chars, no trailing period. **body**: wrap at 72, explain *why*, not the diff. **footer**: `Closes #123`, `Co-authored-by: Name <email>`.
-- Breaking change: `!` after type/scope plus a `BREAKING CHANGE:` footer.
-- One commit = one logical change. Never mix formatting, renames or dep bumps with behavior changes.
-- Before committing: `git status` → `git add <path>` (never `git add -A`) → review `git diff --staged`. No secrets, no `target/`, no files >10 MB. Never `--no-verify`.
-- Ask before `push`, `reset --hard`, `rebase` or deleting branches.
+`<type>(<scope>): <subject>` (imperative, lowercase, ≤ 50 chars), body wrapped at
+72 explaining *why*. Scopes: `ui`, `pages`, `ext`, `core`, `types`, `docs`, `ci`.
+One commit = one logical change; `git add <path>`, never `git add -A`; ask before
+pushing, rebasing or deleting branches.
 
 ## 9. TODO
 
-- Per-process network (ETW) — the Network column is currently a dash; file/disk and GPU are real.
-- Startup impact: Windows keeps the measured value in a private boot-performance store; the Startup page shows name/publisher/state/location only.
-- App history "Delete usage history": `SruDeleteStatsByAppName` exists but its signature is undocumented; do not call it blind.
-- Multiple GPU adapters: the Performance GPU tab aggregates the first (discrete) adapter; GPU 1 / per-engine views are not split out yet.
-- Align Chromium/Edge group memory accounting with KTM.
-- Release packaging lives in `.github/workflows/release.yml` (`v*` tag → `RTaskManager-<tag>.exe`, `.zip` and the `latest.yml` update manifest the About dialog reads).
+- Port the translations to nsh i18n and the language switch in Settings.
+- Per-process network (ETW) and the startup-impact rating still show
+  placeholders — both need elevation; probe with `logman`/`wevtutil` first.
+- `nsh package` in `.github/workflows/release.yml` (replaces the cargo build and
+  the hand-written `latest.yml`); the in-app updater then uses `nsh/updater`.
+- The About dialog links to the releases page; it does not self-update yet.

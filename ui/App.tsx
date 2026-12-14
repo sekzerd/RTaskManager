@@ -1,0 +1,404 @@
+// RTaskManager — the nsh shell: a Windows 11 title bar of our own, the icon
+// rail, the page switch and the overlays. Data comes from the Rust sampler
+// through `lib/state`; nothing here touches the system directly.
+
+import { mount, setColorScheme, signal, Text, View, Scroll } from "nsh";
+import { Window, titleBar } from "nsh/desktop";
+import { Input } from "nsh/base";
+import { Actions } from "rtaskmanager-native";
+import { GLYPH, Icon, Toast } from "./components";
+import {
+  act,
+  historyRange,
+  searchQuery,
+  setHistoryRange,
+  toastKind,
+  toastText,
+} from "./lib/state";
+import { detailsPid, openDetails, page, type PageId } from "./lib/nav";
+import { FONT_DISPLAY, ui } from "./lib/theme";
+import { AppHistoryPage } from "./pages/apphistory";
+import { ConnectionsPage } from "./pages/connections";
+import { DetailsPage } from "./pages/details";
+import { PerformancePage } from "./pages/performance";
+import { ProcessesPage } from "./pages/processes";
+import { ServicesPage } from "./pages/services";
+import { SettingsPage, settings } from "./pages/settings";
+import { StartupPage } from "./pages/startup";
+import { UsersPage } from "./pages/users";
+
+export type { PageId } from "./lib/nav";
+
+const NAV: { id: PageId; label: string; glyph: string }[] = [
+  { id: "processes", label: "Processes", glyph: GLYPH.processes },
+  { id: "performance", label: "Performance", glyph: GLYPH.performance },
+  { id: "apphistory", label: "App history", glyph: GLYPH.appHistory },
+  { id: "startup", label: "Startup apps", glyph: GLYPH.startup },
+  { id: "users", label: "Users", glyph: GLYPH.users },
+  { id: "services", label: "Services", glyph: GLYPH.services },
+  { id: "connections", label: "Connections", glyph: GLYPH.connections },
+];
+
+const railExpanded = signal(false);
+let booted = false;
+const runTaskOpen = signal(false);
+const runTaskText = signal("");
+
+function applyAppearance() {
+  const mode = settings().appearance;
+  setColorScheme(mode === "dark" ? "dark" : mode === "light" ? "light" : "system");
+}
+
+function runTask() {
+  const command = runTaskText().trim();
+  if (!command) return;
+  if (act(Actions.runTask(command), "Task started")) {
+    runTaskText.set("");
+    runTaskOpen.set(false);
+  }
+}
+
+function RailItem(props: { id: PageId; label: string; glyph: string }) {
+  return (
+    <View
+      role="tab"
+      testID={`rail-${props.id}`}
+      accessibilityLabel={props.label}
+      accessibilityState={{ selected: page() === props.id }}
+      tooltip={props.label}
+      onPress={() => page.set(props.id)}
+      style={{
+        width: 44,
+        height: 44,
+        borderRadius: 6,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: page() === props.id ? ui().subtle : "transparent",
+        borderLeftWidth: 0,
+      }}
+      hoverStyle={{ backgroundColor: ui().hover }}
+    >
+      <Icon
+        glyph={props.glyph}
+        size={18}
+        color={page() === props.id ? ui().railActive : ui().muted}
+      />
+    </View>
+  );
+}
+
+function Rail() {
+  return (
+    <View
+      style={{
+        width: 56,
+        paddingTop: 8,
+        paddingBottom: 8,
+        gap: 2,
+        alignItems: "center",
+        backgroundColor: ui().shell,
+        borderRightWidth: 1,
+        borderColor: ui().border,
+      }}
+    >
+      <View
+        role="button"
+        onPress={() => railExpanded.update((open) => !open)}
+        style={{
+          width: 44,
+          height: 40,
+          borderRadius: 6,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+        hoverStyle={{ backgroundColor: ui().hover }}
+      >
+        <Icon glyph={GLYPH.menu} size={18} color={ui().text} />
+      </View>
+      {NAV.map((item) => (
+        <RailItem id={item.id} label={item.label} glyph={item.glyph} />
+      ))}
+      <View style={{ flex: 1 }} />
+      <RailItem id="details" label="Details" glyph={GLYPH.info} />
+      <RailItem id="settings" label="Settings" glyph={GLYPH.settings} />
+    </View>
+  );
+}
+
+function RailOverlay() {
+  const entries = NAV.concat([
+    { id: "details" as PageId, label: "Details", glyph: GLYPH.info },
+    { id: "settings" as PageId, label: "Settings", glyph: GLYPH.settings },
+  ]);
+  return (
+    <View
+      style={{
+        width: 300,
+        height: "100%",
+        backgroundColor: ui().shell,
+        borderRightWidth: 1,
+        borderColor: ui().border,
+        paddingTop: 8,
+        gap: 2,
+        position: "absolute",
+        left: 0,
+        top: 0,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 8 }}>
+        <View
+          role="button"
+          onPress={() => railExpanded.set(false)}
+          style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 6 }}
+          hoverStyle={{ backgroundColor: ui().hover }}
+        >
+          <Icon glyph={GLYPH.menu} size={18} color={ui().text} />
+        </View>
+        <Text style={{ fontSize: 15, fontWeight: "600", color: ui().text }}>
+          RTaskManager
+        </Text>
+      </View>
+      <Scroll style={{ flex: 1 }} contentStyle={{ paddingLeft: 6, paddingRight: 6, gap: 1 }}>
+        {entries.map((item) => {
+          return (
+            <View
+              role="button"
+              onPress={() => {
+                page.set(item.id);
+                railExpanded.set(false);
+              }}
+              style={{
+                height: 38,
+                borderRadius: 5,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                paddingLeft: 12,
+                backgroundColor:
+                  page() === item.id ? ui().subtle : "transparent",
+              }}
+              hoverStyle={{ backgroundColor: ui().hover }}
+            >
+              <Icon
+                glyph={item.glyph}
+                size={16}
+                color={page() === item.id ? ui().railActive : ui().muted}
+              />
+              <Text style={{ fontSize: 13, color: ui().text }}>{item.label}</Text>
+            </View>
+          );
+        })}
+      </Scroll>
+    </View>
+  );
+}
+
+function TitleBar() {
+  const bar = titleBar();
+  return (
+    <View
+      desktop={{ windowDrag: true }}
+      style={{
+        height: 52,
+        flexDirection: "row",
+        alignItems: "center",
+        paddingLeft: Math.max(12, bar.left + 12),
+        paddingRight: bar.right + 12,
+        gap: 10,
+        backgroundColor: ui().shell,
+        borderBottomWidth: 1,
+        borderColor: ui().border,
+        flexShrink: 0,
+      }}
+    >
+      <View
+        style={{
+          width: 20,
+          height: 20,
+          borderRadius: 4,
+          backgroundColor: ui().accent,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Text
+          style={{
+            fontSize: 10,
+            fontWeight: "700",
+            color: ui().accentText,
+            fontFamily: FONT_DISPLAY,
+          }}
+        >
+          RT
+        </Text>
+      </View>
+      <Text style={{ fontSize: 12, color: ui().text, numberOfLines: 1 }}>
+        RTaskManager
+      </Text>
+      <View style={{ flex: 1 }} />
+      <View
+        desktop={{ windowDrag: false }}
+        style={{
+          width: 320,
+          height: 30,
+          borderRadius: 5,
+          borderWidth: 1,
+          borderColor: ui().border,
+          backgroundColor: ui().page,
+          flexDirection: "row",
+          alignItems: "center",
+          paddingLeft: 8,
+          gap: 6,
+        }}
+      >
+        <Icon glyph={GLYPH.search} size={13} color={ui().muted} />
+        <Input
+          testID="search"
+          value={searchQuery()}
+          placeholder="Search processes"
+          onChange={({ value }) => searchQuery.set(value)}
+          style={{ flex: 1, fontSize: 12, color: ui().text, height: 28 }}
+        />
+      </View>
+      <View style={{ flex: 1 }} />
+      <View
+        role="button"
+        tooltip="Run new task"
+        onPress={() => runTaskOpen.set(true)}
+        style={{ width: 32, height: 32, borderRadius: 5, alignItems: "center", justifyContent: "center" }}
+        hoverStyle={{ backgroundColor: ui().hover }}
+      >
+        <Icon glyph={GLYPH.refresh} size={15} color={ui().muted} />
+      </View>
+    </View>
+  );
+}
+
+function RunTaskDialog() {
+  if (!runTaskOpen()) return null;
+  return (
+    <View
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: ui().dark ? "#00000066" : "#00000033",
+      }}
+    >
+      <View
+        style={{
+          width: 460,
+          backgroundColor: ui().page,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: ui().border,
+          padding: 20,
+          gap: 14,
+        }}
+      >
+        <Text style={{ fontSize: 20, fontWeight: "600", color: ui().text }}>
+          Create new task
+        </Text>
+        <Text style={{ fontSize: 13, color: ui().muted }}>
+          Type the name of a program, folder, document or web resource, and
+          Windows will open it for you.
+        </Text>
+        <Input
+          value={runTaskText()}
+          placeholder="Open:"
+          onChange={({ value }) => runTaskText.set(value)}
+          onSubmit={() => runTask()}
+          style={{
+            height: 32,
+            borderRadius: 5,
+            borderWidth: 1,
+            borderColor: ui().border,
+            paddingLeft: 8,
+            fontSize: 13,
+            color: ui().text,
+          }}
+        />
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+          <View
+            role="button"
+            onPress={() => runTaskOpen.set(false)}
+            style={{ height: 32, paddingLeft: 16, paddingRight: 16, borderRadius: 5, borderWidth: 1, borderColor: ui().border, alignItems: "center", justifyContent: "center" }}
+            hoverStyle={{ backgroundColor: ui().hover }}
+          >
+            <Text style={{ fontSize: 13, color: ui().text }}>Cancel</Text>
+          </View>
+          <View
+            role="button"
+            onPress={() => runTask()}
+            style={{ height: 32, paddingLeft: 16, paddingRight: 16, borderRadius: 5, backgroundColor: ui().accent, alignItems: "center", justifyContent: "center" }}
+            hoverStyle={{ opacity: 0.9 }}
+          >
+            <Text style={{ fontSize: 13, color: ui().accentText }}>OK</Text>
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+export function App() {
+  applyAppearance();
+  if (!booted) {
+    booted = true;
+    page.set(settings().startPage);
+  }
+  return (
+    <View style={{ flex: 1, backgroundColor: ui().page, flexDirection: "column" }}>
+      <TitleBar />
+      <View style={{ flex: 1, flexDirection: "row", minWidth: 0 }}>
+        <Rail />
+        <View style={{ flex: 1, minWidth: 0, backgroundColor: ui().page }}>
+          {page() === "performance" ? (
+            <PerformancePage />
+          ) : page() === "details" ? (
+            <DetailsPage pid={detailsPid()} />
+          ) : page() === "settings" ? (
+            <SettingsPage />
+          ) : page() === "services" ? (
+            <ServicesPage />
+          ) : page() === "users" ? (
+            <UsersPage />
+          ) : page() === "connections" ? (
+            <ConnectionsPage />
+          ) : page() === "startup" ? (
+            <StartupPage />
+          ) : page() === "apphistory" ? (
+            <AppHistoryPage
+              range={historyRange()}
+              onRange={(range) => setHistoryRange(range)}
+            />
+          ) : (
+            <ProcessesPage
+              goDetails={openDetails}
+              runTask={() => runTaskOpen.set(true)}
+            />
+          )}
+        </View>
+      </View>
+      {railExpanded() ? <RailOverlay /> : null}
+      {runTaskOpen() ? <RunTaskDialog /> : null}
+      {toastText() ? <Toast text={toastText()} error={toastKind() === "error"} /> : null}
+    </View>
+  );
+}
+
+mount(() => (
+  <Window
+    id="main"
+    title="RTaskManager"
+    defaultSize={{ width: 920, height: 700 }}
+    minSize={{ width: 780, height: 520 }}
+    titleBar={{ style: "hidden", height: 52 }}
+  >
+    <App />
+  </Window>
+));
