@@ -278,6 +278,39 @@ test("changes the font settings from the settings page", async () => {
   expect(String(app.spanStyle(`text:${row} >> nth=0`).fontFamily ?? "")).toContain("Arial");
 });
 
+test("scrolls wide tables sideways and keeps columns apart", async () => {
+  const app = await open("./App.tsx", { ...window, width: 640, height: 620 });
+
+  // Services: nearby headers do not touch, and the row scrolls sideways.
+  await app.press("id:rail-services");
+  await app.waitFor("id:services-scroll");
+  const pid = app.layout("text:PID >> nth=0")!;
+  const description = app.layout("text:Description >> nth=0")!;
+  expect(pid.x + pid.width).toBeLessThanOrEqual(description.x);
+  const serviceName = app.layout("text:Name >> nth=0")!;
+  await app.scroll("id:services-scroll", 400);
+  const serviceNameAfter = app.layout("text:Name >> nth=0")!;
+  expect(serviceNameAfter.x).toBeLessThan(serviceName.x);
+
+  // Connections: same table shell, its own horizontal scroller.
+  await app.press("id:rail-connections");
+  await app.waitFor("id:connections-scroll");
+  const local = app.layout("text:Local address >> nth=0")!;
+  await app.scroll("id:connections-scroll", 400);
+  const localAfter = app.layout("text:Local address >> nth=0")!;
+  expect(localAfter.x).toBeLessThan(local.x);
+
+  // Details: the last columns are off screen at this width and scroll into view.
+  await app.press("id:rail-details");
+  await app.waitFor("id:details-scroll");
+  const detailsName = app.layout("text:Name >> nth=0")!;
+  await app.scroll("id:details-scroll", 900);
+  const detailsNameAfter = app.layout("text:Name >> nth=0")!;
+  expect(detailsNameAfter.x).toBeLessThan(detailsName.x);
+  const started = app.layout("text:Started >> nth=0")!;
+  expect(started.clipped).toBe(false);
+});
+
 test("switches the language from the settings combobox", async () => {
   const app = await open("./App.tsx", window);
   await app.press("label:Settings");

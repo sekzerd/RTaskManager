@@ -4,7 +4,7 @@
 import { Menu } from "nsh/desktop";
 import { Image, Scroll, signal, Text, View } from "nsh";
 import type { MenuItem } from "nsh/desktop";
-import type { JSX } from "nsh";
+import type { Bounds, JSX } from "nsh";
 import { bodyWeight, FONT_ICON, fs, tracking, ui, uiFont } from "./lib/theme";
 import { tileColor } from "./lib/format";
 import { exeIcon } from "./lib/state";
@@ -149,8 +149,70 @@ export function ToolButton(props: {
 export interface Column {
   key: string;
   label: string;
+  /** Points; `0` makes the column flexible between `minWidth` and `maxWidth`. */
   width: number;
+  /** The least width a flexible column keeps before the table scrolls. */
+  minWidth?: number;
+  /** The widest a flexible column grows; longer text is ellipsized. */
+  maxWidth?: number;
   align?: "left" | "right";
+}
+
+export const ROW_PADDING = 12;
+
+/**
+ * Resolves flexible columns (`width: 0`) against the space `available` has for
+ * columns: they start at `minWidth`, grow in proportion to their `maxWidth`
+ * caps, and anything past every cap goes to the first flexible column. When
+ * even the minimums do not fit, the columns keep their minimums and the table
+ * becomes wider than the viewport, so the caller scrolls it sideways.
+ */
+export function resolveColumns(columns: Column[], available: number): Column[] {
+  const minOf = (column: Column) => column.minWidth ?? 140;
+  const maxOf = (column: Column) => Math.max(minOf(column), column.maxWidth ?? 420);
+  const flex = columns.filter((column) => column.width <= 0);
+  const fixedTotal = columns.reduce(
+    (sum, column) => sum + (column.width > 0 ? column.width : 0),
+    0,
+  );
+  const minTotal = fixedTotal + flex.reduce((sum, column) => sum + minOf(column), 0);
+  const target = Math.max(available, minTotal);
+  const widths = new Map<Column, number>();
+  for (const column of columns) {
+    if (column.width > 0) widths.set(column, column.width);
+  }
+  if (flex.length > 0) {
+    let remaining = target - minTotal;
+    const capacities = flex.map((column) => maxOf(column) - minOf(column));
+    const capacityTotal = capacities.reduce((sum, value) => sum + value, 0);
+    if (remaining > 0 && capacityTotal > 0) {
+      const share = Math.min(remaining, capacityTotal);
+      flex.forEach((column, index) => {
+        widths.set(column, minOf(column) + (share * capacities[index]) / capacityTotal);
+      });
+      remaining -= share;
+    } else {
+      flex.forEach((column) => widths.set(column, minOf(column)));
+    }
+    if (remaining > 0) {
+      const first = flex[0];
+      widths.set(first, (widths.get(first) ?? minOf(first)) + remaining);
+    }
+  }
+  return columns.map((column) => ({
+    ...column,
+    width: Math.round(widths.get(column) ?? (column.width > 0 ? column.width : minOf(column))),
+  }));
+}
+
+/** The resolved pixel width of one column. */
+export function columnWidth(columns: Column[], key: string): number {
+  return columns.find((column) => column.key === key)?.width ?? 0;
+}
+
+/** The whole row box: the columns plus their side padding. */
+export function tableRowWidth(columns: Column[]): number {
+  return columns.reduce((sum, column) => sum + column.width, 0) + ROW_PADDING * 2;
 }
 
 /** One header band for every table in the app. */
@@ -160,6 +222,7 @@ export function TableHead(props: {
   descending?: boolean;
   onSort?: (key: string) => void;
 }) {
+  const fixed = props.columns.length > 0 && props.columns.every((column) => column.width > 0);
   return (
     <View
       style={{
@@ -169,9 +232,10 @@ export function TableHead(props: {
         backgroundColor: ui().subtle,
         borderBottomWidth: 1,
         borderColor: ui().border,
-        paddingLeft: 12,
-        paddingRight: 12,
+        paddingLeft: ROW_PADDING,
+        paddingRight: ROW_PADDING,
         flexShrink: 0,
+        width: fixed ? tableRowWidth(props.columns) : undefined,
       }}
     >
       {props.columns.map((column) => (
@@ -185,15 +249,22 @@ export function TableHead(props: {
             alignItems: "center",
             justifyContent: column.align === "right" ? "flex-end" : "flex-start",
             gap: 4,
+            paddingLeft: 4,
+            paddingRight: 4,
           }}
           hoverStyle={{ opacity: 0.75 }}
         >
           <Text
-            style={{ fontFamily: uiFont(), letterSpacing: tracking(),
+            style={{
+              fontFamily: uiFont(),
+              letterSpacing: tracking(),
               fontSize: fs(12),
               color: props.sort === column.key ? ui().text : ui().muted,
               fontWeight: props.sort === column.key ? "600" : bodyWeight(),
               numberOfLines: 1,
+              textOverflow: "ellipsis",
+              flexShrink: 1,
+              minWidth: 0,
             }}
           >
             {column.label}
@@ -212,9 +283,14 @@ export function TableHead(props: {
 }
 
 /** The rounded, bordered surface a table or list sits in. */
-export function TableFrame(props: { children: JSX.Element; style?: object }) {
+export function TableFrame(props: {
+  children: JSX.Element;
+  style?: object;
+  onLayout?: (event: { bounds: Bounds }) => void;
+}) {
   return (
     <View
+      onLayout={props.onLayout}
       style={{
         flex: 1,
         borderWidth: 1,
@@ -266,6 +342,7 @@ export function Cell(props: {
           numberOfLines: 1,
           textOverflow: "ellipsis",
           flexShrink: 1,
+          minWidth: 0,
         }}
       >
         {props.text}

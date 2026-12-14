@@ -1,16 +1,20 @@
 // Services: the installed services with their state, and the controls the
 // Windows 11 context menu offers (start, stop, open Services, go to details).
 
-import { Clipboard, computed, List, signal, Text, View } from "nsh";
+import { Clipboard, computed, List, Scroll, signal, Text, View, windowSize } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { Actions } from "rtaskmanager-native";
 import {
   Cell,
+  columnWidth,
   Empty,
   PageHeading,
   popupMenu,
+  resolveColumns,
+  ROW_PADDING,
   TableFrame,
   TableHead,
+  tableRowWidth,
   ToolButton,
   type Column,
 } from "../components";
@@ -19,17 +23,21 @@ import { ui } from "../lib/theme";
 import type { ServiceItem } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
-const COLUMNS: Column[] = [
-  { key: "name", label: t("Name"), width: 0 },
-  { key: "pid", label: t("PID"), width: 72, align: "right" },
-  { key: "description", label: t("Description"), width: 0 },
-  { key: "status", label: t("Status"), width: 100 },
-  { key: "group", label: t("Group"), width: 140 },
-];
+function columns(): Column[] {
+  return [
+    { key: "name", label: t("Name"), width: 0, minWidth: 180, maxWidth: 320 },
+    { key: "pid", label: t("PID"), width: 72, align: "right" },
+    { key: "description", label: t("Description"), width: 0, minWidth: 220, maxWidth: 480 },
+    { key: "status", label: t("Status"), width: 100 },
+    { key: "group", label: t("Group"), width: 140 },
+  ];
+}
 
 const sortBy = signal("name");
 const descending = signal(false);
 const selected = signal("");
+/** The table viewport's inner width, measured by TableFrame. */
+const frameWidth = signal(0);
 
 function menuFor(service: ServiceItem): MenuItem[] {
   const items: MenuItem[] = [];
@@ -94,30 +102,40 @@ export function ServicesPage() {
     });
   });
   const running = computed(() => services().filter((service) => service.running).length);
+  const layout = computed(() => {
+    const inner = frameWidth() || windowSize().width - 98;
+    return resolveColumns(columns(), Math.max(0, inner) - ROW_PADDING * 2);
+  });
 
-  const row = (service: ServiceItem) => {
+  const row = (service: ServiceItem, cols: Column[]) => {
     const active = selected() === service.name;
     return (
       <View
         onPress={() => selected.set(service.name)}
         onContextMenu={(event) => popupMenu(event, menuFor(service))}
         style={{
+          width: tableRowWidth(cols),
           height: 34,
+          flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          paddingLeft: 12,
-          paddingRight: 12,
+          paddingLeft: ROW_PADDING,
+          paddingRight: ROW_PADDING,
           backgroundColor: active ? ui().selected : ui().page,
           borderBottomWidth: 1,
           borderColor: ui().border,
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >
-        <Cell width={0} text={service.name} strong />
-        <Cell width={72} align="right" text={String(service.pid || 0)} muted />
-        <Cell width={0} text={service.description || service.display} muted />
-        <Cell width={100} text={service.status} />
-        <Cell width={140} text={service.group || "—"} muted />
+        <Cell width={columnWidth(cols, "name")} text={service.name} strong />
+        <Cell width={columnWidth(cols, "pid")} align="right" text={String(service.pid || 0)} muted />
+        <Cell
+          width={columnWidth(cols, "description")}
+          text={service.description || service.display}
+          muted
+        />
+        <Cell width={columnWidth(cols, "status")} text={service.status} />
+        <Cell width={columnWidth(cols, "group")} text={service.group || "—"} muted />
       </View>
     );
   };
@@ -134,27 +152,38 @@ export function ServicesPage() {
         />
       </PageHeading>
       <View style={{ flex: 1, paddingLeft: 20, paddingRight: 20, paddingBottom: 16 }}>
-        <TableFrame>
-          <TableHead
-            columns={COLUMNS}
-            sort={sortBy()}
-            descending={descending()}
-            onSort={(key) => {
-              if (sortBy() === key) descending.set(!descending());
-              else {
-                sortBy.set(key);
-                descending.set(false);
-              }
-            }}
-          />
-          <List
-            each={rows()}
-            keyExtractor={(service) => service.name}
+        <TableFrame onLayout={(event) => frameWidth.set(event.bounds.size.width - 2)}>
+          <Scroll
+            horizontal
+            testID="services-scroll"
             style={{ flex: 1 }}
-            empty={<Empty text={t("No services match the search")} />}
+            contentStyle={{
+              flexDirection: "column",
+              width: tableRowWidth(layout()),
+              flexGrow: 1,
+            }}
           >
-            {(service) => row(service())}
-          </List>
+            <TableHead
+              columns={layout()}
+              sort={sortBy()}
+              descending={descending()}
+              onSort={(key) => {
+                if (sortBy() === key) descending.set(!descending());
+                else {
+                  sortBy.set(key);
+                  descending.set(false);
+                }
+              }}
+            />
+            <List
+              each={rows()}
+              keyExtractor={(service) => service.name}
+              style={{ flex: 1 }}
+              empty={<Empty text={t("No services match the search")} />}
+            >
+              {(service) => row(service(), layout())}
+            </List>
+          </Scroll>
         </TableFrame>
       </View>
     </View>

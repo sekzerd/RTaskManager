@@ -1,17 +1,21 @@
 // Connections: the TCP/UDP endpoints the process table owns, with the row
 // menu Windows 11 shows on the Connections tab.
 
-import { Clipboard, computed, List, signal, Text, View } from "nsh";
+import { Clipboard, computed, List, Scroll, signal, Text, View, windowSize } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { Actions } from "rtaskmanager-native";
 import {
   Cell,
+  columnWidth,
   Empty,
   PageHeading,
   popupMenu,
   ProcIcon,
+  resolveColumns,
+  ROW_PADDING,
   TableFrame,
   TableHead,
+  tableRowWidth,
   type Column,
 } from "../components";
 import { openDetails } from "../lib/nav";
@@ -20,16 +24,20 @@ import { bodyWeight, fs, tracking, ui, uiFont } from "../lib/theme";
 import type { ConnInfo } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
-const COLUMNS: Column[] = [
-  { key: "name", label: t("Name"), width: 0 },
-  { key: "pid", label: t("PID"), width: 72, align: "right" },
-  { key: "protocol", label: t("Protocol"), width: 84 },
-  { key: "local", label: t("Local address"), width: 0 },
-  { key: "remote", label: t("Remote address"), width: 0 },
-  { key: "state", label: t("Status"), width: 110 },
-];
+function columns(): Column[] {
+  return [
+    { key: "name", label: t("Name"), width: 0, minWidth: 160, maxWidth: 280 },
+    { key: "pid", label: t("PID"), width: 72, align: "right" },
+    { key: "protocol", label: t("Protocol"), width: 84 },
+    { key: "local", label: t("Local address"), width: 0, minWidth: 160, maxWidth: 280 },
+    { key: "remote", label: t("Remote address"), width: 0, minWidth: 160, maxWidth: 280 },
+    { key: "state", label: t("Status"), width: 110 },
+  ];
+}
 
 const selected = signal("");
+/** The table viewport's inner width, measured by TableFrame. */
+const frameWidth = signal(0);
 
 function processName(pid: number): string {
   return snapshot().procs.find((row) => row.pid === pid)?.name ?? "";
@@ -87,8 +95,12 @@ export function ConnectionsPage() {
       })
       .sort((a, b) => processName(a.pid).localeCompare(processName(b.pid)));
   });
+  const layout = computed(() => {
+    const inner = frameWidth() || windowSize().width - 98;
+    return resolveColumns(columns(), Math.max(0, inner) - ROW_PADDING * 2);
+  });
 
-  const row = (conn: ConnInfo) => {
+  const row = (conn: ConnInfo, cols: Column[]) => {
     const key = `${conn.protocol}:${conn.local}:${conn.remote}:${conn.pid}`;
     const active = selected() === key;
     return (
@@ -96,11 +108,13 @@ export function ConnectionsPage() {
         onPress={() => selected.set(key)}
         onContextMenu={(event) => popupMenu(event, menuFor(conn, openDetails))}
         style={{
+          width: tableRowWidth(cols),
           height: 34,
+          flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          paddingLeft: 12,
-          paddingRight: 12,
+          paddingLeft: ROW_PADDING,
+          paddingRight: ROW_PADDING,
           backgroundColor: active ? ui().selected : ui().page,
           borderBottomWidth: 1,
           borderColor: ui().border,
@@ -109,23 +123,36 @@ export function ConnectionsPage() {
       >
         <View
           style={{
-            flexGrow: 1,
-            flexShrink: 1,
+            width: columnWidth(cols, "name"),
+            flexShrink: 0,
             flexDirection: "row",
             alignItems: "center",
             gap: 8,
+            overflow: "hidden",
           }}
         >
           <ProcIcon exe={processExe(conn.pid)} name={processName(conn.pid)} />
-          <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text, numberOfLines: 1 }}>
+          <Text
+            style={{
+              fontFamily: uiFont(),
+              fontWeight: bodyWeight(),
+              letterSpacing: tracking(),
+              fontSize: fs(13),
+              color: ui().text,
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+              flexShrink: 1,
+              minWidth: 0,
+            }}
+          >
             {processName(conn.pid) || tr("PID %{0}", conn.pid)}
           </Text>
         </View>
-        <Cell width={72} align="right" text={String(conn.pid)} muted />
-        <Cell width={84} text={conn.protocol} />
-        <Cell width={0} text={conn.local} muted />
-        <Cell width={0} text={conn.remote || "*"} muted />
-        <Cell width={110} text={conn.state} />
+        <Cell width={columnWidth(cols, "pid")} align="right" text={String(conn.pid)} muted />
+        <Cell width={columnWidth(cols, "protocol")} text={conn.protocol} />
+        <Cell width={columnWidth(cols, "local")} text={conn.local} muted />
+        <Cell width={columnWidth(cols, "remote")} text={conn.remote || "*"} muted />
+        <Cell width={columnWidth(cols, "state")} text={conn.state} />
       </View>
     );
   };
@@ -137,16 +164,27 @@ export function ConnectionsPage() {
         subtitle={tr("%{0} endpoints", connections().length)}
       />
       <View style={{ flex: 1, paddingLeft: 20, paddingRight: 20, paddingBottom: 16 }}>
-        <TableFrame>
-          <TableHead columns={COLUMNS} />
-          <List
-            each={rows()}
-            keyExtractor={(conn) => `${conn.protocol}:${conn.local}:${conn.remote}:${conn.pid}`}
+        <TableFrame onLayout={(event) => frameWidth.set(event.bounds.size.width - 2)}>
+          <Scroll
+            horizontal
+            testID="connections-scroll"
             style={{ flex: 1 }}
-            empty={<Empty text={t("No connections match the search")} />}
+            contentStyle={{
+              flexDirection: "column",
+              width: tableRowWidth(layout()),
+              flexGrow: 1,
+            }}
           >
-            {(conn) => row(conn())}
-          </List>
+            <TableHead columns={layout()} />
+            <List
+              each={rows()}
+              keyExtractor={(conn) => `${conn.protocol}:${conn.local}:${conn.remote}:${conn.pid}`}
+              style={{ flex: 1 }}
+              empty={<Empty text={t("No connections match the search")} />}
+            >
+              {(conn) => row(conn(), layout())}
+            </List>
+          </Scroll>
         </TableFrame>
       </View>
     </View>

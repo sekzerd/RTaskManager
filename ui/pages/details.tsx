@@ -1,11 +1,12 @@
 // Details: every process with its full column set, the page Task Manager
 // opens when you pick "Go to details" on another tab.
 
-import { Clipboard, computed, List, signal, Text, View } from "nsh";
+import { Clipboard, computed, List, Scroll, signal, Text, View, windowSize } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { Actions } from "rtaskmanager-native";
 import {
   Cell,
+  columnWidth,
   DetailsBar,
   Empty,
   Field,
@@ -13,8 +14,11 @@ import {
   PageHeading,
   popupMenu,
   ProcIcon,
+  resolveColumns,
+  ROW_PADDING,
   TableFrame,
   TableHead,
+  tableRowWidth,
   ToolButton,
   type Column,
 } from "../components";
@@ -40,10 +44,10 @@ type SortKey =
 
 function columns(): Column[] {
   return [
-  { key: "name", label: t("Name"), width: 0 },
+  { key: "name", label: t("Name"), width: 0, minWidth: 170, maxWidth: 300 },
   { key: "pid", label: t("PID"), width: 64, align: "right" },
   { key: "status", label: t("Status"), width: 84 },
-  { key: "user", label: t("User name"), width: 0 },
+  { key: "user", label: t("User name"), width: 0, minWidth: 130, maxWidth: 240 },
   { key: "cpu", label: t("CPU"), width: 62, align: "right" },
   { key: "mem", label: t("Memory"), width: 84, align: "right" },
   { key: "virt", label: t("Virtual memory"), width: 84, align: "right" },
@@ -58,6 +62,8 @@ function columns(): Column[] {
 const sortBy = signal<SortKey>("name");
 const descending = signal(false);
 const selected = signal(0);
+/** The table viewport's inner width, measured by TableFrame. */
+const frameWidth = signal(0);
 
 function sortValue(row: ProcRow, key: SortKey): number | string {
   switch (key) {
@@ -179,19 +185,25 @@ export function DetailsPage(props: { pid: number }) {
   const chosen = computed(
     () => snapshot().procs.find((row) => row.pid === active()) ?? null,
   );
+  const layout = computed(() => {
+    const inner = frameWidth() || windowSize().width - 98;
+    return resolveColumns(columns(), Math.max(0, inner) - ROW_PADDING * 2);
+  });
 
-  const row = (item: ProcRow) => {
+  const row = (item: ProcRow, cols: Column[]) => {
     const isActive = active() === item.pid;
     return (
       <View
         onPress={() => selected.set(item.pid)}
         onContextMenu={(event) => popupMenu(event, menuFor(item))}
         style={{
+          width: tableRowWidth(cols),
           height: 34,
+          flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          paddingLeft: 12,
-          paddingRight: 12,
+          paddingLeft: ROW_PADDING,
+          paddingRight: ROW_PADDING,
           backgroundColor: isActive ? ui().selected : ui().page,
           borderBottomWidth: 1,
           borderColor: ui().border,
@@ -200,29 +212,47 @@ export function DetailsPage(props: { pid: number }) {
       >
         <View
           style={{
-            flexGrow: 1,
-            flexShrink: 1,
+            width: columnWidth(cols, "name"),
+            flexShrink: 0,
             flexDirection: "row",
             alignItems: "center",
             gap: 7,
+            overflow: "hidden",
           }}
         >
           <ProcIcon exe={item.exe} name={item.name} />
-          <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text, numberOfLines: 1 }}>
+          <Text
+            style={{
+              fontFamily: uiFont(),
+              fontWeight: bodyWeight(),
+              letterSpacing: tracking(),
+              fontSize: fs(13),
+              color: ui().text,
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+              flexShrink: 1,
+              minWidth: 0,
+            }}
+          >
             {item.name}
           </Text>
         </View>
-        <Cell width={64} align="right" text={String(item.pid)} muted />
-        <Cell width={84} text={item.status} />
-        <Cell width={0} text={item.user || "—"} muted />
-        <Cell width={62} align="right" text={percent(item.cpu, 1)} />
-        <Cell width={84} align="right" text={bytes(item.mem)} />
-        <Cell width={84} align="right" text={bytes(item.virt)} muted />
-        <Cell width={74} align="right" text={bytes(item.disk_read + item.disk_write)} muted />
-        <Cell width={52} align="right" text={percent(item.gpu)} muted />
-        <Cell width={64} align="right" text={String(item.threads)} muted />
-        <Cell width={64} align="right" text={String(item.handles)} muted />
-        <Cell width={84} align="right" text={startMoment(item.start_time)} muted />
+        <Cell width={columnWidth(cols, "pid")} align="right" text={String(item.pid)} muted />
+        <Cell width={columnWidth(cols, "status")} text={item.status} />
+        <Cell width={columnWidth(cols, "user")} text={item.user || "—"} muted />
+        <Cell width={columnWidth(cols, "cpu")} align="right" text={percent(item.cpu, 1)} />
+        <Cell width={columnWidth(cols, "mem")} align="right" text={bytes(item.mem)} />
+        <Cell width={columnWidth(cols, "virt")} align="right" text={bytes(item.virt)} muted />
+        <Cell
+          width={columnWidth(cols, "disk")}
+          align="right"
+          text={bytes(item.disk_read + item.disk_write)}
+          muted
+        />
+        <Cell width={columnWidth(cols, "gpu")} align="right" text={percent(item.gpu)} muted />
+        <Cell width={columnWidth(cols, "threads")} align="right" text={String(item.threads)} muted />
+        <Cell width={columnWidth(cols, "handles")} align="right" text={String(item.handles)} muted />
+        <Cell width={columnWidth(cols, "start")} align="right" text={startMoment(item.start_time)} muted />
       </View>
     );
   };
@@ -241,28 +271,39 @@ export function DetailsPage(props: { pid: number }) {
         />
       </PageHeading>
       <View style={{ flex: 1, paddingLeft: 20, paddingRight: 20, paddingBottom: 12, gap: 12 }}>
-        <TableFrame>
-          <TableHead
-            columns={columns()}
-            sort={sortBy()}
-            descending={descending()}
-            onSort={(key) => {
-              const next = key as SortKey;
-              if (sortBy() === next) descending.set(!descending());
-              else {
-                sortBy.set(next);
-                descending.set(next !== "name" && next !== "status" && next !== "user");
-              }
-            }}
-          />
-          <List
-            each={rows()}
-            keyExtractor={(item) => String(item.pid)}
+        <TableFrame onLayout={(event) => frameWidth.set(event.bounds.size.width - 2)}>
+          <Scroll
+            horizontal
+            testID="details-scroll"
             style={{ flex: 1 }}
-            empty={<Empty text={t("No processes match the search")} />}
+            contentStyle={{
+              flexDirection: "column",
+              width: tableRowWidth(layout()),
+              flexGrow: 1,
+            }}
           >
-            {(item) => row(item())}
-          </List>
+            <TableHead
+              columns={layout()}
+              sort={sortBy()}
+              descending={descending()}
+              onSort={(key) => {
+                const next = key as SortKey;
+                if (sortBy() === next) descending.set(!descending());
+                else {
+                  sortBy.set(next);
+                  descending.set(next !== "name" && next !== "status" && next !== "user");
+                }
+              }}
+            />
+            <List
+              each={rows()}
+              keyExtractor={(item) => String(item.pid)}
+              style={{ flex: 1 }}
+              empty={<Empty text={t("No processes match the search")} />}
+            >
+              {(item) => row(item(), layout())}
+            </List>
+          </Scroll>
         </TableFrame>
         {chosen() ? (
           <DetailsBar
