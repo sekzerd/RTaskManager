@@ -2,14 +2,13 @@
 // executable, sorted by the column the user picked, with the resource
 // columns heat-washed like Task Manager's own.
 
-import { computed, List, Scroll, signal, Text, View } from "nsh";
+import { computed, List, signal, Text, View } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { Actions } from "rtaskmanager-native";
 import {
-  Card,
   Cell,
+  DetailsBar,
   Empty,
-  Field,
   GLYPH,
   Icon,
   PageHeading,
@@ -551,42 +550,29 @@ export function ProcessesPage(props: {
             {(item) => rowView(item())}
           </List>
         </TableFrame>
-        {chosen() ? <ProcessCard row={chosen()!} goDetails={props.goDetails} /> : null}
+        {chosen() ? (
+          <DetailsBar
+            icon={<ProcIcon exe={chosen()!.exe} name={chosen()!.name} />}
+            title={chosen()!.name}
+            fields={[
+              { label: t("Status"), value: tr(chosen()!.status) },
+              { label: t("User name"), value: chosen()!.user || "—" },
+              { label: "PID", value: String(chosen()!.pid) },
+              { label: t("CPU"), value: percent(chosen()!.cpu) },
+              { label: t("Memory"), value: bytes(chosen()!.mem) },
+              { label: t("GPU"), value: percent(chosen()!.gpu) },
+              { label: t("Network"), value: `↓ ${rate(chosen()!.net_rx)} · ↑ ${rate(chosen()!.net_tx)}` },
+              { label: t("Started"), value: startMoment(chosen()!.start_time) },
+            ]}
+            action={
+              <ToolButton
+                label={t("Details")}
+                onPress={() => props.goDetails(chosen()!.pid)}
+              />
+            }
+          />
+        ) : null}
       </View>
     </View>
-  );
-}
-
-function ProcessCard(props: { row: ProcRow; goDetails: (pid: number) => void }) {
-  return (
-    <Card style={{ flexShrink: 0 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <ProcIcon exe={props.row.exe} name={props.row.name} />
-        <Text style={{ fontSize: 14, fontWeight: "600", color: ui().text }}>
-          {props.row.name}
-        </Text>
-        <View style={{ flex: 1 }} />
-        <ToolButton
-          label={t("Details")}
-          onPress={() => props.goDetails(props.row.pid)}
-        />
-      </View>
-      <Scroll style={{ maxHeight: 120 }}>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14 }}>
-          <Field label={t("Status")} value={props.row.status} />
-          <Field label={t("User name")} value={props.row.user || "—"} />
-          <Field label={t("PID")} value={String(props.row.pid)} />
-          <Field label={t("CPU")} value={percent(props.row.cpu)} />
-          <Field label={t("Memory")} value={bytes(props.row.mem)} />
-          <Field label={t("GPU")} value={percent(props.row.gpu)} />
-          <Field
-            label={t("Network")}
-            value={`↓ ${rate(props.row.net_rx)} · ↑ ${rate(props.row.net_tx)}`}
-          />
-          <Field label={t("Started")} value={startMoment(props.row.start_time)} />
-          <Field label={t("Location")} value={props.row.exe || "—"} />
-        </View>
-      </Scroll>
-    </Card>
   );
 }

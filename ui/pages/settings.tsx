@@ -2,7 +2,7 @@
 // updater. Everything here is stored with nsh's own storage and applied without
 // a restart, except the two things Windows only decides at process start.
 
-import { appInfo, locale, setColorScheme, signal, Storage, Text, View } from "nsh";
+import { appInfo, locale, Scroll, setColorScheme, signal, Storage, Text, View } from "nsh";
 import { Select } from "nsh/base";
 import {
   checkForUpdate,
@@ -284,12 +284,13 @@ export function SettingsPage() {
   return (
     <View style={{ flex: 1, flexDirection: "column" }}>
       <PageHeading title={t("Settings")} />
-      <View
-        style={{
-          flex: 1,
+      <Scroll
+        testID="settings-scroll"
+        style={{ flex: 1 }}
+        contentStyle={{
           paddingLeft: 20,
           paddingRight: 20,
-          paddingBottom: 20,
+          paddingBottom: 24,
           gap: 12,
         }}
       >
@@ -446,7 +447,7 @@ export function SettingsPage() {
             </Text>
           ) : null}
         </Card>
-      </View>
+      </Scroll>
     </View>
   );
 }

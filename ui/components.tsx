@@ -353,6 +353,67 @@ export function Field(props: { label: string; value: string }) {
   );
 }
 
+/**
+ * The one-line bar every page puts under its table: the selected row's facts,
+ * scrolling sideways instead of growing taller. A page keeps its table height
+ * whatever a process reports.
+ */
+export function DetailsBar(props: {
+  icon?: JSX.Element;
+  title: string;
+  fields: { label: string; value: string }[];
+  action?: JSX.Element;
+}) {
+  return (
+    <View
+      testID="details-bar"
+      style={{
+        height: 56,
+        flexShrink: 0,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        borderWidth: 1,
+        borderColor: ui().border,
+        borderRadius: 8,
+        backgroundColor: ui().card,
+        paddingLeft: 12,
+        paddingRight: 10,
+      }}
+    >
+      {props.icon}
+      <Text
+        style={{
+          fontSize: 13,
+          fontWeight: "600",
+          color: ui().text,
+          numberOfLines: 1,
+          flexShrink: 0,
+        }}
+      >
+        {props.title}
+      </Text>
+      <Scroll
+        horizontal
+        style={{ flex: 1 }}
+        contentStyle={{ flexDirection: "row", alignItems: "center", gap: 18 }}
+      >
+        {props.fields.map((field) => (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <Text style={{ fontSize: 11, color: ui().muted, numberOfLines: 1 }}>
+              {field.label}
+            </Text>
+            <Text style={{ fontSize: 12, color: ui().text, numberOfLines: 1 }}>
+              {field.value}
+            </Text>
+          </View>
+        ))}
+      </Scroll>
+      {props.action}
+    </View>
+  );
+}
+
 /** Opens the platform's own context menu at the pointer. */
 export function popupMenu(event: ContextMenuEvent, items: MenuItem[]) {
   void Menu.popup(items, event.pagePosition);

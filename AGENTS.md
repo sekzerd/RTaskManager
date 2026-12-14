@@ -130,6 +130,18 @@ root (column, flex_1, backgroundColor = palette.page)
    hamburger at its top, otherwise collapsing needs a click outside.
 6. **A `<Canvas>` needs a size** from style or layout; without one it draws
    nothing.
+6b. **The caption buttons sit on top of a hidden title bar**: pad the bar by
+   `Math.max(titleBar().right, 138) + 10`, not `titleBar().right` — Windows
+   reports 0 there on this build and an app button ends up under Close.
+6c. **A "selected row" pane is a fixed-height bar** (`DetailsBar`, 56 px, fields
+   in a horizontal `Scroll`). A wrapping card grows with its fields and eats the
+   table; the page's table must keep its height.
+6d. **Anything taller than the window scrolls.** Settings wraps its cards in a
+   `<Scroll style={{flex:1}}>`; with a plain `flex: 1` View the last card is
+   clipped and unreachable.
+6e. **Layout is testable without a screenshot**: `app.layout(selector)` gives
+   `{x, y, width, height, clipped}`; the suite asserts the details bar's height,
+   the title bar clearing the caption buttons, and that settings scrolls.
 7. **Process icons come from `icon_rgba` as BGRA** (`GetDIBits`); the nshm
    swaps to RGBA before PNG-encoding. Swapping the other way makes every icon
    red/blue.

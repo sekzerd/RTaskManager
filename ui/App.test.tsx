@@ -50,3 +50,35 @@ test("speaks the language it is opened in", async () => {
   expect(app.texts()).toContain("进程");
   expect(app.texts()).toContain("结束任务");
 });
+
+test("keeps the details bar one line tall", async () => {
+  const app = await open("./App.tsx", window);
+  let name = "";
+  for (let attempt = 0; attempt < 40 && !name; attempt += 1) {
+    name = app.texts().find((text) => /\.exe$/i.test(text)) ?? "";
+    if (!name) await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  expect(name).not.toBe("");
+  await app.press(`text:${name} >> nth=0`);
+  const bar = app.layout("id:details-bar");
+  expect(bar).not.toBe(null);
+  expect(bar!.height).toBeLessThanOrEqual(64);
+});
+
+test("keeps the title bar clear of the window buttons", async () => {
+  const app = await open("./App.tsx", window);
+  const box = app.layout("id:titlebar-action");
+  expect(box).not.toBe(null);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(window.width - 138);
+});
+
+test("scrolls the settings page", async () => {
+  const app = await open("./App.tsx", { width: 900, height: 520, platform: "windows" as const });
+  await app.press("label:Settings");
+  const before = app.layout("text:Download page of the project");
+  expect(before === null || before.clipped).toBe(true);
+  await app.scroll("id:settings-scroll", 600);
+  const after = app.layout("text:Download page of the project");
+  expect(after).not.toBe(null);
+  expect(after!.clipped).toBe(false);
+});

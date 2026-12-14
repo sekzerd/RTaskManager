@@ -5,8 +5,8 @@ import { Clipboard, computed, List, signal, Text, View } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { Actions } from "rtaskmanager-native";
 import {
-  Card,
   Cell,
+  DetailsBar,
   Empty,
   Field,
   GLYPH,
@@ -18,7 +18,7 @@ import {
   ToolButton,
   type Column,
 } from "../components";
-import { bytes, percent, startMoment } from "../lib/format";
+import { bytes, percent, rate, startMoment } from "../lib/format";
 import { act, searchQuery, snapshot } from "../lib/state";
 import { ui } from "../lib/theme";
 import type { ProcRow } from "../lib/types";
@@ -265,20 +265,22 @@ export function DetailsPage(props: { pid: number }) {
           </List>
         </TableFrame>
         {chosen() ? (
-          <Card style={{ flexShrink: 0 }}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14 }}>
-              <Field label={t("Name")} value={chosen()!.name} />
-              <Field label={t("PID")} value={String(chosen()!.pid)} />
-              <Field label={t("User")} value={chosen()!.user || "—"} />
-              <Field label={t("Status")} value={chosen()!.status} />
-              <Field label={t("CPU")} value={percent(chosen()!.cpu, 1)} />
-              <Field label={t("Memory")} value={bytes(chosen()!.mem)} />
-              <Field label={t("Threads")} value={String(chosen()!.threads)} />
-              <Field label={t("Handles")} value={String(chosen()!.handles)} />
-              <Field label={t("Location")} value={chosen()!.exe || "—"} />
-              <Field label={t("Command line")} value={chosen()!.cmd || "—"} />
-            </View>
-          </Card>
+          <DetailsBar
+            icon={<ProcIcon exe={chosen()!.exe} name={chosen()!.name} />}
+            title={chosen()!.name}
+            fields={[
+              { label: "PID", value: String(chosen()!.pid) },
+              { label: t("Status"), value: tr(chosen()!.status) },
+              { label: t("User name"), value: chosen()!.user || "—" },
+              { label: t("CPU"), value: percent(chosen()!.cpu, 1) },
+              { label: t("Memory"), value: bytes(chosen()!.mem) },
+              { label: t("Virtual memory"), value: bytes(chosen()!.virt) },
+              { label: t("Threads"), value: String(chosen()!.threads) },
+              { label: t("Handles"), value: String(chosen()!.handles) },
+              { label: t("Network"), value: `↓ ${rate(chosen()!.net_rx)} · ↑ ${rate(chosen()!.net_tx)}` },
+              { label: t("Location"), value: chosen()!.exe || "—" },
+            ]}
+          />
         ) : null}
       </View>
     </View>

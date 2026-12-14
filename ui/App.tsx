@@ -207,7 +207,11 @@ function TitleBar() {
         flexDirection: "row",
         alignItems: "center",
         paddingLeft: Math.max(12, bar.left + 12),
-        paddingRight: bar.right + 12,
+        // Windows draws the minimize/maximize/close buttons over the right
+        // end of a hidden title bar; 46 px each at 100 %. `titleBar().right`
+        // is the reported width, and the fallback keeps the buttons from
+        // landing on top of our own.
+        paddingRight: Math.max(bar.right, 138) + 10,
         gap: 10,
         backgroundColor: ui().shell,
         borderBottomWidth: 1,
@@ -267,6 +271,7 @@ function TitleBar() {
       <View style={{ flex: 1 }} />
       <View
         role="button"
+        testID="titlebar-action"
         tooltip={t("Run new task")}
         onPress={() => runTaskOpen.set(true)}
         style={{ width: 32, height: 32, borderRadius: 5, alignItems: "center", justifyContent: "center" }}
