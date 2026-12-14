@@ -2,7 +2,7 @@
 // header band, rows and cells, cards, toolbar buttons and the icon font.
 
 import { Menu } from "nsh/desktop";
-import { Image, Scroll, signal, Text, View } from "nsh";
+import { Image, Scroll, Storage, signal, Text, View } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import type { Bounds, JSX } from "nsh";
 import { bodyWeight, FONT_ICON, fs, tracking, ui, uiFont } from "./lib/theme";
@@ -215,14 +215,199 @@ export function tableRowWidth(columns: Column[]): number {
   return columns.reduce((sum, column) => sum + column.width, 0) + ROW_PADDING * 2;
 }
 
-/** One header band for every table in the app. */
+/** Narrowest and widest a column may be dragged to. */
+export const COLUMN_MIN_WIDTH = 48;
+export const COLUMN_MAX_WIDTH = 800;
+
+/** What the header reports back to its table's column layout. */
+export interface ColumnController {
+  move(key: string, toIndex: number): void;
+  resize(key: string, width: number, commit?: boolean): void;
+}
+
+export interface ColumnLayout extends ColumnController {
+  layout(available: number): Column[];
+}
+
+/**
+ * One table's column preferences: the user's column order and the widths
+ * they dragged, kept in nsh Storage under `columns:<id>`. `layout` resolves
+ * the stored order and widths against the space the table has.
+ */
+export function createColumnLayout(
+  id: string,
+  columns: () => Column[],
+): ColumnLayout {
+  const order = signal<string[]>([]);
+  const widths = signal<Record<string, number>>({});
+  const storageKey = `columns:${id}`;
+
+  void Storage.getItem(storageKey)
+    .then((raw) => {
+      if (!raw) return;
+      const data = JSON.parse(raw) as { order?: unknown; widths?: unknown };
+      if (Array.isArray(data.order)) {
+        order.set(
+          data.order.filter((key): key is string => typeof key === "string"),
+        );
+      }
+      if (data.widths && typeof data.widths === "object") {
+        const clean: Record<string, number> = {};
+        for (const [key, value] of Object.entries(
+          data.widths as Record<string, unknown>,
+        )) {
+          if (typeof value === "number" && Number.isFinite(value)) {
+            clean[key] = Math.min(
+              COLUMN_MAX_WIDTH,
+              Math.max(COLUMN_MIN_WIDTH, Math.round(value)),
+            );
+          }
+        }
+        widths.set(clean);
+      }
+    })
+    .catch(() => undefined);
+
+  const save = () => {
+    void Storage.setItem(
+      storageKey,
+      JSON.stringify({ order: order(), widths: widths() }),
+    ).catch(() => undefined);
+  };
+
+  const ordered = (): Column[] => {
+    const base = columns();
+    const keys = order();
+    if (keys.length === 0) return base;
+    const byKey = new Map(base.map((column) => [column.key, column]));
+    const out: Column[] = [];
+    for (const key of keys) {
+      const column = byKey.get(key);
+      if (column) {
+        out.push(column);
+        byKey.delete(key);
+      }
+    }
+    // Columns added to the definition later follow the saved ones.
+    for (const column of base) {
+      if (byKey.has(column.key)) out.push(column);
+    }
+    return out;
+  };
+
+  return {
+    layout(available: number): Column[] {
+      const overrides = widths();
+      const cols = ordered().map((column) => {
+        const width = overrides[column.key];
+        return width === undefined
+          ? column
+          : { ...column, width, minWidth: undefined, maxWidth: undefined };
+      });
+      return resolveColumns(cols, available);
+    },
+    move(key: string, toIndex: number) {
+      const keys = ordered().map((column) => column.key);
+      const from = keys.indexOf(key);
+      const target = Math.max(0, Math.min(keys.length - 1, toIndex));
+      if (from === -1 || from === target) return;
+      keys.splice(from, 1);
+      keys.splice(target, 0, key);
+      order.set(keys);
+      save();
+    },
+    resize(key: string, width: number, commit = false) {
+      if (!Number.isFinite(width)) return;
+      const next = Math.min(
+        COLUMN_MAX_WIDTH,
+        Math.max(COLUMN_MIN_WIDTH, Math.round(width)),
+      );
+      widths.set({ ...widths(), [key]: next });
+      if (commit) save();
+    },
+  };
+}
+
+/** One header band for every table in the app. Drag a title to move its
+ * column; drag the column's edge to resize it. */
 export function TableHead(props: {
   columns: Column[];
   sort?: string;
   descending?: boolean;
   onSort?: (key: string) => void;
+  controller?: ColumnController;
 }) {
   const fixed = props.columns.length > 0 && props.columns.every((column) => column.width > 0);
+  const dragKey = signal("");
+  const dragDx = signal(0);
+  const pressX = signal(0);
+  const suppressSort = signal(false);
+  const resizingKey = signal("");
+  const resizeX = signal(0);
+  const resizeStart = signal(0);
+  const resizeDx = signal(0);
+
+  const dropIndex = (key: string, dx: number): number => {
+    const list = props.columns;
+    const from = list.findIndex((column) => column.key === key);
+    if (from < 0) return -1;
+    let start = 0;
+    for (let index = 0; index < from; index += 1) start += list[index].width;
+    const center = start + list[from].width / 2 + dx;
+    let acc = 0;
+    for (let index = 0; index < list.length; index += 1) {
+      if (center < acc + list[index].width) return index;
+      acc += list[index].width;
+    }
+    return list.length - 1;
+  };
+  const dropBoundary = (): number => {
+    const list = props.columns;
+    const from = list.findIndex((column) => column.key === dragKey());
+    if (from < 0) return -1;
+    const target = dropIndex(dragKey(), dragDx());
+    if (target < 0 || target === from) return -1;
+    return target <= from ? target : target + 1;
+  };
+  const boundaryX = (): number => {
+    const boundary = dropBoundary();
+    if (boundary < 0) return 0;
+    let x = ROW_PADDING;
+    for (let index = 0; index < boundary; index += 1) {
+      x += props.columns[index].width;
+    }
+    return x;
+  };
+  const finishDrag = (key: string) => {
+    const from = props.columns.findIndex((column) => column.key === key);
+    const target = dropIndex(key, dragDx());
+    if (target >= 0 && target !== from) props.controller?.move(key, target);
+    dragKey.set("");
+    dragDx.set(0);
+  };
+  const dragFromX = (): number => {
+    const index = props.columns.findIndex((column) => column.key === dragKey());
+    if (index < 0) return -1;
+    let x = ROW_PADDING;
+    for (let i = 0; i < index; i += 1) x += props.columns[i].width;
+    return x;
+  };
+  const dragWidth = (): number =>
+    props.columns.find((column) => column.key === dragKey())?.width ?? 0;
+  const resizePreviewX = (): number => {
+    const index = props.columns.findIndex(
+      (column) => column.key === resizingKey(),
+    );
+    if (index < 0) return -1;
+    const width = Math.min(
+      COLUMN_MAX_WIDTH,
+      Math.max(COLUMN_MIN_WIDTH, resizeStart() + resizeDx()),
+    );
+    let x = ROW_PADDING;
+    for (let i = 0; i < index; i += 1) x += props.columns[i].width;
+    return x + width;
+  };
+
   return (
     <View
       style={{
@@ -238,46 +423,165 @@ export function TableHead(props: {
         width: fixed ? tableRowWidth(props.columns) : undefined,
       }}
     >
-      {props.columns.map((column) => (
+      {dragKey() && dragFromX() >= 0 ? (
         <View
-          onPress={() => props.onSort?.(column.key)}
           style={{
-            width: column.width > 0 ? column.width : undefined,
-            flexGrow: column.width > 0 ? 0 : 1,
-            flexShrink: column.width > 0 ? 0 : 1,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: column.align === "right" ? "flex-end" : "flex-start",
-            gap: 4,
-            paddingLeft: 4,
-            paddingRight: 4,
+            pointerEvents: "none",
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: dragFromX(),
+            width: dragWidth(),
+            backgroundColor: ui().accent,
+            opacity: 0.18,
           }}
-          hoverStyle={{ opacity: 0.75 }}
-        >
-          <Text
-            style={{
-              fontFamily: uiFont(),
-              letterSpacing: tracking(),
-              fontSize: fs(12),
-              color: props.sort === column.key ? ui().text : ui().muted,
-              fontWeight: props.sort === column.key ? "600" : bodyWeight(),
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-              flexShrink: 1,
-              minWidth: 0,
+        />
+      ) : null}
+      {props.columns.map((column) => {
+        return (
+          <View
+            testID={`colhead-${column.key}`}
+            onPress={() => {
+              if (!suppressSort()) props.onSort?.(column.key);
             }}
+            onTouchStart={(event) => {
+              pressX.set(event.pageX);
+              suppressSort.set(false);
+            }}
+            onMoveShouldSetResponder={(_event, gesture) =>
+              !!props.controller &&
+              Math.abs(gesture.dx) > 5 &&
+              Math.abs(gesture.dx) > Math.abs(gesture.dy)
+            }
+            onResponderGrant={() => {
+              if (!props.controller) return false;
+              suppressSort.set(true);
+              dragKey.set(column.key);
+              dragDx.set(0);
+              return true;
+            }}
+            onResponderMove={(event) => {
+              dragDx.set(event.pageX - pressX());
+            }}
+            onResponderRelease={() => finishDrag(column.key)}
+            onResponderTerminate={() => {
+              dragKey.set("");
+              dragDx.set(0);
+            }}
+            onResponderTerminationRequest={() => false}
+            style={{
+              cursor: props.controller ? "grab" : "default",
+              width: column.width > 0 ? column.width : undefined,
+              flexGrow: column.width > 0 ? 0 : 1,
+              flexShrink: column.width > 0 ? 0 : 1,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: column.align === "right" ? "flex-end" : "flex-start",
+              gap: 4,
+              paddingLeft: 4,
+              paddingRight: 8,
+              position: "relative",
+            }}
+            hoverStyle={{ opacity: 0.75 }}
           >
-            {column.label}
-          </Text>
-          {props.sort === column.key ? (
-            <Icon
-              glyph={props.descending ? GLYPH.down : GLYPH.up}
-              size={9}
-              color={ui().muted}
-            />
-          ) : null}
-        </View>
-      ))}
+            <Text
+              style={{
+                fontFamily: uiFont(),
+                letterSpacing: tracking(),
+                fontSize: fs(12),
+                color: props.sort === column.key ? ui().text : ui().muted,
+                fontWeight: props.sort === column.key ? "600" : bodyWeight(),
+                numberOfLines: 1,
+                textOverflow: "ellipsis",
+                flexShrink: 1,
+                minWidth: 0,
+              }}
+            >
+              {column.label}
+            </Text>
+            {props.sort === column.key ? (
+              <Icon
+                glyph={props.descending ? GLYPH.down : GLYPH.up}
+                size={9}
+                color={ui().muted}
+              />
+            ) : null}
+            {props.controller ? (
+              <View
+                testID={`colresize-${column.key}`}
+                onTouchStart={(event) => {
+                  resizeX.set(event.pageX);
+                  resizeStart.set(column.width);
+                  resizeDx.set(0);
+                }}
+                onMoveShouldSetResponder={(_event, gesture) =>
+                  !!props.controller && Math.abs(gesture.dx) > 1
+                }
+                onResponderGrant={() => {
+                  if (!props.controller) return false;
+                  resizingKey.set(column.key);
+                  return true;
+                }}
+                onResponderMove={(event) => {
+                  resizeDx.set(event.pageX - resizeX());
+                }}
+                onResponderRelease={(event) => {
+                  props.controller?.resize(
+                    column.key,
+                    resizeStart() + (event.pageX - resizeX()),
+                    true,
+                  );
+                  resizingKey.set("");
+                  resizeDx.set(0);
+                }}
+                onResponderTerminate={() => {
+                  resizingKey.set("");
+                  resizeDx.set(0);
+                }}
+                onResponderTerminationRequest={() => false}
+                style={{
+                  cursor: "col-resize",
+                  position: "absolute",
+                  top: 0,
+                  bottom: 0,
+                  right: 0,
+                  width: 8,
+                  zIndex: 3,
+                  backgroundColor: "transparent",
+                }}
+                hoverStyle={{ backgroundColor: ui().accent, opacity: 0.45 }}
+                activeStyle={{ backgroundColor: ui().accent, opacity: 0.7 }}
+              />
+            ) : null}
+          </View>
+        );
+      })}
+      {dragKey() && dropBoundary() >= 0 ? (
+        <View
+          style={{
+            pointerEvents: "none",
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: boundaryX() - 1,
+            width: 2,
+            backgroundColor: ui().accent,
+          }}
+        />
+      ) : null}
+      {resizingKey() ? (
+        <View
+          style={{
+            pointerEvents: "none",
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: resizePreviewX() - 1,
+            width: 2,
+            backgroundColor: ui().accent,
+          }}
+        />
+      ) : null}
     </View>
   );
 }

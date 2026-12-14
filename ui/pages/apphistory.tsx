@@ -2,17 +2,20 @@
 // day, week or month. The Rust side queries it on its own thread, so this
 // page only switches the range and reads the cache.
 
-import { Clipboard, computed, List, signal, Text, View } from "nsh";
+import { Clipboard, computed, List, Scroll, signal, Text, View, windowSize } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { Actions } from "rtaskmanager-native";
 import {
   Cell,
+  createColumnLayout,
   Empty,
   PageHeading,
   popupMenu,
   ProcIcon,
+  ROW_PADDING,
   TableFrame,
   TableHead,
+  tableRowWidth,
   type Column,
 } from "../components";
 import { cpuTime, bytes } from "../lib/format";
@@ -21,20 +24,27 @@ import { bodyWeight, fs, tracking, ui, uiFont } from "../lib/theme";
 import type { AppEntry } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
-const COLUMNS: Column[] = [
-  { key: "name", label: t("Name"), width: 0 },
-  { key: "cpu", label: t("CPU time"), width: 120, align: "right" },
-  { key: "net", label: t("Network"), width: 120, align: "right" },
-  { key: "metered", label: t("Metered network"), width: 130, align: "right" },
-];
+function columns(): Column[] {
+  return [
+    { key: "name", label: t("Name"), width: 0, minWidth: 160, maxWidth: 320 },
+    { key: "cpu", label: t("CPU time"), width: 120, align: "right" },
+    { key: "net", label: t("Network"), width: 120, align: "right" },
+    { key: "metered", label: t("Metered network"), width: 130, align: "right" },
+  ];
+}
 
-const RANGES: { id: string; label: string }[] = [
-  { id: "day", label: t("Last 24 hours") },
-  { id: "week", label: t("Last 7 days") },
-  { id: "month", label: t("Last 30 days") },
-];
+function ranges(): { id: string; label: string }[] {
+  return [
+    { id: "day", label: t("Last 24 hours") },
+    { id: "week", label: t("Last 7 days") },
+    { id: "month", label: t("Last 30 days") },
+  ];
+}
 
 const selected = signal("");
+/** The table viewport's inner width, measured by TableFrame. */
+const frameWidth = signal(0);
+const columnLayout = createColumnLayout("apphistory", columns);
 
 function menuFor(entry: AppEntry): MenuItem[] {
   return [
@@ -60,46 +70,81 @@ export function AppHistoryPage(props: {
       .sort((a, b) => b.cpu_seconds - a.cpu_seconds);
   });
 
-  const row = (entry: AppEntry) => {
+  const layout = computed(() => {
+    const inner = frameWidth() || windowSize().width - 98;
+    return columnLayout.layout(Math.max(0, inner) - ROW_PADDING * 2);
+  });
+
+  const row = (entry: AppEntry, cols: () => Column[]) => {
     const active = selected() === entry.name;
+    const cell = (col: Column) => {
+      switch (col.key) {
+        case "name":
+          return (
+            <View
+              style={{
+                width: col.width,
+                flexShrink: 0,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                overflow: "hidden",
+              }}
+            >
+              <ProcIcon exe={entry.name} name={entry.name} />
+              <Text
+                style={{
+                  fontFamily: uiFont(),
+                  fontWeight: bodyWeight(),
+                  letterSpacing: tracking(),
+                  fontSize: fs(13),
+                  color: ui().text,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                  flexShrink: 1,
+                  minWidth: 0,
+                }}
+              >
+                {entry.name}
+              </Text>
+            </View>
+          );
+        case "cpu":
+          return <Cell width={col.width} align="right" text={cpuTime(entry.cpu_seconds)} />;
+        case "net":
+          return <Cell width={col.width} align="right" text={bytes(entry.network_bytes)} />;
+        case "metered":
+          return (
+            <Cell
+              width={col.width}
+              align="right"
+              text={entry.metered_bytes ? bytes(entry.metered_bytes) : "—"}
+              muted
+            />
+          );
+        default:
+          return null;
+      }
+    };
     return (
       <View
         onPress={() => selected.set(entry.name)}
         onContextMenu={(event) => popupMenu(event, menuFor(entry))}
         style={{
+          width: tableRowWidth(cols()),
           height: 34,
+          flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          paddingLeft: 12,
-          paddingRight: 12,
+          paddingLeft: ROW_PADDING,
+          paddingRight: ROW_PADDING,
           backgroundColor: active ? ui().selected : ui().page,
           borderBottomWidth: 1,
           borderColor: ui().border,
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >
-        <View
-          style={{
-            flexGrow: 1,
-            flexShrink: 1,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <ProcIcon exe={entry.name} name={entry.name} />
-          <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text, numberOfLines: 1 }}>
-            {entry.name}
-          </Text>
-        </View>
-        <Cell width={120} align="right" text={cpuTime(entry.cpu_seconds)} />
-        <Cell width={120} align="right" text={bytes(entry.network_bytes)} />
-        <Cell
-          width={130}
-          align="right"
-          text={entry.metered_bytes ? bytes(entry.metered_bytes) : "—"}
-          muted
-        />
+        {cols().map((col) => cell(col))}
       </View>
     );
   };
@@ -119,7 +164,7 @@ export function AppHistoryPage(props: {
             overflow: "hidden",
           }}
         >
-          {RANGES.map((range) => {
+          {ranges().map((range) => {
             const active = props.range === range.id;
             return (
               <View
@@ -152,16 +197,27 @@ export function AppHistoryPage(props: {
         </View>
       </PageHeading>
       <View style={{ flex: 1, paddingLeft: 20, paddingRight: 20, paddingBottom: 16 }}>
-        <TableFrame>
-          <TableHead columns={COLUMNS} />
-          <List
-            each={rows()}
-            keyExtractor={(entry) => entry.name}
+        <TableFrame onLayout={(event) => frameWidth.set(event.bounds.size.width - 2)}>
+          <Scroll
+            horizontal
+            testID="apphistory-scroll"
             style={{ flex: 1 }}
-            empty={<Empty text={t("Nothing recorded for this range")} />}
+            contentStyle={{
+              flexDirection: "column",
+              width: tableRowWidth(layout()),
+              flexGrow: 1,
+            }}
           >
-            {(entry) => row(entry())}
-          </List>
+            <TableHead columns={layout()} controller={columnLayout} />
+            <List
+              each={rows()}
+              keyExtractor={(entry) => entry.name}
+              style={{ flex: 1 }}
+              empty={<Empty text={t("Nothing recorded for this range")} />}
+            >
+              {(entry) => row(entry(), layout)}
+            </List>
+          </Scroll>
         </TableFrame>
       </View>
     </View>

@@ -2,19 +2,22 @@
 // executable, sorted by the column the user picked, with the resource
 // columns heat-washed like Task Manager's own.
 
-import { computed, List, signal, Text, View } from "nsh";
+import { computed, List, Scroll, signal, Text, View, windowSize } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { Actions } from "rtaskmanager-native";
 import {
   Cell,
+  createColumnLayout,
   Empty,
   GLYPH,
   Icon,
   PageHeading,
   popupMenu,
   ProcIcon,
+  ROW_PADDING,
   TableFrame,
   TableHead,
+  tableRowWidth,
   ToolButton,
   type Column,
 } from "../components";
@@ -47,7 +50,7 @@ export const selectedPid = signal(0);
 
 function columns(): Column[] {
   return [
-  { key: "name", label: t("Name"), width: 0 },
+  { key: "name", label: t("Name"), width: 0, minWidth: 180, maxWidth: 320 },
   { key: "status", label: t("Status"), width: 84 },
   { key: "cpu", label: t("CPU"), width: 72, align: "right" },
   { key: "mem", label: t("Memory"), width: 92, align: "right" },
@@ -56,6 +59,10 @@ function columns(): Column[] {
   { key: "gpu", label: t("GPU"), width: 62, align: "right" },
 ];
 }
+
+/** The table viewport's inner width, measured by TableFrame. */
+const frameWidth = signal(0);
+const columnLayout = createColumnLayout("processes", columns);
 
 interface Totals {
   cpu: number;
@@ -377,6 +384,10 @@ export function ProcessesPage(props: {
   const chosen = computed(
     () => snapshot().procs.find((row) => row.pid === selectedPid()) ?? null,
   );
+  const layout = computed(() => {
+    const inner = frameWidth() || windowSize().width - 98;
+    return columnLayout.layout(Math.max(0, inner) - ROW_PADDING * 2);
+  });
 
   const setSort = (key: string) => {
     const next = key as SortKey;
@@ -387,14 +398,16 @@ export function ProcessesPage(props: {
     }
   };
 
-  const rowView = (item: RowItem) => {
+  const rowView = (item: RowItem, cols: () => Column[]) => {
     if (item.kind === "section") {
       return (
         <View
           style={{
+            width: tableRowWidth(cols()),
             height: 30,
-            paddingLeft: 12,
-            paddingRight: 12,
+            flexShrink: 0,
+            paddingLeft: ROW_PADDING,
+            paddingRight: ROW_PADDING,
             flexDirection: "row",
             alignItems: "center",
             backgroundColor: ui().subtle,
@@ -414,14 +427,135 @@ export function ProcessesPage(props: {
     const diskHeat = row
       ? heatAmount(row.disk_read + row.disk_write, largestDisk())
       : 0;
+    const cell = (col: Column) => {
+      switch (col.key) {
+        case "name":
+          return (
+            <View
+              onPress={() => pressRow(item)}
+              style={{
+                width: col.width,
+                flexShrink: 0,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                paddingLeft: item.depth * 22,
+                overflow: "hidden",
+              }}
+            >
+              {item.kind === "app" ? (
+                <Icon
+                  glyph={
+                    collapsed().includes(item.group)
+                      ? GLYPH.chevronRight
+                      : GLYPH.chevronDown
+                  }
+                  size={10}
+                  color={ui().muted}
+                />
+              ) : null}
+              <ProcIcon exe={row?.exe ?? ""} name={item.title} />
+              <Text
+                style={{
+                  fontFamily: uiFont(),
+                  fontWeight: bodyWeight(),
+                  letterSpacing: tracking(),
+                  fontSize: fs(13),
+                  color: item.kind === "app" ? ui().muted : ui().text,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                  flexShrink: 1,
+                  minWidth: 0,
+                }}
+              >
+                {item.title}
+              </Text>
+              {item.efficiency ? (
+                <Icon glyph={GLYPH.leaf} size={12} color={ui().accent} />
+              ) : null}
+              {item.count > 1 ? (
+                <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(12), color: ui().muted, flexShrink: 0 }}>
+                  {`(${item.count})`}
+                </Text>
+              ) : null}
+            </View>
+          );
+        case "status":
+          return (
+            <Cell
+              width={col.width}
+              text={item.kind === "app" ? "" : tr(row?.status ?? "")}
+              muted
+              onPress={() => pressRow(item)}
+            />
+          );
+        case "cpu":
+          return (
+            <Cell
+              width={col.width}
+              align="right"
+              text={percent(item.sum.cpu)}
+              onPress={() => pressRow(item)}
+            />
+          );
+        case "mem":
+          return (
+            <Cell
+              width={col.width}
+              align="right"
+              onPress={() => pressRow(item)}
+              text={bytes(item.sum.mem)}
+              background={
+                memHeat ? wash(ui().page, ui().heat, memHeat) : undefined
+              }
+            />
+          );
+        case "disk":
+          return (
+            <Cell
+              width={col.width}
+              align="right"
+              onPress={() => pressRow(item)}
+              text={bytes(item.sum.disk)}
+              background={
+                diskHeat ? wash(ui().page, ui().heat, diskHeat) : undefined
+              }
+            />
+          );
+        case "net":
+          return (
+            <Cell
+              width={col.width}
+              align="right"
+              onPress={() => pressRow(item)}
+              text={rate(item.sum.net)}
+              muted={!item.sum.net}
+            />
+          );
+        case "gpu":
+          return (
+            <Cell
+              width={col.width}
+              align="right"
+              onPress={() => pressRow(item)}
+              text={item.kind === "app" ? "" : percent(row?.gpu ?? 0)}
+              muted
+            />
+          );
+        default:
+          return null;
+      }
+    };
     return (
       <View
         onPress={() => pressRow(item)}
         onContextMenu={(event) => popupMenu(event, menuFor(item))}
         style={{
+          width: tableRowWidth(cols()),
           height: 34,
-          paddingLeft: 12,
-          paddingRight: 12,
+          flexShrink: 0,
+          paddingLeft: ROW_PADDING,
+          paddingRight: ROW_PADDING,
           flexDirection: "row",
           alignItems: "center",
           backgroundColor: selected
@@ -434,100 +568,7 @@ export function ProcessesPage(props: {
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >
-        <View
-          onPress={() => pressRow(item)}
-          style={{
-            flexGrow: 1,
-            flexShrink: 1,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            paddingLeft: item.depth * 22,
-          }}
-        >
-          {item.kind === "app" ? (
-            <Icon
-              glyph={
-                collapsed().includes(item.group)
-                  ? GLYPH.chevronRight
-                  : GLYPH.chevronDown
-              }
-              size={10}
-              color={ui().muted}
-            />
-          ) : null}
-          <ProcIcon exe={row?.exe ?? ""} name={item.title} />
-          <Text
-            style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
-              fontSize: fs(13),
-              color: item.kind === "app" ? ui().muted : ui().text,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-              flexShrink: 1,
-            }}
-          >
-            {item.title}
-          </Text>
-          {item.efficiency ? (
-            <Icon glyph={GLYPH.leaf} size={12} color={ui().accent} />
-          ) : null}
-          {item.count > 1 ? (
-            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(12), color: ui().muted }}>
-              {`(${item.count})`}
-            </Text>
-          ) : null}
-        </View>
-        <Cell
-          width={84}
-          text={item.kind === "app" ? "" : tr(row?.status ?? "")}
-          muted
-          onPress={() => pressRow(item)}
-        />
-        <View
-          onPress={() => pressRow(item)}
-          style={{
-            width: 72,
-            height: "100%",
-            alignItems: "flex-end",
-            justifyContent: "center",
-          }}
-        >
-          <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text }}>
-            {percent(item.sum.cpu)}
-          </Text>
-        </View>
-        <Cell
-          width={92}
-          align="right"
-          onPress={() => pressRow(item)}
-          text={bytes(item.sum.mem)}
-          background={
-            memHeat
-              ? wash(ui().page, ui().heat, memHeat)
-              : undefined
-          }
-        />
-        <Cell
-          width={88}
-          align="right"
-          onPress={() => pressRow(item)}
-          text={bytes(item.sum.disk)}
-          background={diskHeat ? wash(ui().page, ui().heat, diskHeat) : undefined}
-        />
-        <Cell
-          width={84}
-          align="right"
-          onPress={() => pressRow(item)}
-          text={rate(item.sum.net)}
-          muted={!item.sum.net}
-        />
-        <Cell
-          width={62}
-          align="right"
-          onPress={() => pressRow(item)}
-          text={item.kind === "app" ? "" : percent(row?.gpu ?? 0)}
-          muted
-        />
+        {cols().map((col) => cell(col))}
       </View>
     );
   };
@@ -553,21 +594,33 @@ export function ProcessesPage(props: {
         />
       </PageHeading>
       <View style={{ flex: 1, paddingLeft: 20, paddingRight: 20, paddingBottom: 12, gap: 12 }}>
-        <TableFrame>
-          <TableHead
-            columns={columns()}
-            sort={sortBy()}
-            descending={descending()}
-            onSort={setSort}
-          />
-          <List
-            each={rows()}
-            keyExtractor={(item) => item.key}
+        <TableFrame onLayout={(event) => frameWidth.set(event.bounds.size.width - 2)}>
+          <Scroll
+            horizontal
+            testID="processes-scroll"
             style={{ flex: 1 }}
-            empty={<Empty text={t("No processes match the search")} />}
+            contentStyle={{
+              flexDirection: "column",
+              width: tableRowWidth(layout()),
+              flexGrow: 1,
+            }}
           >
-            {(item) => rowView(item())}
-          </List>
+            <TableHead
+              columns={layout()}
+              controller={columnLayout}
+              sort={sortBy()}
+              descending={descending()}
+              onSort={setSort}
+            />
+            <List
+              each={rows()}
+              keyExtractor={(item) => item.key}
+              style={{ flex: 1 }}
+              empty={<Empty text={t("No processes match the search")} />}
+            >
+              {(item) => rowView(item(), layout)}
+            </List>
+          </Scroll>
         </TableFrame>
       </View>
     </View>

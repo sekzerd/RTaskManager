@@ -6,12 +6,11 @@ import type { MenuItem } from "nsh/desktop";
 import { Actions } from "rtaskmanager-native";
 import {
   Cell,
-  columnWidth,
+  createColumnLayout,
   Empty,
   PageHeading,
   popupMenu,
   ProcIcon,
-  resolveColumns,
   ROW_PADDING,
   TableFrame,
   TableHead,
@@ -38,6 +37,7 @@ function columns(): Column[] {
 const selected = signal("");
 /** The table viewport's inner width, measured by TableFrame. */
 const frameWidth = signal(0);
+const columnLayout = createColumnLayout("connections", columns);
 
 function processName(pid: number): string {
   return snapshot().procs.find((row) => row.pid === pid)?.name ?? "";
@@ -97,18 +97,64 @@ export function ConnectionsPage() {
   });
   const layout = computed(() => {
     const inner = frameWidth() || windowSize().width - 98;
-    return resolveColumns(columns(), Math.max(0, inner) - ROW_PADDING * 2);
+    return columnLayout.layout(Math.max(0, inner) - ROW_PADDING * 2);
   });
 
-  const row = (conn: ConnInfo, cols: Column[]) => {
+  const row = (conn: ConnInfo, cols: () => Column[]) => {
     const key = `${conn.protocol}:${conn.local}:${conn.remote}:${conn.pid}`;
     const active = selected() === key;
+    const cell = (col: Column) => {
+      switch (col.key) {
+        case "name":
+          return (
+            <View
+              style={{
+                width: col.width,
+                flexShrink: 0,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                overflow: "hidden",
+              }}
+            >
+              <ProcIcon exe={processExe(conn.pid)} name={processName(conn.pid)} />
+              <Text
+                style={{
+                  fontFamily: uiFont(),
+                  fontWeight: bodyWeight(),
+                  letterSpacing: tracking(),
+                  fontSize: fs(13),
+                  color: ui().text,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                  flexShrink: 1,
+                  minWidth: 0,
+                }}
+              >
+                {processName(conn.pid) || tr("PID %{0}", conn.pid)}
+              </Text>
+            </View>
+          );
+        case "pid":
+          return <Cell width={col.width} align="right" text={String(conn.pid)} muted />;
+        case "protocol":
+          return <Cell width={col.width} text={conn.protocol} />;
+        case "local":
+          return <Cell width={col.width} text={conn.local} muted />;
+        case "remote":
+          return <Cell width={col.width} text={conn.remote || "*"} muted />;
+        case "state":
+          return <Cell width={col.width} text={conn.state} />;
+        default:
+          return null;
+      }
+    };
     return (
       <View
         onPress={() => selected.set(key)}
         onContextMenu={(event) => popupMenu(event, menuFor(conn, openDetails))}
         style={{
-          width: tableRowWidth(cols),
+          width: tableRowWidth(cols()),
           height: 34,
           flexShrink: 0,
           flexDirection: "row",
@@ -121,38 +167,7 @@ export function ConnectionsPage() {
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >
-        <View
-          style={{
-            width: columnWidth(cols, "name"),
-            flexShrink: 0,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            overflow: "hidden",
-          }}
-        >
-          <ProcIcon exe={processExe(conn.pid)} name={processName(conn.pid)} />
-          <Text
-            style={{
-              fontFamily: uiFont(),
-              fontWeight: bodyWeight(),
-              letterSpacing: tracking(),
-              fontSize: fs(13),
-              color: ui().text,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-              flexShrink: 1,
-              minWidth: 0,
-            }}
-          >
-            {processName(conn.pid) || tr("PID %{0}", conn.pid)}
-          </Text>
-        </View>
-        <Cell width={columnWidth(cols, "pid")} align="right" text={String(conn.pid)} muted />
-        <Cell width={columnWidth(cols, "protocol")} text={conn.protocol} />
-        <Cell width={columnWidth(cols, "local")} text={conn.local} muted />
-        <Cell width={columnWidth(cols, "remote")} text={conn.remote || "*"} muted />
-        <Cell width={columnWidth(cols, "state")} text={conn.state} />
+        {cols().map((col) => cell(col))}
       </View>
     );
   };
@@ -175,14 +190,14 @@ export function ConnectionsPage() {
               flexGrow: 1,
             }}
           >
-            <TableHead columns={layout()} />
+            <TableHead columns={layout()} controller={columnLayout} />
             <List
               each={rows()}
               keyExtractor={(conn) => `${conn.protocol}:${conn.local}:${conn.remote}:${conn.pid}`}
               style={{ flex: 1 }}
               empty={<Empty text={t("No connections match the search")} />}
             >
-              {(conn) => row(conn(), layout())}
+              {(conn) => row(conn(), layout)}
             </List>
           </Scroll>
         </TableFrame>

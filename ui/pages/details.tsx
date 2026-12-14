@@ -6,7 +6,6 @@ import type { MenuItem } from "nsh/desktop";
 import { Actions } from "rtaskmanager-native";
 import {
   Cell,
-  columnWidth,
   DetailsBar,
   Empty,
   Field,
@@ -14,7 +13,7 @@ import {
   PageHeading,
   popupMenu,
   ProcIcon,
-  resolveColumns,
+  createColumnLayout,
   ROW_PADDING,
   TableFrame,
   TableHead,
@@ -64,6 +63,7 @@ const descending = signal(false);
 const selected = signal(0);
 /** The table viewport's inner width, measured by TableFrame. */
 const frameWidth = signal(0);
+const columnLayout = createColumnLayout("details", columns);
 
 function sortValue(row: ProcRow, key: SortKey): number | string {
   switch (key) {
@@ -187,17 +187,89 @@ export function DetailsPage(props: { pid: number }) {
   );
   const layout = computed(() => {
     const inner = frameWidth() || windowSize().width - 98;
-    return resolveColumns(columns(), Math.max(0, inner) - ROW_PADDING * 2);
+    return columnLayout.layout(Math.max(0, inner) - ROW_PADDING * 2);
   });
 
-  const row = (item: ProcRow, cols: Column[]) => {
+  const row = (item: ProcRow, cols: () => Column[]) => {
     const isActive = active() === item.pid;
+    const cell = (col: Column) => {
+      switch (col.key) {
+        case "name":
+          return (
+            <View
+              style={{
+                width: col.width,
+                flexShrink: 0,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 7,
+                overflow: "hidden",
+              }}
+            >
+              <ProcIcon exe={item.exe} name={item.name} />
+              <Text
+                style={{
+                  fontFamily: uiFont(),
+                  fontWeight: bodyWeight(),
+                  letterSpacing: tracking(),
+                  fontSize: fs(13),
+                  color: ui().text,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                  flexShrink: 1,
+                  minWidth: 0,
+                }}
+              >
+                {item.name}
+              </Text>
+            </View>
+          );
+        case "pid":
+          return <Cell width={col.width} align="right" text={String(item.pid)} muted />;
+        case "status":
+          return <Cell width={col.width} text={item.status} />;
+        case "user":
+          return <Cell width={col.width} text={item.user || "—"} muted />;
+        case "cpu":
+          return <Cell width={col.width} align="right" text={percent(item.cpu, 1)} />;
+        case "mem":
+          return <Cell width={col.width} align="right" text={bytes(item.mem)} />;
+        case "virt":
+          return <Cell width={col.width} align="right" text={bytes(item.virt)} muted />;
+        case "disk":
+          return (
+            <Cell
+              width={col.width}
+              align="right"
+              text={bytes(item.disk_read + item.disk_write)}
+              muted
+            />
+          );
+        case "gpu":
+          return <Cell width={col.width} align="right" text={percent(item.gpu)} muted />;
+        case "threads":
+          return <Cell width={col.width} align="right" text={String(item.threads)} muted />;
+        case "handles":
+          return <Cell width={col.width} align="right" text={String(item.handles)} muted />;
+        case "start":
+          return (
+            <Cell
+              width={col.width}
+              align="right"
+              text={startMoment(item.start_time)}
+              muted
+            />
+          );
+        default:
+          return null;
+      }
+    };
     return (
       <View
         onPress={() => selected.set(item.pid)}
         onContextMenu={(event) => popupMenu(event, menuFor(item))}
         style={{
-          width: tableRowWidth(cols),
+          width: tableRowWidth(cols()),
           height: 34,
           flexShrink: 0,
           flexDirection: "row",
@@ -210,49 +282,7 @@ export function DetailsPage(props: { pid: number }) {
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >
-        <View
-          style={{
-            width: columnWidth(cols, "name"),
-            flexShrink: 0,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 7,
-            overflow: "hidden",
-          }}
-        >
-          <ProcIcon exe={item.exe} name={item.name} />
-          <Text
-            style={{
-              fontFamily: uiFont(),
-              fontWeight: bodyWeight(),
-              letterSpacing: tracking(),
-              fontSize: fs(13),
-              color: ui().text,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-              flexShrink: 1,
-              minWidth: 0,
-            }}
-          >
-            {item.name}
-          </Text>
-        </View>
-        <Cell width={columnWidth(cols, "pid")} align="right" text={String(item.pid)} muted />
-        <Cell width={columnWidth(cols, "status")} text={item.status} />
-        <Cell width={columnWidth(cols, "user")} text={item.user || "—"} muted />
-        <Cell width={columnWidth(cols, "cpu")} align="right" text={percent(item.cpu, 1)} />
-        <Cell width={columnWidth(cols, "mem")} align="right" text={bytes(item.mem)} />
-        <Cell width={columnWidth(cols, "virt")} align="right" text={bytes(item.virt)} muted />
-        <Cell
-          width={columnWidth(cols, "disk")}
-          align="right"
-          text={bytes(item.disk_read + item.disk_write)}
-          muted
-        />
-        <Cell width={columnWidth(cols, "gpu")} align="right" text={percent(item.gpu)} muted />
-        <Cell width={columnWidth(cols, "threads")} align="right" text={String(item.threads)} muted />
-        <Cell width={columnWidth(cols, "handles")} align="right" text={String(item.handles)} muted />
-        <Cell width={columnWidth(cols, "start")} align="right" text={startMoment(item.start_time)} muted />
+        {cols().map((col) => cell(col))}
       </View>
     );
   };
@@ -284,6 +314,7 @@ export function DetailsPage(props: { pid: number }) {
           >
             <TableHead
               columns={layout()}
+              controller={columnLayout}
               sort={sortBy()}
               descending={descending()}
               onSort={(key) => {
@@ -301,7 +332,7 @@ export function DetailsPage(props: { pid: number }) {
               style={{ flex: 1 }}
               empty={<Empty text={t("No processes match the search")} />}
             >
-              {(item) => row(item(), layout())}
+              {(item) => row(item(), layout)}
             </List>
           </Scroll>
         </TableFrame>

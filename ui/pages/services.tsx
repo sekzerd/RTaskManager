@@ -7,10 +7,10 @@ import { Actions } from "rtaskmanager-native";
 import {
   Cell,
   columnWidth,
+  createColumnLayout,
   Empty,
   PageHeading,
   popupMenu,
-  resolveColumns,
   ROW_PADDING,
   TableFrame,
   TableHead,
@@ -38,6 +38,7 @@ const descending = signal(false);
 const selected = signal("");
 /** The table viewport's inner width, measured by TableFrame. */
 const frameWidth = signal(0);
+const columnLayout = createColumnLayout("services", columns);
 
 function menuFor(service: ServiceItem): MenuItem[] {
   const items: MenuItem[] = [];
@@ -104,17 +105,39 @@ export function ServicesPage() {
   const running = computed(() => services().filter((service) => service.running).length);
   const layout = computed(() => {
     const inner = frameWidth() || windowSize().width - 98;
-    return resolveColumns(columns(), Math.max(0, inner) - ROW_PADDING * 2);
+    return columnLayout.layout(Math.max(0, inner) - ROW_PADDING * 2);
   });
 
-  const row = (service: ServiceItem, cols: Column[]) => {
+  const row = (service: ServiceItem, cols: () => Column[]) => {
     const active = selected() === service.name;
+    const cell = (col: Column) => {
+      switch (col.key) {
+        case "name":
+          return <Cell width={col.width} text={service.name} strong />;
+        case "pid":
+          return <Cell width={col.width} align="right" text={String(service.pid || 0)} muted />;
+        case "description":
+          return (
+            <Cell
+              width={col.width}
+              text={service.description || service.display}
+              muted
+            />
+          );
+        case "status":
+          return <Cell width={col.width} text={service.status} />;
+        case "group":
+          return <Cell width={col.width} text={service.group || "—"} muted />;
+        default:
+          return null;
+      }
+    };
     return (
       <View
         onPress={() => selected.set(service.name)}
         onContextMenu={(event) => popupMenu(event, menuFor(service))}
         style={{
-          width: tableRowWidth(cols),
+          width: tableRowWidth(cols()),
           height: 34,
           flexShrink: 0,
           flexDirection: "row",
@@ -127,15 +150,7 @@ export function ServicesPage() {
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >
-        <Cell width={columnWidth(cols, "name")} text={service.name} strong />
-        <Cell width={columnWidth(cols, "pid")} align="right" text={String(service.pid || 0)} muted />
-        <Cell
-          width={columnWidth(cols, "description")}
-          text={service.description || service.display}
-          muted
-        />
-        <Cell width={columnWidth(cols, "status")} text={service.status} />
-        <Cell width={columnWidth(cols, "group")} text={service.group || "—"} muted />
+        {cols().map((col) => cell(col))}
       </View>
     );
   };
@@ -165,6 +180,7 @@ export function ServicesPage() {
           >
             <TableHead
               columns={layout()}
+              controller={columnLayout}
               sort={sortBy()}
               descending={descending()}
               onSort={(key) => {
@@ -181,7 +197,7 @@ export function ServicesPage() {
               style={{ flex: 1 }}
               empty={<Empty text={t("No services match the search")} />}
             >
-              {(service) => row(service(), layout())}
+              {(service) => row(service(), layout)}
             </List>
           </Scroll>
         </TableFrame>

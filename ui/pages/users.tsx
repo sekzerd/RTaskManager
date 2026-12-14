@@ -1,16 +1,19 @@
 // Users: the WTS sessions on this machine, each with the processes signed in
 // to it, and the disconnect / sign-off menu Windows shows on Users.
 
-import { Clipboard, computed, List, signal, Text, View } from "nsh";
+import { Clipboard, computed, List, Scroll, signal, Text, View, windowSize } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { Actions } from "rtaskmanager-native";
 import {
   Cell,
+  createColumnLayout,
   Empty,
   PageHeading,
   popupMenu,
+  ROW_PADDING,
   TableFrame,
   TableHead,
+  tableRowWidth,
   type Column,
 } from "../components";
 import { bytes, percent } from "../lib/format";
@@ -31,15 +34,21 @@ interface UserRow {
   own: boolean;
 }
 
-const COLUMNS: Column[] = [
-  { key: "user", label: t("User"), width: 0 },
-  { key: "id", label: t("Session"), width: 60, align: "right" },
-  { key: "status", label: t("Status"), width: 120 },
-  { key: "client", label: t("Client"), width: 0 },
-  { key: "cpu", label: t("CPU"), width: 74, align: "right" },
-  { key: "mem", label: t("Memory"), width: 92, align: "right" },
-  { key: "disk", label: t("Disk"), width: 90, align: "right" },
-];
+function columns(): Column[] {
+  return [
+    { key: "user", label: t("User"), width: 0, minWidth: 180, maxWidth: 320 },
+    { key: "id", label: t("Session"), width: 60, align: "right" },
+    { key: "status", label: t("Status"), width: 120 },
+    { key: "client", label: t("Client"), width: 0, minWidth: 140, maxWidth: 260 },
+    { key: "cpu", label: t("CPU"), width: 74, align: "right" },
+    { key: "mem", label: t("Memory"), width: 92, align: "right" },
+    { key: "disk", label: t("Disk"), width: 90, align: "right" },
+  ];
+}
+
+/** The table viewport's inner width, measured by TableFrame. */
+const frameWidth = signal(0);
+const columnLayout = createColumnLayout("users", columns);
 
 function menuFor(row: UserRow): MenuItem[] {
   return [
@@ -90,60 +99,97 @@ export function UsersPage() {
       .sort((a, b) => b.cpu - a.cpu);
   });
 
-  const row = (item: UserRow) => {
+  const layout = computed(() => {
+    const inner = frameWidth() || windowSize().width - 98;
+    return columnLayout.layout(Math.max(0, inner) - ROW_PADDING * 2);
+  });
+
+  const row = (item: UserRow, cols: () => Column[]) => {
+    const cell = (col: Column) => {
+      switch (col.key) {
+        case "user":
+          return (
+            <View
+              style={{
+                width: col.width,
+                flexShrink: 0,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                overflow: "hidden",
+              }}
+            >
+              <View
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 12,
+                  backgroundColor: ui().accent,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <Text style={{ fontFamily: uiFont(), letterSpacing: tracking(), fontSize: fs(11), color: ui().accentText, fontWeight: "600" }}>
+                  {(item.user[0] ?? "?").toUpperCase()}
+                </Text>
+              </View>
+              <View style={{ gap: 1, flexShrink: 1, minWidth: 0 }}>
+                <Text
+                  style={{
+                    fontFamily: uiFont(),
+                    fontWeight: bodyWeight(),
+                    letterSpacing: tracking(),
+                    fontSize: fs(13),
+                    color: ui().text,
+                    numberOfLines: 1,
+                    textOverflow: "ellipsis",
+                    flexShrink: 1,
+                    minWidth: 0,
+                  }}
+                >
+                  {item.user}
+                </Text>
+                <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(11), color: ui().muted, numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1, minWidth: 0 }}>
+                  {tr("%{0} processes", item.processes)}
+                </Text>
+              </View>
+            </View>
+          );
+        case "id":
+          return <Cell width={col.width} align="right" text={String(item.session)} muted />;
+        case "status":
+          return <Cell width={col.width} text={item.state} />;
+        case "client":
+          return <Cell width={col.width} text={item.client} muted />;
+        case "cpu":
+          return <Cell width={col.width} align="right" text={percent(item.cpu, 1)} />;
+        case "mem":
+          return <Cell width={col.width} align="right" text={bytes(item.mem)} />;
+        case "disk":
+          return <Cell width={col.width} align="right" text={bytes(item.disk)} muted />;
+        default:
+          return null;
+      }
+    };
     return (
       <View
         onContextMenu={(event) => popupMenu(event, menuFor(item))}
         style={{
+          width: tableRowWidth(cols()),
           height: 40,
+          flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          paddingLeft: 12,
-          paddingRight: 12,
+          paddingLeft: ROW_PADDING,
+          paddingRight: ROW_PADDING,
           backgroundColor: ui().page,
           borderBottomWidth: 1,
           borderColor: ui().border,
         }}
         hoverStyle={{ backgroundColor: ui().hover }}
       >
-        <View
-          style={{
-            flexGrow: 1,
-            flexShrink: 1,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <View
-            style={{
-              width: 24,
-              height: 24,
-              borderRadius: 12,
-              backgroundColor: ui().accent,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Text style={{ fontFamily: uiFont(), letterSpacing: tracking(), fontSize: fs(11), color: ui().accentText, fontWeight: "600" }}>
-              {(item.user[0] ?? "?").toUpperCase()}
-            </Text>
-          </View>
-          <View style={{ gap: 1 }}>
-            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text, numberOfLines: 1 }}>
-              {item.user}
-            </Text>
-            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(11), color: ui().muted }}>
-              {tr("%{0} processes", item.processes)}
-            </Text>
-          </View>
-        </View>
-        <Cell width={60} align="right" text={String(item.session)} muted />
-        <Cell width={120} text={item.state} />
-        <Cell width={0} text={item.client} muted />
-        <Cell width={74} align="right" text={percent(item.cpu, 1)} />
-        <Cell width={92} align="right" text={bytes(item.mem)} />
-        <Cell width={90} align="right" text={bytes(item.disk)} muted />
+        {cols().map((col) => cell(col))}
       </View>
     );
   };
@@ -155,16 +201,27 @@ export function UsersPage() {
         subtitle={tr("%{0} sessions", rows().length)}
       />
       <View style={{ flex: 1, paddingLeft: 20, paddingRight: 20, paddingBottom: 16 }}>
-        <TableFrame>
-          <TableHead columns={COLUMNS} />
-          <List
-            each={rows()}
-            keyExtractor={(item) => item.key}
+        <TableFrame onLayout={(event) => frameWidth.set(event.bounds.size.width - 2)}>
+          <Scroll
+            horizontal
+            testID="users-scroll"
             style={{ flex: 1 }}
-            empty={<Empty text={t("No sessions")} />}
+            contentStyle={{
+              flexDirection: "column",
+              width: tableRowWidth(layout()),
+              flexGrow: 1,
+            }}
           >
-            {(item) => row(item())}
-          </List>
+            <TableHead columns={layout()} controller={columnLayout} />
+            <List
+              each={rows()}
+              keyExtractor={(item) => item.key}
+              style={{ flex: 1 }}
+              empty={<Empty text={t("No sessions")} />}
+            >
+              {(item) => row(item(), layout)}
+            </List>
+          </Scroll>
         </TableFrame>
       </View>
     </View>

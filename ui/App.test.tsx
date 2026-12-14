@@ -311,6 +311,58 @@ test("scrolls wide tables sideways and keeps columns apart", async () => {
   expect(started.clipped).toBe(false);
 });
 
+test("moves and resizes columns by dragging, and remembers it", async () => {
+  const app = await open("./App.tsx", window);
+  await app.press("label:Services");
+
+  // Drag the PID column's edge 40 points right.
+  const pidBefore = app.layout("id:colhead-pid")!;
+  await app.drag("id:colresize-pid", { x: 40, y: 0 });
+  const pidAfter = app.layout("id:colhead-pid")!;
+  expect(Math.round(pidAfter.width)).toBe(Math.round(pidBefore.width) + 40);
+
+  // Drag the Status column left into the Description column's place.
+  const statusBefore = app.layout("id:colhead-status")!;
+  const descriptionBefore = app.layout("id:colhead-description")!;
+  const center = (box: { x: number; width: number }) => box.x + box.width / 2;
+  await app.drag("id:colhead-status", {
+    x: Math.round(center(descriptionBefore) - center(statusBefore)),
+    y: 0,
+  });
+  const statusAfter = app.layout("id:colhead-status")!;
+  const descriptionAfter = app.layout("id:colhead-description")!;
+  expect(statusAfter.x).toBeLessThan(descriptionAfter.x);
+  expect(statusAfter.x).toBeGreaterThan(pidAfter.x);
+
+  // The rows follow the new order: the first "Running" sits under Status.
+  const running = app.layout("text:Running >> nth=0")!;
+  expect(running.x).toBeGreaterThanOrEqual(statusAfter.x);
+  expect(running.x).toBeLessThanOrEqual(statusAfter.x + statusAfter.width);
+
+  // Stored order and width come back on the next start.
+  await app.wait(50);
+  const stored = app.storage()["columns:services"]!;
+  expect(stored).toContain('"pid":');
+  expect(stored).toContain('"status"');
+  const reopened = await open("./App.tsx", {
+    ...window,
+    storage: {
+      "columns:services": JSON.stringify({
+        order: ["status", "name", "pid", "description", "group"],
+        widths: { pid: 130 },
+      }),
+    },
+  });
+  await reopened.wait(100);
+  await reopened.press("label:Services");
+  await reopened.wait(100);
+  const restoredPid = reopened.layout("id:colhead-pid")!;
+  const restoredStatus = reopened.layout("id:colhead-status")!;
+  const restoredName = reopened.layout("id:colhead-name")!;
+  expect(Math.round(restoredPid.width)).toBe(130);
+  expect(restoredStatus.x).toBeLessThan(restoredName.x);
+});
+
 test("switches the language from the settings combobox", async () => {
   const app = await open("./App.tsx", window);
   await app.press("label:Settings");
