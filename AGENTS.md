@@ -229,9 +229,16 @@ root (column, flex_1, backgroundColor = palette.page)
   replace the packaged app. Signing uses the key in `keys/` — `update.pub` is in
   `nsh.json`, `update.secret` is gitignored and belongs in the `UPDATE_KEY`
   repository secret. A development run resolves `checkForUpdate()` to `null`.
-- Releasing: `nsh package ui --target windows` writes
-  `.nsh/out/RTaskManager-<version>-windows-x86_64.zip`; `nsh update-manifest`
-  turns it into `latest.json` + `.sig`, and all of them go on the release.
+- Releasing: the tag workflow stamps the version into `ui/nsh.json`, ensures
+  Inno Setup 6 is present, then `nsh package ui --target windows` writes the
+  directory, `RTaskManager.zip`, `RTaskManager.iss` and `RTaskManager-setup.exe`.
+  The release carries `RTaskManager-<version>-windows-x86_64.zip` (portable
+  copy, also the updater archive), `RTaskManager-<version>-setup.exe`,
+  `latest.json` + `latest.json.sig` from `nsh update-manifest` and a matching
+  `latest.yml`. Run `nsh update-manifest` from the repo root with `--entry ui
+  --key update.secret -o .nsh/out --base-url …`: its defaults are the current
+  directory and no nsh.json, so without them it fails to sign or writes nowhere.
+  nsh has no single-file exe: the portable build is the zip (exe + `nsh/`).
 
 ## 9. Commits
 
@@ -247,6 +254,4 @@ pushing, rebasing or deleting branches.
   totals against `Get-NetTCPConnection` byte counters on a busy machine.
 - The signature that `latest.json` carries has never been checked by a real
   release: publish one tagged build before trusting the updater.
-- `nsh package` in `.github/workflows/release.yml` (replaces the cargo build and
-  the hand-written `latest.yml`); the in-app updater then uses `nsh/updater`.
 - The About dialog links to the releases page; it does not self-update yet.

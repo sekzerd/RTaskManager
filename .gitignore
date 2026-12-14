@@ -2,6 +2,9 @@
 
 /.cargo/
 
+# `nsh package ui` run from the repo root writes its output here.
+/.nsh/
+
 # The release signing key: keep the secret out of the repository,
 # add it to the repo as the UPDATE_KEY action secret instead.
 /keys/*.secret

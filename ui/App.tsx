@@ -464,6 +464,7 @@ mount(() => (
     title={t("RTaskManager")}
     defaultSize={{ width: 920, height: 700 }}
     minSize={{ width: 780, height: 520 }}
+    defaultPosition="center"
     titleBar={{ style: "hidden", height: 52 }}
   >
     <App />

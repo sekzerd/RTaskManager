@@ -23,7 +23,10 @@
 
 ## 运行方式
 
-在 GitHub Release 页面下载最新版本，解压到任意位置，运行 `RTaskManager.exe` 即可——无需安装、无需运行库。
+在 GitHub Release 页面下载最新版本，有两种方式：
+
+- **安装版**：`RTaskManager-<version>-setup.exe`，按当前用户安装（无需管理员权限），带开始菜单快捷方式，可直接覆盖升级。
+- **免安装版**：`RTaskManager-<version>-windows-x86_64.zip`，解压到任意位置运行 `RTaskManager.exe`。`nsh` 文件夹需要与 exe 保持同级；nsh 目前不支持打包成单文件 exe。
 
 如果想自己构建，需要 Windows 10/11 (x64)、Rust stable 与 [nsh](https://nsh.dev/docs/installation) 命令行：
 

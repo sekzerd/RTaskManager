@@ -34,6 +34,28 @@ jobs:
           irm https://nsh.dev/install.ps1 | iex
           "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
+      - name: Ensure Inno Setup 6
+        shell: pwsh
+        run: |
+          function Find-Iscc {
+            $candidates = @(
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+              "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+            )
+            return $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          $iscc = Find-Iscc
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = Find-Iscc
+          }
+          if (-not $iscc) {
+            Write-Error "Inno Setup 6 (ISCC.exe) is not available"
+            exit 1
+          }
+          Write-Host "ISCC: $iscc"
+
       - name: Stamp the tag into nsh.json
         shell: pwsh
         run: |
@@ -49,54 +71,134 @@ jobs:
           $json | ConvertTo-Json -Depth 10 | Set-Content $path -Encoding utf8
           Get-Content $path
 
-      - name: Package the app
+      - name: Package the app (portable zip + setup installer)
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}"
+          $version = "${{ github.ref_name }}".TrimStart('v')
           nsh package ui --target windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path ".nsh/out/RTaskManager/RTaskManager.exe")) {
             Get-ChildItem ".nsh/out" -Recurse | Format-Table FullName
             Write-Error "nsh package produced no executable"
             exit 1
           }
-          Copy-Item ".nsh/out/RTaskManager.zip" "RTaskManager-$tag.zip" -Force
-          if (Test-Path ".nsh/out/RTaskManager-setup.exe") {
-            Copy-Item ".nsh/out/RTaskManager-setup.exe" "RTaskManager-$tag-setup.exe" -Force
-          }
-          Get-ChildItem "RTaskManager-$tag*" | Format-Table Name, Length
 
-      - name: Sign the update manifest
+          # nsh writes RTaskManager.iss and compiles it with Inno Setup when it
+          # finds ISCC.exe; compile the script ourselves when it did not.
+          if (-not (Test-Path ".nsh/out/RTaskManager-setup.exe")) {
+            $iscc = @(
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+              "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+            if (-not $iscc) {
+              Write-Error "No Inno Setup 6 (ISCC.exe) to compile .nsh/out/RTaskManager.iss"
+              exit 1
+            }
+            & $iscc ".nsh/out/RTaskManager.iss"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          if (-not (Test-Path ".nsh/out/RTaskManager-setup.exe")) {
+            Write-Error "the installer (.nsh/out/RTaskManager-setup.exe) was not produced"
+            exit 1
+          }
+
+          $archive = Get-ChildItem ".nsh/out/RTaskManager-*-windows-x86_64.zip" | Select-Object -First 1
+          if (-not $archive) {
+            Write-Error "nsh package wrote no updater archive"
+            exit 1
+          }
+          Copy-Item $archive.FullName "RTaskManager-$version-windows-x86_64.zip" -Force
+          Copy-Item ".nsh/out/RTaskManager-setup.exe" "RTaskManager-$version-setup.exe" -Force
+          Get-ChildItem "RTaskManager-$version*" | Format-Table Name, Length
+
+      - name: Write update manifests (latest.json + latest.yml)
         shell: pwsh
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $key = "${{ secrets.UPDATE_KEY }}"
-          if (-not $key) {
-            Write-Warning "UPDATE_KEY is not set: the release ships without an update manifest, so the app will not see this version."
-            exit 0
+          $version = $tag.TrimStart('v')
+          $archive = "RTaskManager-$version-windows-x86_64.zip"
+          if (-not (Test-Path $archive)) {
+            Write-Error "missing $archive"
+            exit 1
           }
-          Set-Content -Path update.secret -Value $key -NoNewline -Encoding utf8
-          $archive = Get-ChildItem ".nsh/out/*-windows-x86_64.zip" | Select-Object -First 1
-          if (-not $archive) { Write-Error "nsh package wrote no updater archive"; exit 1 }
-          nsh update-manifest $archive.FullName --key update.secret --base-url "https://github.com/${{ github.repository }}/releases/download/$tag"
+
+          # latest.yml: electron-updater style manifest describing the same zip.
+          $size = (Get-Item $archive).Length
+          $hash = (Get-FileHash $archive -Algorithm SHA512).Hash.ToLower()
+          $sha512 = [Convert]::ToBase64String([Convert]::FromHexString($hash))
+          $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+          $lines = @(
+            "version: $version",
+            "files:",
+            "  - url: $archive",
+            "    sha512: $sha512",
+            "    size: $size",
+            "path: $archive",
+            "sha512: $sha512",
+            "releaseDate: '$date'"
+          )
+          Set-Content -Path latest.yml -Value ($lines -join "`n") -Encoding utf8
+          Get-Content latest.yml
+
+          # latest.json + latest.json.sig: what nsh/updater actually reads,
+          # verifies and compares versions against.
+          if (-not $env:UPDATE_KEY) {
+            Write-Error "UPDATE_KEY secret is not set: latest.json cannot be signed, so the app would never see this release"
+            exit 1
+          }
+          Set-Content -Path update.secret -Value $env:UPDATE_KEY -NoNewline -Encoding utf8
+          $code = 0
+          try {
+            nsh update-manifest $archive --entry ui --key update.secret -o .nsh/out --base-url "https://github.com/${{ github.repository }}/releases/download/$tag"
+            $code = $LASTEXITCODE
+          } finally {
+            Remove-Item update.secret -Force -ErrorAction SilentlyContinue
+          }
+          if ($code -ne 0) { exit $code }
+          if (-not (Test-Path ".nsh/out/latest.json") -or -not (Test-Path ".nsh/out/latest.json.sig")) {
+            Write-Error "nsh update-manifest wrote no latest.json / latest.json.sig"
+            exit 1
+          }
           Copy-Item ".nsh/out/latest.json" "latest.json" -Force
           Copy-Item ".nsh/out/latest.json.sig" "latest.json.sig" -Force
-          Remove-Item update.secret -Force
+          $remote = Get-Content latest.json -Raw | ConvertFrom-Json
+          if ($remote.version -ne $version) {
+            Write-Error "latest.json version '$($remote.version)' does not match tag '$tag'"
+            exit 1
+          }
           Get-ChildItem latest.json* | Format-Table Name, Length
 
       - name: Collect the release files
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}"
-          $files = @("RTaskManager-$tag.zip")
-          if (Test-Path "RTaskManager-$tag-setup.exe") { $files += "RTaskManager-$tag-setup.exe" }
-          if (Test-Path "latest.json") { $files += "latest.json", "latest.json.sig" }
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          $files = @(
+            "RTaskManager-$version-windows-x86_64.zip",
+            "RTaskManager-$version-setup.exe",
+            "latest.json",
+            "latest.json.sig",
+            "latest.yml"
+          )
+          foreach ($file in $files) {
+            if (-not (Test-Path $file)) {
+              Write-Error "missing release asset $file"
+              exit 1
+            }
+          }
           "RELEASE_FILES=$($files -join ',')" >> $env:GITHUB_ENV
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: RTaskManager-${{ github.ref_name }}
-          path: RTaskManager-${{ github.ref_name }}*
+          path: |
+            RTaskManager-*
+            latest.json
+            latest.json.sig
+            latest.yml
           if-no-files-found: error
 
       - name: Publish GitHub release
