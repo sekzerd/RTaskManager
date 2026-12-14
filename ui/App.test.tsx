@@ -51,7 +51,7 @@ test("speaks the language it is opened in", async () => {
   expect(app.texts()).toContain("结束任务");
 });
 
-test("keeps the details bar one line tall", async () => {
+test("has no details pane under the process table", async () => {
   const app = await open("./App.tsx", window);
   let name = "";
   for (let attempt = 0; attempt < 40 && !name; attempt += 1) {
@@ -60,9 +60,21 @@ test("keeps the details bar one line tall", async () => {
   }
   expect(name).not.toBe("");
   await app.press(`text:${name} >> nth=0`);
-  const bar = app.layout("id:details-bar");
-  expect(bar).not.toBe(null);
-  expect(bar!.height).toBeLessThanOrEqual(64);
+  expect(app.layout("id:details-bar")).toBe(null);
+});
+
+test("opens the sidebar in line with the rail and closes on the page", async () => {
+  const app = await open("./App.tsx", window);
+  const rail = app.layout("id:rail-performance");
+  expect(rail).not.toBe(null);
+  await app.press("id:rail-toggle");
+  const overlay = app.layout("id:overlay-performance");
+  expect(overlay).not.toBe(null);
+  expect(overlay!.x).toBe(rail!.x);
+  expect(overlay!.y).toBe(rail!.y);
+  expect(overlay!.height).toBe(rail!.height);
+  await app.press("id:rail-backdrop");
+  expect(app.layout("id:rail-overlay")).toBe(null);
 });
 
 test("keeps the title bar clear of the window buttons", async () => {

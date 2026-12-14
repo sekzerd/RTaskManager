@@ -7,7 +7,6 @@ import type { MenuItem } from "nsh/desktop";
 import { Actions } from "rtaskmanager-native";
 import {
   Cell,
-  DetailsBar,
   Empty,
   GLYPH,
   Icon,
@@ -19,7 +18,7 @@ import {
   ToolButton,
   type Column,
 } from "../components";
-import { bytes, percent, rate, startMoment } from "../lib/format";
+import { bytes, percent, rate } from "../lib/format";
 import { act, searchQuery, snapshot } from "../lib/state";
 import { ui, wash } from "../lib/theme";
 import type { ProcRow } from "../lib/types";
@@ -550,28 +549,6 @@ export function ProcessesPage(props: {
             {(item) => rowView(item())}
           </List>
         </TableFrame>
-        {chosen() ? (
-          <DetailsBar
-            icon={<ProcIcon exe={chosen()!.exe} name={chosen()!.name} />}
-            title={chosen()!.name}
-            fields={[
-              { label: t("Status"), value: tr(chosen()!.status) },
-              { label: t("User name"), value: chosen()!.user || "—" },
-              { label: "PID", value: String(chosen()!.pid) },
-              { label: t("CPU"), value: percent(chosen()!.cpu) },
-              { label: t("Memory"), value: bytes(chosen()!.mem) },
-              { label: t("GPU"), value: percent(chosen()!.gpu) },
-              { label: t("Network"), value: `↓ ${rate(chosen()!.net_rx)} · ↑ ${rate(chosen()!.net_tx)}` },
-              { label: t("Started"), value: startMoment(chosen()!.start_time) },
-            ]}
-            action={
-              <ToolButton
-                label={t("Details")}
-                onPress={() => props.goDetails(chosen()!.pid)}
-              />
-            }
-          />
-        ) : null}
       </View>
     </View>
   );

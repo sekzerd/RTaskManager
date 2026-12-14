@@ -107,6 +107,8 @@ function Rail() {
     >
       <View
         role="button"
+        testID="rail-toggle"
+        accessibilityLabel={t("Show")}
         onPress={() => railExpanded.update((open) => !open)}
         style={{
           width: 44,
@@ -134,60 +136,88 @@ function RailOverlay() {
     { id: "details" as PageId, label: t("Details"), glyph: GLYPH.info },
     { id: "settings" as PageId, label: t("Settings"), glyph: GLYPH.settings },
   ]);
+  // The same geometry as the collapsed rail: a 40 px header, then 44 px rows
+  // with 2 px gaps and a 44 px icon column inset by 6 — so opening the flyout
+  // grows the rail to the right and no icon moves.
   return (
     <View
+      testID="rail-overlay"
       style={{
+        position: "absolute",
+        left: 0,
+        top: 52,
+        bottom: 0,
         width: 300,
-        height: "100%",
         backgroundColor: ui().shell,
         borderRightWidth: 1,
         borderColor: ui().border,
         paddingTop: 8,
-        gap: 2,
-        position: "absolute",
-        left: 0,
-        top: 0,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 8 }}>
+      <View style={{ height: 40, flexDirection: "row", alignItems: "center" }}>
         <View
           role="button"
+          accessibilityLabel={t("Close")}
           onPress={() => railExpanded.set(false)}
-          style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 6 }}
+          style={{
+            width: 44,
+            height: 40,
+            marginLeft: 6,
+            borderRadius: 6,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
           hoverStyle={{ backgroundColor: ui().hover }}
         >
           <Icon glyph={GLYPH.menu} size={18} color={ui().text} />
         </View>
-        <Text style={{ fontSize: 15, fontWeight: "600", color: ui().text }}>
+        <Text
+          style={{
+            fontSize: 13,
+            fontWeight: "600",
+            color: ui().text,
+            marginLeft: 8,
+          }}
+        >
           RTaskManager
         </Text>
       </View>
-      <Scroll style={{ flex: 1 }} contentStyle={{ paddingLeft: 6, paddingRight: 6, gap: 1 }}>
+      <Scroll style={{ flex: 1 }} contentStyle={{ paddingTop: 2, gap: 2 }}>
         {entries.map((item) => {
           return (
             <View
               role="button"
+              testID={`overlay-${item.id}`}
+              accessibilityState={{ selected: page() === item.id }}
               onPress={() => {
                 page.set(item.id);
                 railExpanded.set(false);
               }}
               style={{
-                height: 38,
-                borderRadius: 5,
+                height: 44,
+                marginLeft: 6,
+                marginRight: 6,
+                borderRadius: 6,
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 12,
-                paddingLeft: 12,
                 backgroundColor:
                   page() === item.id ? ui().subtle : "transparent",
               }}
               hoverStyle={{ backgroundColor: ui().hover }}
             >
-              <Icon
-                glyph={item.glyph}
-                size={16}
-                color={page() === item.id ? ui().railActive : ui().muted}
-              />
+              <View
+                style={{
+                  width: 44,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Icon
+                  glyph={item.glyph}
+                  size={18}
+                  color={page() === item.id ? ui().railActive : ui().muted}
+                />
+              </View>
               <Text style={{ fontSize: 13, color: ui().text }}>{item.label}</Text>
             </View>
           );
@@ -392,7 +422,22 @@ export function App() {
           )}
         </View>
       </View>
-      {railExpanded() ? <RailOverlay /> : null}
+      {railExpanded() ? (
+        <>
+          <View
+            testID="rail-backdrop"
+            onPress={() => railExpanded.set(false)}
+            style={{
+              position: "absolute",
+              left: 300,
+              top: 52,
+              right: 0,
+              bottom: 0,
+            }}
+          />
+          <RailOverlay />
+        </>
+      ) : null}
       {runTaskOpen() ? <RunTaskDialog /> : null}
       {toastText() ? <Toast text={toastText()} error={toastKind() === "error"} /> : null}
     </View>

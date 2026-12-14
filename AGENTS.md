@@ -139,6 +139,10 @@ root (column, flex_1, backgroundColor = palette.page)
 6d. **Anything taller than the window scrolls.** Settings wraps its cards in a
    `<Scroll style={{flex:1}}>`; with a plain `flex: 1` View the last card is
    clipped and unreachable.
+6f. **The rail's flyout keeps the rail's geometry**: 40 px header, 44 px rows,
+   2 px gaps, a 44 px icon column inset by 6, `top: 52` so it never covers the
+   caption buttons, plus a transparent backdrop beside it whose `onPress`
+   collapses the rail. Any other rhythm makes the icons jump when it opens.
 6e. **Layout is testable without a screenshot**: `app.layout(selector)` gives
    `{x, y, width, height, clipped}`; the suite asserts the details bar's height,
    the title bar clearing the caption buttons, and that settings scrolls.
