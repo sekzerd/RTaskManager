@@ -373,7 +373,7 @@ dependencies = [
 
 [[package]]
 name = "rtm-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "image",
@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "rtm-types"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
