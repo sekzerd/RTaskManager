@@ -597,8 +597,6 @@ export function TableHead(props: {
                   zIndex: 3,
                   backgroundColor: "transparent",
                 }}
-                hoverStyle={{ backgroundColor: ui().accent, opacity: 0.45 }}
-                activeStyle={{ backgroundColor: ui().accent, opacity: 0.7 }}
               />
             ) : null}
             {columnIndex < props.columns.length - 1 ? (
