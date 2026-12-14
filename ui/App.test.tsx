@@ -2,6 +2,7 @@
 // starts in Rust, and the rail switches pages. The viewport is a desktop
 // window's, not the phone-sized default, or the tables would clip.
 import { expect, open, test } from "nsh/test";
+import { Actions } from "rtaskmanager-native";
 
 const window = { width: 1000, height: 700, platform: "windows" as const };
 
@@ -211,12 +212,29 @@ test("applies the font settings to every page", async () => {
   // The same weight and spacing follow into a process row, not only the title
   // bar; headings such as "Processes" keep their own semibold.
   expect(app.spanStyle("text:Processes >> nth=0").fontWeight).toBe(600);
-  const name = app.texts().find((text) => /\.exe$/i.test(text)) ?? "";
+  let name = "";
+  for (let attempt = 0; attempt < 60 && !name; attempt += 1) {
+    name = app.texts().find((text) => /\.exe$/i.test(text)) ?? "";
+    if (!name) await new Promise((resolve) => setTimeout(resolve, 50));
+  }
   expect(name).not.toBe("");
   const body = app.spanStyle(`text:${name} >> nth=0`);
   expect(body.fontWeight).toBe(500);
   expect(Math.round(body.letterSpacing * 10) / 10).toBe(0.6);
   expect(String(body.fontFamily ?? "")).toContain("Georgia");
+});
+
+test("offers canonical system font names", async () => {
+  const fonts = JSON.parse(Actions.systemFonts()) as string[];
+  expect(Array.isArray(fonts)).toBe(true);
+  // DirectWrite's English family names, not GDI's localized ones.
+  expect(fonts).toContain("SimSun");
+  expect(fonts).toContain("Microsoft YaHei");
+  expect(fonts).not.toContain("宋体");
+  expect(fonts).not.toContain("微软雅黑");
+  // Icons and emoji fonts are not offered as interface fonts.
+  expect(fonts).not.toContain("Segoe Fluent Icons");
+  expect(fonts).not.toContain("Segoe MDL2 Assets");
 });
 
 test("changes the font settings from the settings page", async () => {
@@ -250,6 +268,10 @@ test("changes the font settings from the settings page", async () => {
   await app.press("text:Arial >> nth=0");
   expect(String(app.spanStyle("text:RTaskManager >> nth=0").fontFamily ?? "")).toContain("Arial");
   expect(app.storage()["settings"]).toContain('"fontFamily":"Arial"');
+  // Every control on the settings page follows the chosen family too.
+  for (const label of ["Font size", "Font weight", "Font width", "Standard", "Behavior", "Follow system"]) {
+    expect(String(app.spanStyle(`text:${label} >> nth=0`).fontFamily ?? "")).toContain("Arial");
+  }
   await app.press("label:Processes");
   const row = app.texts().find((text) => /\.exe$/i.test(text)) ?? "";
   expect(row).not.toBe("");

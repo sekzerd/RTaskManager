@@ -1,66 +1,96 @@
 //! Installed font families for the Settings picker.
+//!
+//! DirectWrite is the source rather than GDI's `EnumFontFamiliesExW`: GDI
+//! reports the family names localized to the system language (宋体, 微软雅黑,
+//! …) on a Chinese Windows, names the text engine does not match, so a font
+//! picked under such a name silently fell back to the system font. The
+//! English family names DirectWrite gives are the ones nsh resolves.
 
-use std::sync::{Arc, Mutex};
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory, IDWriteLocalizedStrings,
+};
+use windows::core::{BOOL, PCWSTR};
 
-/// Every font family Windows has installed, deduplicated and sorted by name.
-pub fn system_fonts() -> Vec<String> {
-    use windows::Win32::Foundation::LPARAM;
-    use windows::Win32::Graphics::Gdi::{
-        DEFAULT_CHARSET, EnumFontFamiliesExW, GetDC, LOGFONTW, ReleaseDC, TEXTMETRICW,
-    };
+/// Icon, symbol and emoji fonts: installed, but not for interface text.
+const SKIP: &[&str] = &[
+    "holomdl2 assets",
+    "marlett",
+    "sans serif collection",
+    "segmdl2",
+    "segoe fluent icons",
+    "segoe mdl2 assets",
+    "segoe ui emoji",
+    "segoe ui historic",
+    "segoe ui symbol",
+    "symbol",
+    "webdings",
+    "wingdings",
+];
 
-    unsafe extern "system" fn collect(
-        logfont: *const LOGFONTW,
-        _metric: *const TEXTMETRICW,
-        _font_type: u32,
-        lparam: LPARAM,
-    ) -> i32 {
-        if logfont.is_null() || lparam.0 == 0 {
-            return 1;
+fn english_name(names: &IDWriteLocalizedStrings) -> Option<String> {
+    unsafe {
+        let locale: Vec<u16> = "en-us".encode_utf16().chain(std::iter::once(0)).collect();
+        let mut index = 0u32;
+        let mut exists = BOOL(0);
+        let _ = names.FindLocaleName(PCWSTR(locale.as_ptr()), &mut index, &mut exists);
+        if !exists.as_bool() {
+            index = 0;
         }
-        unsafe {
-            let names = &*(lparam.0 as *const Mutex<Vec<String>>);
-            let face = &(*logfont).lfFaceName;
-            let len = face.iter().position(|&c| c == 0).unwrap_or(face.len());
-            if len > 0 {
-                if let Ok(raw) = String::from_utf16(&face[..len]) {
-                    // Vertical CJK faces are listed with a leading '@'; they are
-                    // the same family and cannot set horizontal text.
-                    let name = raw.trim_start_matches('@').trim().to_string();
-                    if !name.is_empty() {
-                        if let Ok(mut list) = names.lock() {
-                            if !list
-                                .iter()
-                                .any(|existing| existing.eq_ignore_ascii_case(&name))
-                            {
-                                list.push(name);
-                            }
-                        }
-                    }
-                }
+        let len = names.GetStringLength(index).ok()? as usize;
+        if len == 0 {
+            return None;
+        }
+        let mut buffer = vec![0u16; len + 1];
+        names.GetString(index, &mut buffer).ok()?;
+        Some(String::from_utf16_lossy(&buffer[..len]))
+    }
+}
+
+/// Every font family Windows has installed, by its English family name,
+/// deduplicated and sorted.
+pub fn system_fonts() -> Vec<String> {
+    let mut list = Vec::new();
+    unsafe {
+        let Ok(factory) = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) else {
+            return list;
+        };
+        let mut collection = None;
+        if factory
+            .GetSystemFontCollection(&mut collection, false)
+            .is_err()
+        {
+            return list;
+        }
+        let Some(collection) = collection else {
+            return list;
+        };
+        let count = collection.GetFontFamilyCount();
+        for index in 0..count {
+            let Ok(family) = collection.GetFontFamily(index) else {
+                continue;
+            };
+            let Ok(names) = family.GetFamilyNames() else {
+                continue;
+            };
+            let Some(name) = english_name(&names) else {
+                continue;
+            };
+            let name = name.trim().trim_start_matches('@').trim().to_string();
+            if name.is_empty() {
+                continue;
+            }
+            let lower = name.to_lowercase();
+            if SKIP.contains(&lower.as_str()) {
+                continue;
+            }
+            if !list
+                .iter()
+                .any(|existing: &String| existing.eq_ignore_ascii_case(&name))
+            {
+                list.push(name);
             }
         }
-        1
     }
-
-    let names = Arc::new(Mutex::new(Vec::<String>::new()));
-    unsafe {
-        let hdc = GetDC(None);
-        if hdc.is_invalid() {
-            return Vec::new();
-        }
-        let mut logfont = LOGFONTW::default();
-        logfont.lfCharSet = DEFAULT_CHARSET;
-        let _ = EnumFontFamiliesExW(
-            hdc,
-            &logfont,
-            Some(collect),
-            LPARAM(Arc::as_ptr(&names) as isize),
-            0,
-        );
-        ReleaseDC(None, hdc);
-    }
-    let mut list = names.lock().map(|guard| guard.clone()).unwrap_or_default();
     list.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
     list
 }
