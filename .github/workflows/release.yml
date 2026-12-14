@@ -17,6 +17,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check the update signing key
+        shell: pwsh
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+        run: |
+          if (-not $env:UPDATE_KEY) {
+            Write-Error "UPDATE_KEY secret is not set. Add the update.secret that matches updater.publicKey in ui/nsh.json under Settings -> Secrets and variables -> Actions."
+            exit 1
+          }
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -125,6 +135,11 @@ jobs:
             exit 1
           }
 
+          if (-not $env:UPDATE_KEY) {
+            Write-Error "UPDATE_KEY secret is not set: latest.json cannot be signed, so the app would never see this release"
+            exit 1
+          }
+
           # latest.yml: electron-updater style manifest describing the same zip.
           $size = (Get-Item $archive).Length
           $hash = (Get-FileHash $archive -Algorithm SHA512).Hash.ToLower()
@@ -145,10 +160,6 @@ jobs:
 
           # latest.json + latest.json.sig: what nsh/updater actually reads,
           # verifies and compares versions against.
-          if (-not $env:UPDATE_KEY) {
-            Write-Error "UPDATE_KEY secret is not set: latest.json cannot be signed, so the app would never see this release"
-            exit 1
-          }
           Set-Content -Path update.secret -Value $env:UPDATE_KEY -NoNewline -Encoding utf8
           $code = 0
           try {
