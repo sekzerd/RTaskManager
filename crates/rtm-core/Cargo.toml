@@ -1,6 +1,6 @@
 [package]
 name = "rtm-core"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2024"
 description = "System sampling and Windows control for RTaskManager; linked only into the agent"
 license = "MIT"
