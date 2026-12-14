@@ -366,5 +366,12 @@
  "Purple": "보라",
  "Pink": "분홍",
  "Orange": "주황",
- "Red": "빨강"
+ "Red": "빨강",
+ "Font": "글꼴",
+ "Font width": "글꼴 너비",
+ "Base text size (9-28); scales all text in the interface": "기본 텍스트 크기(9-28); 인터페이스의 모든 텍스트 크기를 조정합니다",
+ "Adjust the spacing between characters": "문자 사이의 간격 조정",
+ "Narrow": "좁게",
+ "Standard": "표준",
+ "Wide": "넓게"
 }

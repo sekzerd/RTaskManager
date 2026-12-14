@@ -16,7 +16,7 @@ import {
   type Column,
 } from "../components";
 import { act, searchQuery, startup } from "../lib/state";
-import { ui } from "../lib/theme";
+import { bodyWeight, fs, tracking, ui, uiFont } from "../lib/theme";
 import type { StartupItem } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
@@ -115,8 +115,8 @@ export function StartupPage() {
         >
           <ProcIcon exe={Actions.exeFromCommand(item.command)} name={item.name} />
           <Text
-            style={{
-              fontSize: 13,
+            style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
+              fontSize: fs(13),
               color: ui().text,
               numberOfLines: 1,
               textOverflow: "ellipsis",
@@ -135,7 +135,7 @@ export function StartupPage() {
             gap: 6,
           }}
         >
-          <Text style={{ fontSize: 13, color: item.enabled ? ui().text : ui().muted }}>
+          <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: item.enabled ? ui().text : ui().muted }}>
             {item.enabled ? "Enabled" : "Disabled"}
           </Text>
         </View>

@@ -20,7 +20,7 @@ import {
 } from "../components";
 import { bytes, percent, rate } from "../lib/format";
 import { act, searchQuery, snapshot } from "../lib/state";
-import { ui, wash } from "../lib/theme";
+import { bodyWeight, fs, tracking, ui, uiFont, wash } from "../lib/theme";
 import type { ProcRow } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
@@ -402,7 +402,7 @@ export function ProcessesPage(props: {
             borderColor: ui().border,
           }}
         >
-          <Text style={{ fontSize: 12, color: ui().muted, fontWeight: "600" }}>
+          <Text style={{ fontFamily: uiFont(), letterSpacing: tracking(), fontSize: fs(12), color: ui().muted, fontWeight: "600" }}>
             {item.title}
           </Text>
         </View>
@@ -458,8 +458,8 @@ export function ProcessesPage(props: {
           ) : null}
           <ProcIcon exe={row?.exe ?? ""} name={item.title} />
           <Text
-            style={{
-              fontSize: 13,
+            style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
+              fontSize: fs(13),
               color: item.kind === "app" ? ui().muted : ui().text,
               numberOfLines: 1,
               textOverflow: "ellipsis",
@@ -472,7 +472,7 @@ export function ProcessesPage(props: {
             <Icon glyph={GLYPH.leaf} size={12} color={ui().accent} />
           ) : null}
           {item.count > 1 ? (
-            <Text style={{ fontSize: 12, color: ui().muted }}>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(12), color: ui().muted }}>
               {`(${item.count})`}
             </Text>
           ) : null}
@@ -492,7 +492,7 @@ export function ProcessesPage(props: {
             justifyContent: "center",
           }}
         >
-          <Text style={{ fontSize: 13, color: ui().text }}>
+          <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text }}>
             {percent(item.sum.cpu)}
           </Text>
         </View>

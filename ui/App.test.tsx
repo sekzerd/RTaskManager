@@ -145,7 +145,7 @@ test("scrolls the settings page", async () => {
   await app.press("label:Settings");
   const before = app.layout("text:Download page of the project");
   expect(before === null || before.clipped).toBe(true);
-  await app.scroll("id:settings-scroll", 600);
+  await app.scroll("id:settings-scroll", 1400);
   const after = app.layout("text:Download page of the project");
   expect(after).not.toBe(null);
   expect(after!.clipped).toBe(false);
@@ -188,6 +188,72 @@ test("switches the theme color from the settings page", async () => {
     storage: { settings: JSON.stringify({ themeColor: "purple" }) },
   });
   expect(dark.viewStyle("id:app-mark")!.backgroundColor).toBe("#c3a6f0ff");
+});
+
+test("applies the font settings to every page", async () => {
+  const app = await open("./App.tsx", {
+    ...window,
+    storage: {
+      settings: JSON.stringify({
+        fontFamily: "Georgia",
+        fontSize: 16,
+        fontWeight: 500,
+        fontWidth: "wide",
+      }),
+    },
+  });
+  const style = app.spanStyle("text:RTaskManager >> nth=0");
+  expect(Math.round(style.fontSize * 10) / 10).toBe(14.8);
+  expect(style.fontWeight).toBe(500);
+  expect(Math.round(style.letterSpacing * 10) / 10).toBe(0.6);
+  expect(String(style.fontFamily ?? "")).toContain("Georgia");
+
+  // The same weight and spacing follow into a process row, not only the title
+  // bar; headings such as "Processes" keep their own semibold.
+  expect(app.spanStyle("text:Processes >> nth=0").fontWeight).toBe(600);
+  const name = app.texts().find((text) => /\.exe$/i.test(text)) ?? "";
+  expect(name).not.toBe("");
+  const body = app.spanStyle(`text:${name} >> nth=0`);
+  expect(body.fontWeight).toBe(500);
+  expect(Math.round(body.letterSpacing * 10) / 10).toBe(0.6);
+  expect(String(body.fontFamily ?? "")).toContain("Georgia");
+});
+
+test("changes the font settings from the settings page", async () => {
+  const app = await open("./App.tsx", window);
+  await app.press("label:Settings");
+  expect(app.texts()).toContain("Font size");
+  expect(app.texts()).toContain("Font weight");
+  expect(app.texts()).toContain("Font width");
+
+  // Font size steps 13 → 15 and scales the title bar text with it.
+  await app.press("id:font-size-up");
+  await app.press("id:font-size-up");
+  expect(app.texts()).toContain("15");
+  expect(Math.round(app.spanStyle("text:RTaskManager >> nth=0").fontSize * 10) / 10).toBe(13.8);
+  expect(app.storage()["settings"]).toContain('"fontSize":15');
+
+  // Font weight dropdown.
+  await app.press("id:font-weight-select");
+  await app.press("id:font-weight-500");
+  expect(app.spanStyle("text:RTaskManager >> nth=0").fontWeight).toBe(500);
+  expect(app.storage()["settings"]).toContain('"fontWeight":500');
+
+  // Font width segmented control.
+  await app.press("text:Wide");
+  expect(Math.round(app.spanStyle("text:RTaskManager >> nth=0").letterSpacing * 10) / 10).toBe(0.6);
+
+  // Interface font: the picker lists the installed system fonts (no search
+  // field) and the chosen family reaches the title bar and the process rows.
+  await app.press("id:font-select");
+  expect(app.layout("id:font-search")).toBe(null);
+  await app.press("text:Arial >> nth=0");
+  expect(String(app.spanStyle("text:RTaskManager >> nth=0").fontFamily ?? "")).toContain("Arial");
+  expect(app.storage()["settings"]).toContain('"fontFamily":"Arial"');
+  await app.press("label:Processes");
+  const row = app.texts().find((text) => /\.exe$/i.test(text)) ?? "";
+  expect(row).not.toBe("");
+  expect(String(app.spanStyle(`text:${row} >> nth=0`).fontFamily ?? "")).toContain("Arial");
 });
 
 test("switches the language from the settings combobox", async () => {

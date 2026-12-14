@@ -16,7 +16,25 @@ import { applyLocale, availableLanguages, languageName, t, tr, type Key } from "
 import type { PageId } from "../lib/nav";
 import { act, monitor } from "../lib/state";
 import {
+  bodyWeight,
+  clampFontSize,
+  fs,
+  tracking,
+  uiFont,
+  FONT_BASE,
+  FONT_MAX,
+  FONT_MIN,
+  FONT_WEIGHTS,
+  FONT_WIDTHS,
+  type FontWeightSetting,
+  type FontWidth,
+  isFontWeight,
+  isFontWidth,
   isThemeColor,
+  setFontFamily,
+  setFontSize,
+  setFontWeight,
+  setFontWidth,
   setThemeColor,
   THEME_COLORS,
   type ThemeColor,
@@ -27,6 +45,12 @@ import type { JSX } from "nsh";
 export interface AppSettings {
   appearance: "system" | "light" | "dark";
   themeColor: ThemeColor;
+  /** A system family name, or `""` for the app's own Segoe UI Variable. */
+  fontFamily: string;
+  /** Base body size in points, FONT_MIN..FONT_MAX. */
+  fontSize: number;
+  fontWeight: FontWeightSetting;
+  fontWidth: FontWidth;
   startPage: PageId;
   interval: number;
   replaceTaskManager: boolean;
@@ -37,6 +61,10 @@ export interface AppSettings {
 const DEFAULTS: AppSettings = {
   appearance: "system",
   themeColor: "blue",
+  fontFamily: "",
+  fontSize: FONT_BASE,
+  fontWeight: 400,
+  fontWidth: "standard",
   startPage: "processes",
   interval: 1000,
   replaceTaskManager: false,
@@ -47,6 +75,19 @@ const KEY = "settings";
 
 export const settings = signal<AppSettings>(DEFAULTS);
 
+/** Installed Windows families, read once from the native module. */
+function loadSystemFonts(): string[] {
+  try {
+    const list = JSON.parse(Actions.systemFonts()) as unknown;
+    return Array.isArray(list)
+      ? list.filter((name): name is string => typeof name === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+const SYSTEM_FONTS = loadSystemFonts();
+
 void Storage.getItem(KEY)
   .then((raw) => {
     if (!raw) return;
@@ -54,8 +95,12 @@ void Storage.getItem(KEY)
       ...DEFAULTS,
       ...(JSON.parse(raw) as Partial<AppSettings>),
     };
-    // An unknown accent from an older or edited file falls back to the default.
+    // Unknown values from an older or edited file fall back to the defaults.
     if (!isThemeColor(stored.themeColor)) stored.themeColor = DEFAULTS.themeColor;
+    if (typeof stored.fontFamily !== "string") stored.fontFamily = "";
+    stored.fontSize = clampFontSize(stored.fontSize);
+    if (!isFontWeight(stored.fontWeight)) stored.fontWeight = 400;
+    if (!isFontWidth(stored.fontWidth)) stored.fontWidth = "standard";
     settings.set(stored);
     apply();
   })
@@ -72,6 +117,10 @@ function apply() {
         : "system",
   );
   setThemeColor(current.themeColor);
+  setFontFamily(current.fontFamily);
+  setFontSize(current.fontSize);
+  setFontWeight(current.fontWeight);
+  setFontWidth(current.fontWidth);
   applyLocale(current.language);
 }
 
@@ -158,9 +207,9 @@ function Row(props: { label: string; caption?: string; children: JSX.Element }) 
       }}
     >
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ fontSize: 13, color: ui().text }}>{props.label}</Text>
+        <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text }}>{props.label}</Text>
         {props.caption ? (
-          <Text style={{ fontSize: 11, color: ui().muted, numberOfLines: 2 }}>
+          <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(11), color: ui().muted, numberOfLines: 2 }}>
             {props.caption}
           </Text>
         ) : null}
@@ -205,8 +254,8 @@ function Segmented<T extends string | number>(props: {
           }}
         >
           <Text
-            style={{
-              fontSize: 12,
+            style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
+              fontSize: fs(12),
               color: props.value === option.value ? ui().accentText : ui().text,
             }}
           >
@@ -281,8 +330,8 @@ function Button(props: {
       }}
     >
       <Text
-        style={{
-          fontSize: 12,
+        style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
+          fontSize: fs(12),
           color: props.primary ? ui().accentText : ui().text,
         }}
       >
@@ -379,18 +428,18 @@ function LanguagePicker() {
             hoverStyle={{ backgroundColor: ui().hover }}
           >
             <Text
-              style={{
+              style={{ fontFamily: uiFont(), letterSpacing: tracking(),
                 flex: 1,
-                fontSize: 12,
+                fontSize: fs(12),
                 color: active ? ui().railActive : ui().text,
-                fontWeight: active ? "600" : "400",
+                fontWeight: active ? "600" : bodyWeight(),
                 numberOfLines: 1,
               }}
             >
               {entry.title}
             </Text>
             {entry.value === "system" ? (
-              <Text style={{ fontSize: 11, color: ui().muted, numberOfLines: 1 }}>
+              <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(11), color: ui().muted, numberOfLines: 1 }}>
                 {languageName(locale())}
               </Text>
             ) : null}
@@ -425,7 +474,7 @@ function LanguagePicker() {
           hoverStyle={{ backgroundColor: ui().hover }}
         >
           <Text
-            style={{ flex: 1, fontSize: 12, color: ui().text, numberOfLines: 1 }}
+            style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), flex: 1, fontSize: fs(12), color: ui().text, numberOfLines: 1 }}
           >
             {settings().language
               ? languageName(settings().language!)
@@ -435,6 +484,260 @@ function LanguagePicker() {
         </View>
       }
     />
+  );
+}
+
+/** The installed system fonts, searchable; the first row keeps the app's own. */
+function FontPicker() {
+  const chosen = () => settings().fontFamily || "system";
+  return (
+    <Select
+      testID="font-select"
+      value={chosen()}
+      onChange={(event) =>
+        update({
+          fontFamily:
+            !event.value || event.value === "system" ? "" : event.value,
+        })
+      }
+      items={[
+        { value: "system", title: t("Follow system") },
+        ...SYSTEM_FONTS.map((family) => ({ value: family, title: family })),
+      ]}
+      renderItem={(entry) => {
+        const active = entry.value === chosen();
+        return (
+          <View
+            style={{
+              height: 32,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingLeft: 10,
+              paddingRight: 10,
+              borderRadius: 4,
+              backgroundColor: active ? ui().subtle : "transparent",
+            }}
+            hoverStyle={{ backgroundColor: ui().hover }}
+          >
+            <Text
+              style={{ letterSpacing: tracking(),
+                flex: 1,
+                fontSize: fs(12),
+                fontFamily:
+                  entry.value === "system" ? undefined : entry.title,
+                color: active ? ui().railActive : ui().text,
+                fontWeight: active ? "600" : bodyWeight(),
+                numberOfLines: 1,
+              }}
+            >
+              {entry.title}
+            </Text>
+          </View>
+        );
+      }}
+      popupStyle={{
+        backgroundColor: ui().page,
+        borderWidth: 1,
+        borderColor: ui().border,
+        borderRadius: 6,
+        paddingTop: 4,
+        paddingBottom: 4,
+        boxShadow: [{ x: 0, y: 4, blur: 14, color: "#00000033" }],
+      }}
+      listStyle={{ gap: 1 }}
+      trigger={
+        <View
+          style={{
+            width: 220,
+            height: 32,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            paddingLeft: 10,
+            paddingRight: 8,
+            borderRadius: 5,
+            borderWidth: 1,
+            borderColor: ui().border,
+            backgroundColor: ui().page,
+          }}
+          hoverStyle={{ backgroundColor: ui().hover }}
+        >
+          <Text
+            style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
+              flex: 1,
+              fontSize: fs(12),
+              color: ui().text,
+              numberOfLines: 1,
+            }}
+          >
+            {settings().fontFamily || t("Follow system")}
+          </Text>
+          <Icon glyph={GLYPH.chevronDown} size={10} color={ui().muted} />
+        </View>
+      }
+    />
+  );
+}
+
+/** The regular body weight; headings and emphasis keep their own weights. */
+function FontWeightPicker() {
+  const chosen = () => String(settings().fontWeight);
+  const current = () =>
+    FONT_WEIGHTS.find((option) => String(option.value) === chosen()) ??
+    FONT_WEIGHTS[1];
+  return (
+    <Select
+      testID="font-weight-select"
+      value={chosen()}
+      onChange={(event) => {
+        const weight = Number(event.value);
+        if (isFontWeight(weight)) update({ fontWeight: weight });
+      }}
+      items={FONT_WEIGHTS.map((option) => ({
+        value: String(option.value),
+        title: t(option.label as Key),
+      }))}
+      renderItem={(entry) => {
+        const active = entry.value === chosen();
+        return (
+          <View
+            testID={`font-weight-${entry.value}`}
+            style={{
+              height: 32,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingLeft: 10,
+              paddingRight: 10,
+              borderRadius: 4,
+              backgroundColor: active ? ui().subtle : "transparent",
+            }}
+            hoverStyle={{ backgroundColor: ui().hover }}
+          >
+            <Text
+              style={{ fontFamily: uiFont(), letterSpacing: tracking(),
+                flex: 1,
+                fontSize: fs(12),
+                color: active ? ui().railActive : ui().text,
+                fontWeight: active ? "600" : bodyWeight(),
+                numberOfLines: 1,
+              }}
+            >
+              {entry.title}
+            </Text>
+          </View>
+        );
+      }}
+      popupStyle={{
+        backgroundColor: ui().page,
+        borderWidth: 1,
+        borderColor: ui().border,
+        borderRadius: 6,
+        paddingTop: 4,
+        paddingBottom: 4,
+        boxShadow: [{ x: 0, y: 4, blur: 14, color: "#00000033" }],
+      }}
+      listStyle={{ gap: 1 }}
+      trigger={
+        <View
+          style={{
+            width: 220,
+            height: 32,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            paddingLeft: 10,
+            paddingRight: 8,
+            borderRadius: 5,
+            borderWidth: 1,
+            borderColor: ui().border,
+            backgroundColor: ui().page,
+          }}
+          hoverStyle={{ backgroundColor: ui().hover }}
+        >
+          <Text
+            style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
+              flex: 1,
+              fontSize: fs(12),
+              color: ui().text,
+              numberOfLines: 1,
+            }}
+          >
+            {t(current().label as Key)}
+          </Text>
+          <Icon glyph={GLYPH.chevronDown} size={10} color={ui().muted} />
+        </View>
+      }
+    />
+  );
+}
+
+function StepButton(props: {
+  id: string;
+  glyph: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <View
+      role="button"
+      testID={props.id}
+      accessibilityState={{ disabled: props.disabled }}
+      onPress={props.disabled ? undefined : props.onPress}
+      style={{
+        width: 26,
+        height: 26,
+        borderRadius: 4,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: props.disabled ? 0.35 : 1,
+      }}
+      hoverStyle={{ backgroundColor: ui().hover }}
+    >
+      <Icon glyph={props.glyph} size={10} color={ui().text} />
+    </View>
+  );
+}
+
+/** Base body size, 9–28: every point size in the app scales with it. */
+function FontSizeStepper() {
+  const size = () => settings().fontSize;
+  return (
+    <View
+      style={{
+        width: 140,
+        height: 32,
+        flexDirection: "row",
+        alignItems: "center",
+        paddingLeft: 10,
+        paddingRight: 3,
+        gap: 2,
+        borderRadius: 5,
+        borderWidth: 1,
+        borderColor: ui().border,
+        backgroundColor: ui().page,
+      }}
+    >
+      <Text
+        testID="font-size-value"
+        style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), flex: 1, fontSize: fs(12), color: ui().text }}
+      >
+        {String(size())}
+      </Text>
+      <StepButton
+        id="font-size-down"
+        glyph={GLYPH.chevronDown}
+        disabled={size() <= FONT_MIN}
+        onPress={() => update({ fontSize: clampFontSize(size() - 1) })}
+      />
+      <StepButton
+        id="font-size-up"
+        glyph={GLYPH.chevronUp}
+        disabled={size() >= FONT_MAX}
+        onPress={() => update({ fontSize: clampFontSize(size() + 1) })}
+      />
+    </View>
   );
 }
 
@@ -480,6 +783,39 @@ export function SettingsPage() {
             caption={t("Interface display language; follows the system by default")}
           >
             <LanguagePicker />
+          </Row>
+        </Card>
+        <Card title={t("Font")}>
+          <Row
+            label={t("Interface font")}
+            caption={t("Choose an installed system font; text without an explicit font uses it")}
+          >
+            <FontPicker />
+          </Row>
+          <Row
+            label={t("Font size")}
+            caption={t("Base text size (9-28); scales all text in the interface")}
+          >
+            <FontSizeStepper />
+          </Row>
+          <Row
+            label={t("Font weight")}
+            caption={t("Set the regular body weight; headings and emphasis keep their hierarchy")}
+          >
+            <FontWeightPicker />
+          </Row>
+          <Row
+            label={t("Font width")}
+            caption={t("Adjust the spacing between characters")}
+          >
+            <Segmented<FontWidth>
+              value={settings().fontWidth}
+              onChange={(fontWidth) => update({ fontWidth })}
+              options={FONT_WIDTHS.map((option) => ({
+                value: option.id,
+                label: t(option.label as Key),
+              }))}
+            />
           </Row>
         </Card>
         <Card title={t("Behavior")}>
@@ -587,13 +923,13 @@ export function SettingsPage() {
             />
           </Row>
           {updatePhase() === "current" ? (
-            <Text style={{ fontSize: 12, color: ui().muted }}>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(12), color: ui().muted }}>
               {tr("You are up to date (version %{0})", info.version ?? "")}
             </Text>
           ) : null}
           {updatePhase() === "available" ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <Text style={{ fontSize: 12, color: ui().text }}>
+              <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(12), color: ui().text }}>
                 {tr(
                   "A new version is available: %{0} (current %{1})",
                   updateVersion(),
@@ -609,17 +945,17 @@ export function SettingsPage() {
             </View>
           ) : null}
           {updatePhase() === "downloading" ? (
-            <Text style={{ fontSize: 12, color: ui().muted }}>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(12), color: ui().muted }}>
               {`${t("Downloading update…")} ${updateProgress()}%`}
             </Text>
           ) : null}
           {updatePhase() === "installing" ? (
-            <Text style={{ fontSize: 12, color: ui().muted }}>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(12), color: ui().muted }}>
               {t("Update installed, restarting…")}
             </Text>
           ) : null}
           {updatePhase() === "error" ? (
-            <Text style={{ fontSize: 12, color: ui().danger, numberOfLines: 3 }}>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(12), color: ui().danger, numberOfLines: 3 }}>
               {tr("Update check failed: %{0}", updateError())}
             </Text>
           ) : null}

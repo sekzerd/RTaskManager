@@ -93,6 +93,93 @@ export const THEME_COLORS: ThemeColorOption[] = [
 /** The accent the window draws with; Settings owns and persists it. */
 export const themeColor = signal<ThemeColor>("blue");
 
+/* ---------------------------------------------------------------- typography */
+
+export type FontWeightSetting = 300 | 400 | 500 | 600;
+export type FontWidth = "narrow" | "standard" | "wide";
+
+/** Base body size in points the app was designed at. */
+export const FONT_BASE = 13;
+export const FONT_MIN = 9;
+export const FONT_MAX = 28;
+
+export const FONT_WEIGHTS: { value: FontWeightSetting; label: string }[] = [
+  { value: 300, label: "Light (300)" },
+  { value: 400, label: "Regular (400)" },
+  { value: 500, label: "Medium (500)" },
+  { value: 600, label: "Semibold (600)" },
+];
+
+export const FONT_WIDTHS: { id: FontWidth; label: string; spacing: number }[] = [
+  { id: "narrow", label: "Narrow", spacing: -0.4 },
+  { id: "standard", label: "Standard", spacing: 0 },
+  { id: "wide", label: "Wide", spacing: 0.6 },
+];
+
+/** `""` follows the app's own Segoe UI Variable; otherwise a system family. */
+export const fontFamily = signal<string>("");
+/** The base body size in points (FONT_MIN..FONT_MAX); every text scales with it. */
+export const fontSize = signal<number>(FONT_BASE);
+/** The regular body weight; headings and emphasis keep their own weights. */
+export const fontWeight = signal<FontWeightSetting>(400);
+/** Letter spacing: narrow, standard or wide. */
+export const fontWidth = signal<FontWidth>("standard");
+
+export function isFontWeight(value: unknown): value is FontWeightSetting {
+  return FONT_WEIGHTS.some((option) => option.value === value);
+}
+
+export function isFontWidth(value: unknown): value is FontWidth {
+  return FONT_WIDTHS.some((option) => option.id === value);
+}
+
+export function clampFontSize(value: unknown): number {
+  const size = typeof value === "number" && Number.isFinite(value) ? value : FONT_BASE;
+  return Math.min(FONT_MAX, Math.max(FONT_MIN, Math.round(size)));
+}
+
+export function setFontFamily(family: string) {
+  fontFamily.set(family.trim());
+}
+
+export function setFontSize(size: number) {
+  fontSize.set(clampFontSize(size));
+}
+
+export function setFontWeight(weight: FontWeightSetting) {
+  fontWeight.set(isFontWeight(weight) ? weight : 400);
+}
+
+export function setFontWidth(width: FontWidth) {
+  fontWidth.set(isFontWidth(width) ? width : "standard");
+}
+
+/** The regular body weight the user chose. */
+export function bodyWeight(): FontWeightSetting {
+  return fontWeight();
+}
+
+/** A designed point size scaled by the user's font-size setting. */
+export function fs(size: number): number {
+  return Math.round((size * fontSize()) / FONT_BASE * 10) / 10;
+}
+
+/** The family every text draws in: the chosen system family, or none for the
+ * app's own Segoe UI Variable. */
+export function uiFont(): string | undefined {
+  return fontFamily() || undefined;
+}
+
+/** The family the app mark draws in, following the chosen interface font. */
+export function displayFont(): string {
+  return fontFamily() || FONT_DISPLAY;
+}
+
+/** Letter spacing in points for the current font-width setting. */
+export function tracking(): number {
+  return FONT_WIDTHS.find((option) => option.id === fontWidth())?.spacing ?? 0;
+}
+
 /** Applies a new accent to every page at once (reactive). */
 export function setThemeColor(color: ThemeColor) {
   themeColor.set(isThemeColor(color) ? color : "blue");

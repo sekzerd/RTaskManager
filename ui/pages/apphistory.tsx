@@ -17,7 +17,7 @@ import {
 } from "../components";
 import { cpuTime, bytes } from "../lib/format";
 import { act, history, searchQuery } from "../lib/state";
-import { ui } from "../lib/theme";
+import { bodyWeight, fs, tracking, ui, uiFont } from "../lib/theme";
 import type { AppEntry } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
@@ -88,7 +88,7 @@ export function AppHistoryPage(props: {
           }}
         >
           <ProcIcon exe={entry.name} name={entry.name} />
-          <Text style={{ fontSize: 13, color: ui().text, numberOfLines: 1 }}>
+          <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text, numberOfLines: 1 }}>
             {entry.name}
           </Text>
         </View>
@@ -139,8 +139,8 @@ export function AppHistoryPage(props: {
                 }}
               >
                 <Text
-                  style={{
-                    fontSize: 12,
+                  style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
+                    fontSize: fs(12),
                     color: active ? ui().accentText : ui().text,
                   }}
                 >

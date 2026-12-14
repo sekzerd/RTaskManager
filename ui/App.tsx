@@ -16,7 +16,7 @@ import {
   toastText,
 } from "./lib/state";
 import { detailsPid, openDetails, page, type PageId } from "./lib/nav";
-import { FONT_DISPLAY, ui } from "./lib/theme";
+import { bodyWeight, displayFont, fs, tracking, ui, uiFont } from "./lib/theme";
 import { AppHistoryPage } from "./pages/apphistory";
 import { ConnectionsPage } from "./pages/connections";
 import { DetailsPage } from "./pages/details";
@@ -176,9 +176,9 @@ function RailOverlay() {
           <Icon glyph={GLYPH.menu} size={18} color={ui().text} />
         </View>
         <Text
-          style={{
+          style={{ fontFamily: uiFont(), letterSpacing: tracking(),
             marginLeft: 10,
-            fontSize: 13,
+            fontSize: fs(13),
             fontWeight: "600",
             color: ui().text,
           }}
@@ -224,7 +224,7 @@ function OverlayItem(props: { id: PageId; label: string; glyph: string }) {
           color={page() === props.id ? ui().railActive : ui().muted}
         />
       </View>
-      <Text style={{ fontSize: 13, color: ui().text }}>{props.label}</Text>
+      <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text }}>{props.label}</Text>
     </View>
   );
 }
@@ -263,17 +263,17 @@ function TitleBar() {
         }}
       >
         <Text
-          style={{
-            fontSize: 10,
+          style={{ letterSpacing: tracking(),
+            fontSize: fs(10),
             fontWeight: "700",
             color: ui().accentText,
-            fontFamily: FONT_DISPLAY,
+            fontFamily: displayFont(),
           }}
         >
           RT
         </Text>
       </View>
-      <Text style={{ fontSize: 12, color: ui().text, numberOfLines: 1 }}>
+      <Text testID="app-title" style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(12), color: ui().text, numberOfLines: 1 }}>
         RTaskManager
       </Text>
       <View style={{ flex: 1 }} />
@@ -298,7 +298,15 @@ function TitleBar() {
           value={searchQuery()}
           placeholder={t("Search processes")}
           onChange={({ value }) => searchQuery.set(value)}
-          style={{ flex: 1, fontSize: 12, color: ui().text, height: 28 }}
+          style={{
+            flex: 1,
+            fontFamily: uiFont(),
+            fontSize: fs(12),
+            fontWeight: bodyWeight(),
+            letterSpacing: tracking(),
+            color: ui().text,
+            height: 28,
+          }}
         />
       </View>
       <View style={{ flex: 1 }} />
@@ -342,10 +350,10 @@ function RunTaskDialog() {
           gap: 14,
         }}
       >
-        <Text style={{ fontSize: 20, fontWeight: "600", color: ui().text }}>
+        <Text style={{ fontFamily: uiFont(), letterSpacing: tracking(), fontSize: fs(20), fontWeight: "600", color: ui().text }}>
           {t("Run new task")}
         </Text>
-        <Text style={{ fontSize: 13, color: ui().muted }}>
+        <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().muted }}>
           {t("Create a new process with the current user's privileges — a program path, arguments or a URL")}
         </Text>
         <Input
@@ -359,7 +367,10 @@ function RunTaskDialog() {
             borderWidth: 1,
             borderColor: ui().border,
             paddingLeft: 8,
-            fontSize: 13,
+            fontFamily: uiFont(),
+            fontSize: fs(13),
+            fontWeight: bodyWeight(),
+            letterSpacing: tracking(),
             color: ui().text,
           }}
         />
@@ -370,7 +381,7 @@ function RunTaskDialog() {
             style={{ height: 32, paddingLeft: 16, paddingRight: 16, borderRadius: 5, borderWidth: 1, borderColor: ui().border, alignItems: "center", justifyContent: "center" }}
             hoverStyle={{ backgroundColor: ui().hover }}
           >
-            <Text style={{ fontSize: 13, color: ui().text }}>{t("Cancel")}</Text>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text }}>{t("Cancel")}</Text>
           </View>
           <View
             role="button"
@@ -378,7 +389,7 @@ function RunTaskDialog() {
             style={{ height: 32, paddingLeft: 16, paddingRight: 16, borderRadius: 5, backgroundColor: ui().accent, alignItems: "center", justifyContent: "center" }}
             hoverStyle={{ opacity: 0.9 }}
           >
-            <Text style={{ fontSize: 13, color: ui().accentText }}>OK</Text>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().accentText }}>OK</Text>
           </View>
         </View>
       </View>

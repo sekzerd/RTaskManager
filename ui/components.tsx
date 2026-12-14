@@ -5,7 +5,7 @@ import { Menu } from "nsh/desktop";
 import { Image, Scroll, signal, Text, View } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import type { JSX } from "nsh";
-import { FONT, FONT_ICON, ui } from "./lib/theme";
+import { bodyWeight, FONT_ICON, fs, tracking, ui, uiFont } from "./lib/theme";
 import { tileColor } from "./lib/format";
 import { exeIcon } from "./lib/state";
 import type { ContextMenuEvent } from "nsh";
@@ -18,6 +18,8 @@ export function Icon(props: { glyph: string; size?: number; color?: string }) {
         fontFamily: FONT_ICON,
         fontSize: props.size ?? 16,
         lineHeight: (props.size ?? 16) * 1.15,
+        fontWeight: "normal",
+        letterSpacing: 0,
         color: props.color ?? ui().muted,
       }}
     >
@@ -45,6 +47,7 @@ export const GLYPH = {
   info: "\uE946",
   close: "\uE8BB",
   chevronDown: "\uE70D",
+  chevronUp: "\uE70E",
   chevronRight: "\uE76C",
   leaf: "\uE9CA",
   disk: "\uE958",
@@ -75,8 +78,8 @@ export function PageHeading(props: {
     >
       <View style={{ flex: 1, gap: 1 }}>
         <Text
-          style={{
-            fontSize: 22,
+          style={{ fontFamily: uiFont(), letterSpacing: tracking(),
+            fontSize: fs(22),
             fontWeight: "600",
             color: ui().text,
             numberOfLines: 1,
@@ -85,7 +88,7 @@ export function PageHeading(props: {
           {props.title}
         </Text>
         {props.subtitle ? (
-          <Text style={{ fontSize: 12, color: ui().muted, numberOfLines: 1 }}>
+          <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(12), color: ui().muted, numberOfLines: 1 }}>
             {props.subtitle}
           </Text>
         ) : null}
@@ -131,8 +134,8 @@ export function ToolButton(props: {
       ) : null}
       {props.label ? (
         <Text
-          style={{
-            fontSize: 13,
+          style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
+            fontSize: fs(13),
             color: props.primary ? ui().accentText : ui().text,
           }}
         >
@@ -186,10 +189,10 @@ export function TableHead(props: {
           hoverStyle={{ opacity: 0.75 }}
         >
           <Text
-            style={{
-              fontSize: 12,
+            style={{ fontFamily: uiFont(), letterSpacing: tracking(),
+              fontSize: fs(12),
               color: props.sort === column.key ? ui().text : ui().muted,
-              fontWeight: props.sort === column.key ? "600" : "400",
+              fontWeight: props.sort === column.key ? "600" : bodyWeight(),
               numberOfLines: 1,
             }}
           >
@@ -254,10 +257,10 @@ export function Cell(props: {
       }}
     >
       <Text
-        style={{
-          fontSize: 13,
+        style={{ fontFamily: uiFont(), letterSpacing: tracking(),
+          fontSize: fs(13),
           color: props.muted ? ui().muted : ui().text,
-          fontWeight: props.strong ? "600" : "400",
+          fontWeight: props.strong ? "600" : bodyWeight(),
           // One line, cut with "…" when the column is narrower than the text:
           // a long name never wraps and never pushes its row out of line.
           numberOfLines: 1,
@@ -287,7 +290,7 @@ export function LetterTile(props: { name: string; size?: number }) {
       }}
     >
       <Text
-        style={{ fontSize: size * 0.55, color: "#FFFFFF", fontWeight: "600" }}
+        style={{ fontFamily: uiFont(), letterSpacing: tracking(), fontSize: size * 0.55, color: "#FFFFFF", fontWeight: "600" }}
       >
         {letter}
       </Text>
@@ -331,7 +334,7 @@ export function Card(props: {
       }}
     >
       {props.title ? (
-        <Text style={{ fontSize: 13, fontWeight: "600", color: ui().text }}>
+        <Text style={{ fontFamily: uiFont(), letterSpacing: tracking(), fontSize: fs(13), fontWeight: "600", color: ui().text }}>
           {props.title}
         </Text>
       ) : null}
@@ -346,12 +349,12 @@ export function Field(props: { label: string; value: string }) {
   // a card's height.
   return (
     <View style={{ gap: 2, minWidth: 180, flexGrow: 1 }}>
-      <Text style={{ fontSize: 12, color: ui().muted, numberOfLines: 1 }}>
+      <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(12), color: ui().muted, numberOfLines: 1 }}>
         {props.label}
       </Text>
       <Text
-        style={{
-          fontSize: 13,
+        style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
+          fontSize: fs(13),
           color: ui().text,
           numberOfLines: 1,
           textOverflow: "ellipsis",
@@ -394,8 +397,8 @@ export function DetailsBar(props: {
     >
       {props.icon}
       <Text
-        style={{
-          fontSize: 13,
+        style={{ fontFamily: uiFont(), letterSpacing: tracking(),
+          fontSize: fs(13),
           fontWeight: "600",
           color: ui().text,
           numberOfLines: 1,
@@ -411,10 +414,10 @@ export function DetailsBar(props: {
       >
         {props.fields.map((field) => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-            <Text style={{ fontSize: 11, color: ui().muted, numberOfLines: 1 }}>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(11), color: ui().muted, numberOfLines: 1 }}>
               {field.label}
             </Text>
-            <Text style={{ fontSize: 12, color: ui().text, numberOfLines: 1 }}>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(12), color: ui().text, numberOfLines: 1 }}>
               {field.value}
             </Text>
           </View>
@@ -448,7 +451,7 @@ export function Empty(props: { text: string }) {
     <View
       style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8 }}
     >
-      <Text style={{ fontSize: 13, color: ui().muted }}>{props.text}</Text>
+      <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().muted }}>{props.text}</Text>
     </View>
   );
 }
@@ -496,7 +499,7 @@ export function Toast(props: { text: string; error: boolean }) {
         borderColor: props.error ? ui().danger : ui().border,
       }}
     >
-      <Text style={{ fontSize: 13, color: "#FFFFFF" }}>{props.text}</Text>
+      <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: "#FFFFFF" }}>{props.text}</Text>
     </View>
   );
 }

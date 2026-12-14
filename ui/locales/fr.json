@@ -366,5 +366,12 @@
  "Purple": "Violet",
  "Pink": "Rose",
  "Orange": "Orange",
- "Red": "Rouge"
+ "Red": "Rouge",
+ "Font": "Police",
+ "Font width": "Largeur de police",
+ "Base text size (9-28); scales all text in the interface": "Taille de texte de base (9-28) ; met à l'échelle tout le texte de l'interface",
+ "Adjust the spacing between characters": "Ajuster l'espacement entre les caractères",
+ "Narrow": "Étroite",
+ "Standard": "Standard",
+ "Wide": "Large"
 }

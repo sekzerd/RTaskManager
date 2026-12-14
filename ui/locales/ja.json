@@ -366,5 +366,12 @@
  "Purple": "紫",
  "Pink": "ピンク",
  "Orange": "オレンジ",
- "Red": "赤"
+ "Red": "赤",
+ "Font": "フォント",
+ "Font width": "フォントの幅",
+ "Base text size (9-28); scales all text in the interface": "基本テキスト サイズ (9-28)。インターフェイス内のすべてのテキストを拡大縮小します",
+ "Adjust the spacing between characters": "文字間の間隔を調整します",
+ "Narrow": "狭い",
+ "Standard": "標準",
+ "Wide": "広い"
 }

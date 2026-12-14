@@ -366,5 +366,12 @@
  "Purple": "Purple",
  "Pink": "Pink",
  "Orange": "Orange",
- "Red": "Red"
+ "Red": "Red",
+ "Font": "Font",
+ "Font width": "Font width",
+ "Base text size (9-28); scales all text in the interface": "Base text size (9-28); scales all text in the interface",
+ "Adjust the spacing between characters": "Adjust the spacing between characters",
+ "Narrow": "Narrow",
+ "Standard": "Standard",
+ "Wide": "Wide"
 }

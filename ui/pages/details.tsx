@@ -20,7 +20,7 @@ import {
 } from "../components";
 import { bytes, percent, rate, startMoment } from "../lib/format";
 import { act, searchQuery, snapshot } from "../lib/state";
-import { ui } from "../lib/theme";
+import { bodyWeight, fs, tracking, ui, uiFont } from "../lib/theme";
 import type { ProcRow } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
@@ -208,7 +208,7 @@ export function DetailsPage(props: { pid: number }) {
           }}
         >
           <ProcIcon exe={item.exe} name={item.name} />
-          <Text style={{ fontSize: 13, color: ui().text, numberOfLines: 1 }}>
+          <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text, numberOfLines: 1 }}>
             {item.name}
           </Text>
         </View>

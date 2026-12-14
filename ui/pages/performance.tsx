@@ -16,7 +16,7 @@ import {
   netSeries,
   snapshot,
 } from "../lib/state";
-import { ui } from "../lib/theme";
+import { bodyWeight, fs, tracking, ui, uiFont } from "../lib/theme";
 import type { CpuTopology, DiskInfo, NetInfo } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
@@ -210,8 +210,8 @@ function ResourceRow(props: { resource: Resource }) {
         color={selected() === props.resource ? ui().railActive : ui().muted}
       />
       <View style={{ flex: 1, gap: 1 }}>
-        <Text style={{ fontSize: 13, color: ui().text }}>{props.resource}</Text>
-        <Text style={{ fontSize: 11, color: ui().muted, numberOfLines: 1 }}>
+        <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text }}>{props.resource}</Text>
+        <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(11), color: ui().muted, numberOfLines: 1 }}>
           {percent(info().value, 1)}
         </Text>
       </View>
@@ -259,16 +259,16 @@ export function PerformancePage() {
           contentStyle={{ gap: 14, paddingBottom: 8, paddingRight: 4 }}
         >
           <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10 }}>
-            <Text style={{ fontSize: 34, fontWeight: "600", color: ui().text }}>
+            <Text style={{ fontFamily: uiFont(), letterSpacing: tracking(), fontSize: fs(34), fontWeight: "600", color: ui().text }}>
               {selected() === "Network"
                 ? `${info().value.toFixed(1)}`
                 : `${info().value.toFixed(0)}`}
             </Text>
-            <Text style={{ fontSize: 14, color: ui().muted, paddingBottom: 6 }}>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(14), color: ui().muted, paddingBottom: 6 }}>
               {info().unit}
             </Text>
             <View style={{ flex: 1 }} />
-            <Text style={{ fontSize: 12, color: ui().muted, paddingBottom: 8, numberOfLines: 1 }}>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(12), color: ui().muted, paddingBottom: 8, numberOfLines: 1 }}>
               {info().caption}
             </Text>
           </View>
@@ -297,7 +297,7 @@ export function PerformancePage() {
               gap: 8,
             }}
           >
-            <Text style={{ fontSize: 13, fontWeight: "600", color: ui().text }}>
+            <Text style={{ fontFamily: uiFont(), letterSpacing: tracking(), fontSize: fs(13), fontWeight: "600", color: ui().text }}>
               {`${tr(selected())} ${t("Utilization")}`}
             </Text>
             {selected() === "CPU" && perCore() ? (
@@ -310,10 +310,10 @@ export function PerformancePage() {
                         justifyContent: "space-between",
                       }}
                     >
-                      <Text style={{ fontSize: 10, color: ui().muted }}>
+                      <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(10), color: ui().muted }}>
                         {`CPU ${index}`}
                       </Text>
-                      <Text style={{ fontSize: 10, color: ui().text }}>
+                      <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(10), color: ui().text }}>
                         {percent(usage)}
                       </Text>
                     </View>
@@ -329,7 +329,7 @@ export function PerformancePage() {
             ) : (
               <Chart series={seriesOf(selected())} max={info().max} color={color()} />
             )}
-            <Text style={{ fontSize: 11, color: ui().muted }}>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(11), color: ui().muted }}>
               {tr("%{0} utilization % (60s)", tr(selected()))}
             </Text>
           </View>
@@ -416,23 +416,23 @@ export function PerformancePage() {
                         borderColor: ui().border,
                       }}
                     >
-                      <Text style={{ flex: 2, fontSize: 11, color: ui().muted }}>
+                      <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), flex: 2, fontSize: fs(11), color: ui().muted }}>
                         {t("Modules")}
                       </Text>
                       <Text
-                        style={{
+                        style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
                           width: 84,
-                          fontSize: 11,
+                          fontSize: fs(11),
                           color: ui().muted,
                           textAlign: "right",
                         }}
                       >
                         {t("Capacity")}
                       </Text>
-                      <Text style={{ width: 84, fontSize: 11, color: ui().muted }}>
+                      <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), width: 84, fontSize: fs(11), color: ui().muted }}>
                         {t("Speed")}
                       </Text>
-                      <Text style={{ flex: 1, fontSize: 11, color: ui().muted }}>
+                      <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), flex: 1, fontSize: fs(11), color: ui().muted }}>
                         {t("Manufacturer")}
                       </Text>
                     </View>
@@ -448,9 +448,9 @@ export function PerformancePage() {
                         }}
                       >
                         <Text
-                          style={{
+                          style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
                             flex: 2,
-                            fontSize: 12,
+                            fontSize: fs(12),
                             color: ui().text,
                             numberOfLines: 1,
                             textOverflow: "ellipsis",
@@ -459,9 +459,9 @@ export function PerformancePage() {
                           {module.locator || "—"}
                         </Text>
                         <Text
-                          style={{
+                          style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
                             width: 84,
-                            fontSize: 12,
+                            fontSize: fs(12),
                             color: ui().text,
                             textAlign: "right",
                             numberOfLines: 1,
@@ -470,9 +470,9 @@ export function PerformancePage() {
                           {bytes(module.capacity)}
                         </Text>
                         <Text
-                          style={{
+                          style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
                             width: 84,
-                            fontSize: 12,
+                            fontSize: fs(12),
                             color: ui().text,
                             numberOfLines: 1,
                           }}
@@ -480,9 +480,9 @@ export function PerformancePage() {
                           {module.speed ? `${module.speed} MT/s` : "—"}
                         </Text>
                         <Text
-                          style={{
+                          style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
                             flex: 1,
-                            fontSize: 12,
+                            fontSize: fs(12),
                             color: ui().muted,
                             numberOfLines: 1,
                             textOverflow: "ellipsis",
@@ -516,16 +516,16 @@ export function PerformancePage() {
                       borderColor: ui().border,
                     }}
                   >
-                    <Text style={{ flex: 1, fontSize: 11, color: ui().muted }}>
+                    <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), flex: 1, fontSize: fs(11), color: ui().muted }}>
                       {t("Volumes")}
                     </Text>
-                    <Text style={{ width: 90, fontSize: 11, color: ui().muted }}>
+                    <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), width: 90, fontSize: fs(11), color: ui().muted }}>
                       {t("File system")}
                     </Text>
                     <Text
-                      style={{
+                      style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(),
                         width: 190,
-                        fontSize: 11,
+                        fontSize: fs(11),
                         color: ui().muted,
                         textAlign: "right",
                       }}
@@ -555,8 +555,8 @@ export function PerformancePage() {
                           }}
                         >
                           <Text
-                            style={{
-                              fontSize: 13,
+                            style={{ fontFamily: uiFont(), letterSpacing: tracking(),
+                              fontSize: fs(13),
                               fontWeight: "600",
                               color: ui().text,
                               numberOfLines: 1,
@@ -564,11 +564,11 @@ export function PerformancePage() {
                           >
                             {`${volume.mount}${volume.label ? ` · ${volume.label}` : ""}`}
                           </Text>
-                          <Text style={{ fontSize: 11, color: ui().muted }}>
+                          <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(11), color: ui().muted }}>
                             {volume.file_system || "—"}
                           </Text>
                           <View style={{ flex: 1 }} />
-                          <Text style={{ fontSize: 11, color: ui().muted }}>
+                          <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(11), color: ui().muted }}>
                             {`${bytes(used)} / ${bytes(volume.total)} · ${percent(ratio * 100)}`}
                           </Text>
                         </View>
@@ -590,8 +590,8 @@ export function PerformancePage() {
                     return (
                       <View style={{ minWidth: 300, flexGrow: 1, gap: 4 }}>
                         <Text
-                          style={{
-                            fontSize: 13,
+                          style={{ fontFamily: uiFont(), letterSpacing: tracking(),
+                            fontSize: fs(13),
                             fontWeight: "600",
                             color: ui().text,
                             numberOfLines: 1,

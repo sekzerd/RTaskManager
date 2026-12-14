@@ -15,6 +15,7 @@ mod connections;
 mod cpu;
 mod elevate;
 mod fileinfo;
+mod fonts;
 mod gpu;
 mod icon;
 mod process;
@@ -32,6 +33,7 @@ pub use connections::list_connections;
 pub use cpu::cpu_topology;
 pub use elevate::{is_elevated, restart_elevated, set_starts_elevated, starts_elevated};
 pub use fileinfo::file_publisher;
+pub use fonts::system_fonts;
 pub use gpu::gpu_adapters;
 pub use icon::icon_rgba;
 pub use process::{

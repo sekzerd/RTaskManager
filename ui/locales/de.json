@@ -366,5 +366,12 @@
  "Purple": "Lila",
  "Pink": "Rosa",
  "Orange": "Orange",
- "Red": "Rot"
+ "Red": "Rot",
+ "Font": "Schrift",
+ "Font width": "Schriftbreite",
+ "Base text size (9-28); scales all text in the interface": "Basistextgröße (9-28); skaliert allen Text in der Oberfläche",
+ "Adjust the spacing between characters": "Den Abstand zwischen Zeichen anpassen",
+ "Narrow": "Schmal",
+ "Standard": "Standard",
+ "Wide": "Breit"
 }

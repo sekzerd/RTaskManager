@@ -15,7 +15,7 @@ import {
 } from "../components";
 import { bytes, percent } from "../lib/format";
 import { act, searchQuery, sessions, snapshot } from "../lib/state";
-import { ui } from "../lib/theme";
+import { bodyWeight, fs, tracking, ui, uiFont } from "../lib/theme";
 import { t, tr } from "../lib/i18n";
 
 interface UserRow {
@@ -125,15 +125,15 @@ export function UsersPage() {
               justifyContent: "center",
             }}
           >
-            <Text style={{ fontSize: 11, color: ui().accentText, fontWeight: "600" }}>
+            <Text style={{ fontFamily: uiFont(), letterSpacing: tracking(), fontSize: fs(11), color: ui().accentText, fontWeight: "600" }}>
               {(item.user[0] ?? "?").toUpperCase()}
             </Text>
           </View>
           <View style={{ gap: 1 }}>
-            <Text style={{ fontSize: 13, color: ui().text, numberOfLines: 1 }}>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text, numberOfLines: 1 }}>
               {item.user}
             </Text>
-            <Text style={{ fontSize: 11, color: ui().muted }}>
+            <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(11), color: ui().muted }}>
               {tr("%{0} processes", item.processes)}
             </Text>
           </View>

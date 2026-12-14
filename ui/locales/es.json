@@ -366,5 +366,12 @@
  "Purple": "Morado",
  "Pink": "Rosa",
  "Orange": "Naranja",
- "Red": "Rojo"
+ "Red": "Rojo",
+ "Font": "Fuente",
+ "Font width": "Ancho de fuente",
+ "Base text size (9-28); scales all text in the interface": "Tamaño de texto base (9-28); escala todo el texto de la interfaz",
+ "Adjust the spacing between characters": "Ajustar el espacio entre caracteres",
+ "Narrow": "Estrecho",
+ "Standard": "Estándar",
+ "Wide": "Ancho"
 }

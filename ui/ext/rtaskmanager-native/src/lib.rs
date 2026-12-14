@@ -549,6 +549,19 @@ impl Actions {
         String::from("")
     }
 
+    /// Installed font families, as a JSON array (for the Settings picker).
+    pub fn system_fonts() -> String {
+        #[cfg(windows)]
+        {
+            static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            return CACHE
+                .get_or_init(|| to_json(&sys::win::system_fonts()))
+                .clone();
+        }
+        #[cfg(not(windows))]
+        String::from("[]")
+    }
+
 }
 
 #[cfg(windows)]

@@ -16,7 +16,7 @@ import {
 } from "../components";
 import { openDetails } from "../lib/nav";
 import { act, connections, searchQuery, snapshot } from "../lib/state";
-import { ui } from "../lib/theme";
+import { bodyWeight, fs, tracking, ui, uiFont } from "../lib/theme";
 import type { ConnInfo } from "../lib/types";
 import { t, tr } from "../lib/i18n";
 
@@ -117,7 +117,7 @@ export function ConnectionsPage() {
           }}
         >
           <ProcIcon exe={processExe(conn.pid)} name={processName(conn.pid)} />
-          <Text style={{ fontSize: 13, color: ui().text, numberOfLines: 1 }}>
+          <Text style={{ fontFamily: uiFont(), fontWeight: bodyWeight(), letterSpacing: tracking(), fontSize: fs(13), color: ui().text, numberOfLines: 1 }}>
             {processName(conn.pid) || tr("PID %{0}", conn.pid)}
           </Text>
         </View>

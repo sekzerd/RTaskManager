@@ -366,5 +366,12 @@
  "Purple": "紫色",
  "Pink": "粉紅色",
  "Orange": "橘色",
- "Red": "紅色"
+ "Red": "紅色",
+ "Font": "字型",
+ "Font width": "字型寬度",
+ "Base text size (9-28); scales all text in the interface": "基礎字號（9-28），縮放介面中的所有文字",
+ "Adjust the spacing between characters": "調整字元之間的間距",
+ "Narrow": "窄",
+ "Standard": "標準",
+ "Wide": "寬"
 }
