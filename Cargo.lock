@@ -378,6 +378,7 @@ dependencies = [
  "chrono",
  "image",
  "rtm-types",
+ "serde_json",
  "sysinfo",
  "windows",
  "winreg",

@@ -5,6 +5,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/rtm-types", "crates/rtm-core"]
+# The nshm is a workspace of its own (nsh builds it in ~/.nsh/builds).
+exclude = ["ui/ext/rtaskmanager-native"]
 
 [profile.dev]
 opt-level = 1
@@ -15,7 +17,3 @@ opt-level = 2
 [profile.release]
 opt-level = 3
 lto = "thin"
-
-# The nshm is a workspace of its own (nsh builds it in ~/.nsh/builds), so this
-# one must not try to claim it.
-exclude = ["ui/ext/rtaskmanager-native"]

@@ -70,7 +70,10 @@ jobs:
         run: |
           $tag = "${{ github.ref_name }}"
           $key = "${{ secrets.UPDATE_KEY }}"
-          if (-not $key) { Write-Error "The UPDATE_KEY secret is missing"; exit 1 }
+          if (-not $key) {
+            Write-Warning "UPDATE_KEY is not set: the release ships without an update manifest, so the app will not see this version."
+            exit 0
+          }
           Set-Content -Path update.secret -Value $key -NoNewline -Encoding utf8
           $archive = Get-ChildItem ".nsh/out/*-windows-x86_64.zip" | Select-Object -First 1
           if (-not $archive) { Write-Error "nsh package wrote no updater archive"; exit 1 }
@@ -79,6 +82,15 @@ jobs:
           Copy-Item ".nsh/out/latest.json.sig" "latest.json.sig" -Force
           Remove-Item update.secret -Force
           Get-ChildItem latest.json* | Format-Table Name, Length
+
+      - name: Collect the release files
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = @("RTaskManager-$tag.zip")
+          if (Test-Path "RTaskManager-$tag-setup.exe") { $files += "RTaskManager-$tag-setup.exe" }
+          if (Test-Path "latest.json") { $files += "latest.json", "latest.json.sig" }
+          "RELEASE_FILES=$($files -join ',')" >> $env:GITHUB_ENV
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -93,8 +105,5 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: RTaskManager ${{ github.ref_name }}
           generate_release_notes: true
-          files: |
-            RTaskManager-${{ github.ref_name }}*
-            latest.json
-            latest.json.sig
+          files: ${{ env.RELEASE_FILES }}
           fail_on_unmatched_files: true

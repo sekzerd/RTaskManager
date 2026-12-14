@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check and test (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: rustfmt
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            ui/ext/rtaskmanager-native -> target
+
+      - name: Install nsh
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Format check (workspace crates)
+        run: cargo fmt --all --check
+
+      - name: Unit tests (workspace crates)
+        run: cargo test --workspace
+
+      - name: Clippy (workspace crates)
+        run: cargo clippy --workspace --all-targets
+
+      - name: nsh check (Rust nshm + TypeScript)
+        run: nsh check ui
+
+      - name: nsh test (headless UI tests)
+        run: nsh test ui
+
+  package:
+    name: Package stays buildable
+    runs-on: windows-latest
+    needs: check
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "ui/ext/rtaskmanager-native -> target"
+
+      - name: Install nsh
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Package (unsigned)
+        run: nsh package ui --target windows
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: RTaskManager-ci-${{ github.sha }}
+          path: .nsh/out/RTaskManager.zip
+          if-no-files-found: error
