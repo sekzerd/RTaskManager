@@ -276,8 +276,8 @@ root (column, flex_1, backgroundColor = palette.page)
   .nsh/out --base-url …`: its defaults are the current directory and no nsh.json,
   so without them it fails to sign or writes nowhere. nsh has no single-file exe
   of its own: the zip is the portable build (exe + `nsh/`), and the release
-  workflow packs `.nsh/out/RTaskManager` into `RTaskManager-<version>-single.exe`
-  with rSFX's GUI stub (`rsfx-gui.exe`, staticfile mode) for a one-file download.
+  workflow extracts that zip's `RTaskManager.exe` and publishes it as
+  `RTaskManager-<version>.exe` for a one-file download.
 
 ## 9. Commits
 
