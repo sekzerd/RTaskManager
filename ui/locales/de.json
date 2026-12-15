@@ -376,5 +376,8 @@
  "Standard": "Standard",
  "Wide": "Breit",
  "Zoom": "Zoom",
- "Scale the whole interface; follows the system by default": "Skaliert die gesamte Oberfläche; folgt standardmäßig dem System"
+ "Scale the whole interface; follows the system by default": "Skaliert die gesamte Oberfläche; folgt standardmäßig dem System",
+ "3D": "3D",
+ "Video Encode": "Video codieren",
+ "Video Decode": "Video decodieren"
 }

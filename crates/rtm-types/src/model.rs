@@ -104,6 +104,11 @@ pub struct Snapshot {
     pub gpu_memory: u64,
     /// GPU core temperature in Celsius; 0 when the adapter reports none.
     pub gpu_temperature: f32,
+    /// Per-engine utilisation, percent: 3D, Copy, Video Encode, Video Decode.
+    pub gpu_3d: f32,
+    pub gpu_copy: f32,
+    pub gpu_video_encode: f32,
+    pub gpu_video_decode: f32,
     pub disk_active: f32,
     pub disk_latency_ms: f32,
     pub pool_paged: u64,

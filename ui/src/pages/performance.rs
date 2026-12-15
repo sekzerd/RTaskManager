@@ -11,7 +11,9 @@ use rtm_types::{CpuTopology, DiskInfo, NetInfo, Snapshot};
 use crate::format::{bytes, cache_size, duration, mhz, percent};
 use crate::i18n::{tr, tr_args};
 use crate::state::{
-    core_series, cpu_series, disk_series, gpu_series, hardware, mem_series, net_series, snapshot,
+    core_series, cpu_series, disk_series, gpu_3d_series, gpu_copy_series, gpu_dedicated_series,
+    gpu_series, gpu_shared_series, gpu_video_decode_series, gpu_video_encode_series, hardware,
+    mem_series, net_series, snapshot,
 };
 use crate::sys;
 use crate::theme::{Ellipsis, MotionStyle, Palette, Weight, ui, ui_text};
@@ -237,6 +239,97 @@ fn chart(
     .on_layout(move |bounds: &Bounds<Points>| {
         area.set((bounds.size.width.0, bounds.size.height.0));
     })
+}
+
+/// The six GPU metric charts under the overall utilisation plot: the four
+/// engine types and the two memory pools.
+fn gpu_charts(color: impl Fn(&Palette) -> Hsla + Copy + 'static) -> impl IntoElement {
+    let dedicated_max = move || {
+        let peak = gpu_dedicated_series().into_iter().fold(0.0_f32, f32::max) as f64;
+        let total = snapshot().with(|s| s.gpu_memory) as f64;
+        total.max(peak * 1.15).max(1.0)
+    };
+    let shared_max = move || {
+        let peak = gpu_shared_series().into_iter().fold(0.0_f32, f32::max) as f64;
+        (peak * 1.15).max(1024.0 * 1024.0)
+    };
+    view()
+        .flex_row()
+        .flex_wrap()
+        .gap(px(8.0))
+        .child(gpu_chart(
+            move || tr("3D"),
+            move || format!("{:.0}%", snapshot().get().gpu_3d),
+            gpu_3d_series,
+            || 100.0,
+            color,
+        ))
+        .child(gpu_chart(
+            move || tr("Copy"),
+            move || format!("{:.0}%", snapshot().get().gpu_copy),
+            gpu_copy_series,
+            || 100.0,
+            color,
+        ))
+        .child(gpu_chart(
+            move || tr("Video Encode"),
+            move || format!("{:.0}%", snapshot().get().gpu_video_encode),
+            gpu_video_encode_series,
+            || 100.0,
+            color,
+        ))
+        .child(gpu_chart(
+            move || tr("Video Decode"),
+            move || format!("{:.0}%", snapshot().get().gpu_video_decode),
+            gpu_video_decode_series,
+            || 100.0,
+            color,
+        ))
+        .child(gpu_chart(
+            move || tr("Dedicated GPU memory"),
+            move || bytes(snapshot().get().gpu_dedicated_used),
+            gpu_dedicated_series,
+            dedicated_max,
+            color,
+        ))
+        .child(gpu_chart(
+            move || tr("Shared GPU memory"),
+            move || bytes(snapshot().get().gpu_shared_used),
+            gpu_shared_series,
+            shared_max,
+            color,
+        ))
+}
+
+fn gpu_chart(
+    title: impl IntoReactive<SharedString>,
+    value: impl Fn() -> String + 'static,
+    series: impl Fn() -> Vec<f32> + Copy + 'static,
+    max: impl Fn() -> f64 + Copy + 'static,
+    color: impl Fn(&Palette) -> Hsla + Copy + 'static,
+) -> impl IntoElement {
+    view()
+        .min_w(px(150.0))
+        .flex_grow(1.0)
+        .border_1()
+        .border_color(move || ui().border)
+        .rounded(px(6.0))
+        .p(px(8.0))
+        .gap(px(4.0))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(6.0))
+                .child(
+                    ui_text(title, 11.0, Weight::Body, |p| p.text)
+                        .ellipsis()
+                        .number_of_lines(1),
+                )
+                .child(ui_text(value, 11.0, Weight::Fixed(600), |p| p.text).number_of_lines(1)),
+        )
+        .child(chart(series, max, color, 56.0))
 }
 
 /// The short model label shown beside a resource's percentage in the list:
@@ -1097,13 +1190,16 @@ fn detail_column(res: Resource) -> AnyElement {
         .p(px(12.0))
         .gap(px(8.0))
         .child(title)
-        .child(chart_body)
-        .child(ui_text(
-            move || tr_args("%{0} utilization % (60s)", &[tr(res.key())]),
-            11.0,
-            Weight::Body,
-            |p| p.muted,
-        ));
+        .child(chart_body);
+    if res == Resource::Gpu {
+        panel = panel.child(gpu_charts(color));
+    }
+    panel = panel.child(ui_text(
+        move || tr_args("%{0} utilization % (60s)", &[tr(res.key())]),
+        11.0,
+        Weight::Body,
+        |p| p.muted,
+    ));
     if res == Resource::Cpu {
         panel = panel.on_context_menu(move |event: &ContextMenuEvent| {
             let menu = vec![

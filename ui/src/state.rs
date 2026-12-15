@@ -65,6 +65,24 @@ series!(MemSeries, mem_series, set_mem_series);
 series!(DiskSeries, disk_series, set_disk_series);
 series!(NetSeries, net_series, set_net_series);
 series!(GpuSeries, gpu_series, set_gpu_series);
+series!(Gpu3dSeries, gpu_3d_series, set_gpu_3d_series);
+series!(GpuCopySeries, gpu_copy_series, set_gpu_copy_series);
+series!(
+    GpuVideoEncodeSeries,
+    gpu_video_encode_series,
+    set_gpu_video_encode_series
+);
+series!(
+    GpuVideoDecodeSeries,
+    gpu_video_decode_series,
+    set_gpu_video_decode_series
+);
+series!(
+    GpuDedicatedSeries,
+    gpu_dedicated_series,
+    set_gpu_dedicated_series
+);
+series!(GpuSharedSeries, gpu_shared_series, set_gpu_shared_series);
 
 fn grow(mut series: Vec<f32>, value: f32) -> Vec<f32> {
     series.push(value);
@@ -194,6 +212,12 @@ fn poll_once() {
         let net_mbps = (net as f64 * 8.0 / 1_000_000.0) as f32;
         set_net_series(grow(net_series(), net_mbps));
         set_gpu_series(grow(gpu_series(), next.gpu_util));
+        set_gpu_3d_series(grow(gpu_3d_series(), next.gpu_3d));
+        set_gpu_copy_series(grow(gpu_copy_series(), next.gpu_copy));
+        set_gpu_video_encode_series(grow(gpu_video_encode_series(), next.gpu_video_encode));
+        set_gpu_video_decode_series(grow(gpu_video_decode_series(), next.gpu_video_decode));
+        set_gpu_dedicated_series(grow(gpu_dedicated_series(), next.gpu_dedicated_used as f32));
+        set_gpu_shared_series(grow(gpu_shared_series(), next.gpu_shared_used as f32));
         let previous = core_series();
         let cores: Vec<Vec<f32>> = next
             .cores

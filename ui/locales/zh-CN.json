@@ -376,5 +376,8 @@
  "Standard": "标准",
  "Wide": "宽",
  "Zoom": "缩放",
- "Scale the whole interface; follows the system by default": "缩放整个界面；默认跟随系统"
+ "Scale the whole interface; follows the system by default": "缩放整个界面；默认跟随系统",
+ "3D": "3D",
+ "Video Encode": "视频编码",
+ "Video Decode": "视频解码"
 }

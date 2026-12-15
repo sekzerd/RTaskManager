@@ -505,3 +505,20 @@ test("fills the window and keeps the settings icon at the bottom of the rail", a
   expect(Math.round(after!.y)).toBe(Math.round(settings.y));
   expect(after!.height).toBe(44);
 });
+
+test("shows GPU engine and memory charts on the performance page", async () => {
+  const app = await open(".", window);
+  await app.press("label:Performance");
+  await app.press("text:GPU >> nth=0");
+  const texts = app.texts();
+  for (const label of [
+    "3D",
+    "Copy",
+    "Video Encode",
+    "Video Decode",
+    "Dedicated GPU memory",
+    "Shared GPU memory",
+  ]) {
+    expect(texts).toContain(label);
+  }
+});

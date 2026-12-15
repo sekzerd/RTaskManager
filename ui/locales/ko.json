@@ -376,5 +376,8 @@
  "Standard": "표준",
  "Wide": "넓게",
  "Zoom": "확대/축소",
- "Scale the whole interface; follows the system by default": "전체 인터페이스 크기를 조정합니다. 기본값은 시스템 설정을 따릅니다"
+ "Scale the whole interface; follows the system by default": "전체 인터페이스 크기를 조정합니다. 기본값은 시스템 설정을 따릅니다",
+ "3D": "3D",
+ "Video Encode": "비디오 인코딩",
+ "Video Decode": "비디오 디코딩"
 }

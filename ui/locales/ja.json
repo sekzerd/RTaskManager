@@ -376,5 +376,8 @@
  "Standard": "標準",
  "Wide": "広い",
  "Zoom": "ズーム",
- "Scale the whole interface; follows the system by default": "インターフェース全体を拡大縮小します。既定ではシステムに従います"
+ "Scale the whole interface; follows the system by default": "インターフェース全体を拡大縮小します。既定ではシステムに従います",
+ "3D": "3D",
+ "Video Encode": "ビデオ エンコード",
+ "Video Decode": "ビデオ デコード"
 }

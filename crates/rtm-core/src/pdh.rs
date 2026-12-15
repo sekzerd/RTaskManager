@@ -12,6 +12,10 @@ pub struct PdhSample {
     pub gpu_by_pid: HashMap<u32, f32>,
     /// Machine-wide GPU utilisation in percent.
     pub gpu_util: f32,
+    pub gpu_3d: f32,
+    pub gpu_copy: f32,
+    pub gpu_video_encode: f32,
+    pub gpu_video_decode: f32,
     pub gpu_dedicated_used: u64,
     pub gpu_shared_used: u64,
     pub disk_active: f32,
@@ -105,6 +109,7 @@ impl PerfCounters {
         }
 
         let mut total_gpu = 0.0f32;
+        let mut engines = [0.0f32; 4];
         if let Some(counter) = self.gpu_engine {
             for (name, value) in read_array(counter) {
                 let Some(pid) = instance_pid(&name) else {
@@ -113,9 +118,16 @@ impl PerfCounters {
                 let value = value.clamp(0.0, 100.0) as f32;
                 *out.gpu_by_pid.entry(pid).or_insert(0.0) += value;
                 total_gpu += value;
+                if let Some(kind) = engine_kind(&name) {
+                    engines[kind] += value;
+                }
             }
         }
         out.gpu_util = total_gpu.clamp(0.0, 100.0);
+        out.gpu_3d = engines[0].clamp(0.0, 100.0);
+        out.gpu_copy = engines[1].clamp(0.0, 100.0);
+        out.gpu_video_encode = engines[2].clamp(0.0, 100.0);
+        out.gpu_video_decode = engines[3].clamp(0.0, 100.0);
 
         out.gpu_dedicated_used = self
             .gpu_dedicated
@@ -220,4 +232,32 @@ fn instance_pid(instance: &str) -> Option<u32> {
         .next()?
         .parse()
         .ok()
+}
+
+/// Which of the four charted GPU engines a `\GPU Engine` instance belongs to,
+/// from its `engtype_*` suffix (`3d`, `copy`, `videoencode`, `videodecode`).
+fn engine_kind(instance: &str) -> Option<usize> {
+    let kind = instance.rsplit("_engtype_").next()?;
+    match kind.to_ascii_lowercase().as_str() {
+        "3d" => Some(0),
+        "copy" => Some(1),
+        "videoencode" => Some(2),
+        "videodecode" => Some(3),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_kind_reads_the_engtype_suffix() {
+        let base = "pid_42_luid_0x0_0x1_phys_0_eng_2_engtype_";
+        assert_eq!(engine_kind(&format!("{base}3d")), Some(0));
+        assert_eq!(engine_kind(&format!("{base}Copy")), Some(1));
+        assert_eq!(engine_kind(&format!("{base}videoencode")), Some(2));
+        assert_eq!(engine_kind(&format!("{base}videoDecode")), Some(3));
+        assert_eq!(engine_kind(&format!("{base}security")), None);
+    }
 }
