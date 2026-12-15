@@ -123,7 +123,7 @@ pub fn App() -> impl IntoElement {
     window()
         .id("main")
         .title(move || tr("RTaskManager"))
-        .default_size(size(px(920.0), px(700.0)))
+        .default_size(size(px(950.0), px(700.0)))
         .default_position(WindowPosition::Center)
         .attributes(attributes)
         .content(content)
