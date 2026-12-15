@@ -52,28 +52,6 @@ jobs:
           irm https://nsh.dev/install.ps1 | iex
           "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
-      - name: Ensure Inno Setup 6
-        shell: pwsh
-        run: |
-          function Find-Iscc {
-            $candidates = @(
-              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-              "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
-              "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
-            )
-            return $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-          }
-          $iscc = Find-Iscc
-          if (-not $iscc) {
-            choco install innosetup -y --no-progress
-            $iscc = Find-Iscc
-          }
-          if (-not $iscc) {
-            Write-Error "Inno Setup 6 (ISCC.exe) is not available"
-            exit 1
-          }
-          Write-Host "ISCC: $iscc"
-
       - name: Stamp the tag into nsh.json
         shell: pwsh
         run: |
@@ -89,7 +67,7 @@ jobs:
           $json | ConvertTo-Json -Depth 10 | Set-Content $path -Encoding utf8
           Get-Content $path
 
-      - name: Package the app (portable zip + setup installer)
+      - name: Package the app (portable zip)
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}".TrimStart('v')
@@ -101,33 +79,12 @@ jobs:
             exit 1
           }
 
-          # nsh writes RTaskManager.iss and compiles it with Inno Setup when it
-          # finds ISCC.exe; compile the script ourselves when it did not.
-          if (-not (Test-Path ".nsh/out/RTaskManager-setup.exe")) {
-            $iscc = @(
-              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-              "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
-              "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
-            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-            if (-not $iscc) {
-              Write-Error "No Inno Setup 6 (ISCC.exe) to compile .nsh/out/RTaskManager.iss"
-              exit 1
-            }
-            & $iscc ".nsh/out/RTaskManager.iss"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          if (-not (Test-Path ".nsh/out/RTaskManager-setup.exe")) {
-            Write-Error "the installer (.nsh/out/RTaskManager-setup.exe) was not produced"
-            exit 1
-          }
-
           $archive = Get-ChildItem ".nsh/out/RTaskManager-*-windows-x86_64.zip" | Select-Object -First 1
           if (-not $archive) {
             Write-Error "nsh package wrote no updater archive"
             exit 1
           }
           Copy-Item $archive.FullName "RTaskManager-$version-windows-x86_64.zip" -Force
-          Copy-Item ".nsh/out/RTaskManager-setup.exe" "RTaskManager-$version-setup.exe" -Force
           Get-ChildItem "RTaskManager-$version*" | Format-Table Name, Length
 
       - name: Publish the standalone exe
@@ -220,7 +177,6 @@ jobs:
           $version = "${{ github.ref_name }}".TrimStart('v')
           $files = @(
             "RTaskManager-$version-windows-x86_64.zip",
-            "RTaskManager-$version-setup.exe",
             "RTaskManager-$version.exe",
             "latest.json",
             "latest.json.sig",

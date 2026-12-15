@@ -26,7 +26,7 @@ labelled sidebar, and the rail keeps Settings one click away.
 
 Download the latest release and pick one:
 
-- **Installer** — `RTaskManager-<version>-setup.exe`: per-user install (no administrator rights), Start-menu shortcut and in-place upgrades.
+- **Standalone** — `RTaskManager-<version>.exe`: the app executable on its own, the same file that sits in the portable zip.
 - **Portable** — `RTaskManager-<version>-windows-x86_64.zip`: unpack it anywhere and start `RTaskManager.exe`, keeping the bundled folder next to the executable.
 
 To build it yourself you need Windows 10/11 (x64) and Rust stable; the build
