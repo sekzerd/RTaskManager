@@ -114,8 +114,7 @@ fn nvapi() -> Option<&'static NvApi> {
                 let entry = query(id);
                 (!entry.is_null()).then_some(entry)
             };
-            let initialize: NvInitialize =
-                std::mem::transmute(lookup(ID_NVAPI_INITIALIZE)?);
+            let initialize: NvInitialize = std::mem::transmute(lookup(ID_NVAPI_INITIALIZE)?);
             let enum_gpus: NvEnumPhysicalGpus =
                 std::mem::transmute(lookup(ID_NVAPI_ENUM_PHYSICAL_GPUS)?);
             let get_thermal: NvGetThermalSettings =

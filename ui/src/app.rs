@@ -92,7 +92,9 @@ pub fn App() -> impl IntoElement {
                     .w(move || {
                         let zoom = settings::zoom_scale();
                         let (width, _) = viewport.get();
-                        let width = if width > 0.0 { width } else {
+                        let width = if width > 0.0 {
+                            width
+                        } else {
                             nsh_core::prelude::window().width.0
                         };
                         px((width / zoom).max(1.0))
@@ -108,7 +110,7 @@ pub fn App() -> impl IntoElement {
                         px((height / zoom).max(1.0))
                     })
                     .origin_top_left()
-                    .scale(move || settings::zoom_scale())
+                    .scale(settings::zoom_scale)
                     .child(children),
             )
     };
