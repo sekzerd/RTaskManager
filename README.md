@@ -2,11 +2,9 @@
 
 [English](README.md) · [中文](README-zh.md)
 
-A modern Windows 11–style Task Manager that shows what your PC is doing right
-now — every app and background process, CPU / memory / disk / network / GPU use,
-startup entries, services, users and connections — in one native window.
+A Windows 11–style Task Manager implemented entirely in Rust, with support for apps and background processes, CPU / memory / disk / network / GPU usage, startup apps, Windows services and network connections.
 
-## What you get
+## Features
 
 - **Processes** — apps and background processes in separate sections, grouped per executable with `(N)` counts, efficiency-mode markers, memory/disk heat, real application icons and GPU usage; sortable columns, right-click menus and “End task”.
 - **Performance** — CPU, memory, disk, network and GPU views with a live 60-second chart and a details card (cores, commit, pools, disk latency, adapter and driver).
@@ -19,23 +17,29 @@ startup entries, services, users and connections — in one native window.
 - **Network per process** — received / sent throughput per process, from the kernel's ETW provider (needs administrator rights; the Settings page offers to restart elevated).
 - **Settings** — theme, language (English, German, Spanish, French, Japanese, Korean, Chinese), start page and refresh rate, administrator rights with a single restart or an always-elevated logon task, and a self-updater that replaces the app with the next release.
 
-A search box in the title bar filters every table, the hamburger opens the
-labelled sidebar, and the rail keeps Settings one click away.
+A search box in the title bar filters every table, the hamburger button opens the labelled sidebar, and Settings is always one click away on the rail.
 
 ## Running it
 
-Download the latest release:
+Download the latest version from the GitHub Release page:
 
-- **Standalone** — `RTaskManager-<version>.exe`: one UPX-compressed executable; there is no zip or installer.
+- **Standalone** — `RTaskManager-<version>.exe`, a single executable; no zip or installer.
 
-To build it yourself you need Windows 10/11 (x64) and Rust stable; the build
-commands live in [AGENTS.md](AGENTS.md).
+## How to build
 
-## Status
+Requires Windows 10/11 (x64), Rust stable and [nsh](https://nsh.dev):
 
-Startup impact reads the boot log (`Diagnostics-Performance`) and per-process
-network the kernel's ETW provider; both need administrator rights, and the
-Settings page says so when the app runs standard. Releases are signed for the
-built-in updater — publish one tagged build before relying on it.
+```powershell
+# Install nsh
+irm https://nsh.dev/install.ps1 | iex
 
-Architecture, build details and the traps live in [AGENTS.md](AGENTS.md).
+# Check, test, run
+nsh check ui
+nsh test ui
+nsh run ui
+
+# Package a release (writes .nsh/out/RTaskManager/RTaskManager.exe)
+nsh package ui --target windows
+```
+
+The release workflow copies `.nsh/out/RTaskManager/RTaskManager.exe` to `RTaskManager-<version>.exe` and compresses it with UPX. See [AGENTS.md](AGENTS.md) for more build details.

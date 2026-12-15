@@ -2,9 +2,9 @@
 
 [English](README.md) · [中文](README-zh.md)
 
-一款 Windows 11 风格的任务管理器：它把你电脑此刻正在做的事情清楚地摆出来——每个应用与后台进程、CPU / 内存 / 磁盘 / 网络 / GPU 占用、开机启动项、Windows 服务与网络连接，全部在一个原生窗口里完成。
+Windows 11 风格的任务管理器, 全部由Rust实现，支持应用与后台进程、CPU / 内存 / 磁盘 / 网络 / GPU 占用、开机启动项、Windows 服务与网络连接操作。
 
-## 你能用到什么
+## 功能
 
 - **进程**：应用与后台进程分区显示，按可执行文件分组并标注 `(N)`，支持效率模式标识、内存/磁盘热力着色、真实应用图标、GPU 占用，可按列排序、右键菜单与“结束任务”。
 - **性能**：CPU / 内存 / 磁盘 / 网络 / GPU 五个资源视图，实时 60 秒折线图与详情卡（核心数、提交量、内存池、磁盘响应时间、显卡与驱动）。
@@ -23,12 +23,23 @@
 
 在 GitHub Release 页面下载最新版本：
 
-- **单文件版**：`RTaskManager-<version>.exe`，单个 UPX 压缩后的可执行文件，不提供 zip 或安装包。
+- **单文件版**：`RTaskManager-<version>.exe`，单个可执行文件，不提供 zip 或安装包。
 
-如果想自己构建，需要 Windows 10/11 (x64) 与 Rust stable，构建命令见 [AGENTS.md](AGENTS.md)。
+## 编译
 
-## 当前状态
+需要 Windows 10/11 (x64)、Rust stable 与 [nsh](https://nsh.dev)：
 
-启动影响读取开机诊断日志（`Diagnostics-Performance`），逐进程网络读取内核 ETW 提供程序，两者都需要管理员权限——以标准权限运行时设置页会说明原因。发布版本会为内置更新器签名，在依赖它之前请先发一个有 tag 的正式版本。
+```powershell
+# 安装 nsh
+irm https://nsh.dev/install.ps1 | iex
 
-内部结构、构建细节与踩过的坑见 [AGENTS.md](AGENTS.md)。
+# 检查、测试、运行
+nsh check ui
+nsh test ui
+nsh run ui
+
+# 打包发布（生成 .nsh/out/RTaskManager/RTaskManager.exe）
+nsh package ui --target windows
+```
+
+发布流程会把 `.nsh/out/RTaskManager/RTaskManager.exe` 复制为 `RTaskManager-<version>.exe` 并用 UPX 压缩。更多构建细节见 [AGENTS.md](AGENTS.md)。
