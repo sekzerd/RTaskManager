@@ -272,8 +272,9 @@ root (column, flex_1, backgroundColor = palette.page)
 - Releasing: the tag workflow stamps the version into `ui/nsh.json`, then
   `nsh package ui --target windows` builds the app. The workflow copies
   `.nsh/out/RTaskManager/RTaskManager.exe` to `RTaskManager-v<version>.exe` and
-  publishes that as the only release asset, uncompressed (the size profile in
-  `.cargo/config.toml` keeps it small enough without UPX). No zip, installer,
+  publishes that as the release asset, uncompressed (the size profile in
+  `.cargo/config.toml` keeps it small enough without UPX), alongside the legacy
+  `RTaskManager-<version>.exe` name builds up to 0.3.3 look for. No zip, installer,
   `latest.json`, `latest.yml` or signature is produced: update checks read the
   GitHub `releases/latest` API and download only the standalone
   `RTaskManager-v<version>.exe`.

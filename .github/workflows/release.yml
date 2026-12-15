@@ -79,12 +79,19 @@ jobs:
 
           Get-Item $single | Format-Table Name, Length
 
+          # Builds up to 0.3.3 look for the name without the leading v; keep
+          # publishing that alias so their auto-update still finds the file.
+          $legacy = "RTaskManager-$($tag.TrimStart('v')).exe"
+          Copy-Item $single $legacy -Force
+          Get-Item $legacy | Format-Table Name, Length
+
       - name: Collect the release files
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
           $files = @(
-            "RTaskManager-$tag.exe"
+            "RTaskManager-$tag.exe",
+            "RTaskManager-$($tag.TrimStart('v')).exe"
           )
           foreach ($file in $files) {
             if (-not (Test-Path $file)) {
