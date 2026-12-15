@@ -1,12 +1,12 @@
-# The Rust half of RTaskManager. The app itself is the nsh project in `ui/`
-# (TSX for the interface, `ui/ext/rtaskmanager-native` for the system access);
-# these two crates hold the data it renders, and `nsh` builds them through the
-# nshm's path dependency. See AGENTS.md.
+# The crates the app is built from. RTaskManager itself is the Rust nsh app
+# in `ui/` (its window, pages and system access all live in `ui/src`); these
+# two crates hold the data model (`rtm-types`) and the Windows sampler and
+# actions (`rtm-core`) the app depends on by path. See AGENTS.md.
 [workspace]
 resolver = "3"
 members = ["crates/rtm-types", "crates/rtm-core"]
-# The nshm is a workspace of its own (nsh builds it in ~/.nsh/builds).
-exclude = ["ui/ext/rtaskmanager-native"]
+# The nsh app crate is a workspace of its own (nsh builds it in ui/.nsh).
+exclude = ["ui"]
 
 [profile.dev]
 opt-level = 1

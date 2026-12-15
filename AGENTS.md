@@ -9,37 +9,46 @@ Read §2 and §5 before touching code.
 A Windows 11–style Task Manager: every process, CPU / memory / disk / network /
 GPU use, startup entries, services, users and connections in one native window.
 
-It is a [Native Shell](https://nsh.dev) app: the window, layout and interaction
-are **TSX** running on nsh's native engine, and everything that touches the
-system is **Rust** in `ui/ext/rtaskmanager-native`, an nshm (nsh module) that
-links `crates/rtm-core`.
+It is a [Native Shell](https://nsh.dev) app written entirely in **Rust**:
+`ui/` is a Cargo crate whose root component `App` builds the whole window from
+`nsh_core`'s elements and `nsh_base`'s behaviors, with no TSX or QuickJS in the
+app itself. The platform data model lives in `crates/rtm-types`; the sampler,
+PDH/SRUM/ETW readers and every Win32 action live in `crates/rtm-core`.
 
 ```
-ui/                     the nsh app: what `nsh run` builds and packages
-├─ App.tsx              mount, <Window>, title bar, rail, page switch, overlays
-├─ components.tsx       page heading, table head/frame, cell, card, icon font, toast
-├─ lib/
-│  ├─ state.ts          the only door to Rust: sampler JSON, polls, actions, toasts
-│  ├─ nav.ts            page + details-pid signals (shared so menus can navigate)
-│  ├─ types.ts          the JSON shape of rtm-types
-│  ├─ format.ts         bytes, rates, durations, dates, tile colours
-│  └─ theme.ts          Windows 11 palette for light and dark
-├─ pages/               one file per page: processes, performance, apphistory,
-│                       startup, services, users, connections, details, settings
-└─ ext/rtaskmanager-native/    the Rust half: sampler threads, list caches, actions
+ui/                     the nsh Rust app: what `nsh run` builds and packages
+├─ nsh.json             "rust": ".", "root": "App", updater source
+├─ Cargo.toml           the app crate (`rtaskmanager`, depends on rtm-* by path)
+├─ locales/             translation tables (JSON, English source keys)
+└─ src/
+   ├─ main.rs           `cargo run` entry: nsh-platform-* native backend
+   ├─ lib.rs            module list + the native module that registers `App`
+   ├─ app.rs            root component: window, boot, page fade, overlays
+   ├─ shell.rs          title bar, rail + flyout, Run new task dialog, toast
+   ├─ ui.rs             page heading, tool button, table head/frame (column drag,
+   │                    resize, dividers, ghost), cells, proc icon, card, bar
+   ├─ theme.rs          palette, accents, typography settings, motion helpers
+   ├─ state.rs          sampler poll -> signals, series, toast, act(), icon cache
+   ├─ settings.rs       persisted settings (Storage JSON) + apply()
+   ├─ sys.rs            sampler/lists threads, cached lists, every system action
+   ├─ format.rs         bytes, rates, durations, dates, tile colours
+   ├─ nav.rs            page + details-pid globals (shared so menus can navigate)
+   ├─ i18n.rs           tr()/tr_args() over nsh's translations, language table
+   └─ pages/            one module per page: processes, performance, apphistory,
+                        startup, services, users, connections, details, settings
 crates/
 ├─ rtm-types/           plain data (Snapshot, ProcRow, ServiceItem, …) and Failure
 └─ rtm-core/            sysinfo + PDH + SRUM + Win32: sampling and every action
-locales/                the old JSON translation tables, kept for the port back
 ```
 
-The UI never calls Win32: `lib/state.ts` reads JSON strings from the nshm.
+The UI never calls Win32: `sys.rs` wraps `rtm-core` and returns typed values or
+`Failure`s; everything else in `src/` is `nsh_core` elements and signals.
 
 ## 2. Build, run, verify
 
 ```bash
-nsh check ui          # cargo check the Rust half, then TypeScript 7 type check
-nsh test ui           # headless: builds a runner, runs App.test.tsx
+nsh check ui          # cargo check the app crate
+nsh test ui           # headless: cargo test the crate, then App.test.tsx
 nsh run ui            # a real Win32 window, hot reload on save
 nsh package ui --target windows   # .nsh/out/RTaskManager/ + .zip (+ .iss)
 ```
@@ -47,48 +56,53 @@ nsh package ui --target windows   # .nsh/out/RTaskManager/ + .zip (+ .iss)
 - The first `nsh test` / `nsh run` compiles nsh's core and the runner; it takes
   minutes. Later runs are seconds.
 - `nsh` builds the crate with the `cargo` on `PATH`. On this machine that is the
-  huacnlee wrapper, which nsh itself recommends — fine here, but a project that
-  must use a specific toolchain has to pin it in the ext crate's
-  `.cargo/config.toml`.
-- `nsh check` is the fast loop: it catches Rust and TypeScript errors without
-  building a window.
+  huacnlee wrapper, which nsh itself recommends — fine for nsh builds; for a
+  direct `cargo check`/`cargo test` pin the rustup toolchain
+  (`D:/SDK/rust/rustup/toolchains/.../bin/cargo.exe`) and use the `rustc` pinned
+  in `.cargo/config.toml`.
+- `nsh check` (or `cargo check` in `ui/`) is the fast loop; `cargo check` takes
+  seconds once `ui/target` is warm and catches everything the UI needs.
 - `failed to remove ...\rtaskmanager.exe`: the previous window is still running;
   close it (or `taskkill /F /IM RTaskManager.exe`) and rebuild.
 
 ## 3. How the data gets to the screen
 
 ```
-rtm-core::Sampler (thread, 1 s)  ──┐
-rtm-core::win::list_* (thread, 5 s)├─► Shared { Mutex<String> }  ──► Monitor getters (JSON)
-rtm-core::srum::query (thread)   ──┘                                  │
-                                                            lib/state.ts polls 1 s
-                                                                      │
-                                                    signals: snapshot, services, startup,
-                                                    connections, sessions, history, series
-                                                                      │
-                                                            pages read the signals
+rtm-core::Sampler (thread, interval)    ──┐
+rtm-core::win::list_* (thread, 5 s)     ├─► sys::Shared { Mutex<Snapshot>, Mutex<Vec<_>>… }
+rtm-core::srum::query (thread, on ask)  ──┘                │ typed values, no JSON
+                                                           ▼
+                                        state::poll_once() every interval (1 s default)
+                                                           │ writes global signals:
+                                                           │ snapshot, services, startup,
+                                                           │ connections, sessions, history,
+                                                           │ hardware, cpu/mem/disk/net/gpu
+                                                           │ series, core_series
+                                                           ▼
+                                                 pages read the signals
 ```
 
-- `Monitor` (an nshm class) starts the threads in `new()`; module-level
-  `new Monitor()` in `lib/state.ts` is the only instance.
-- Getters are **not reactive**: `monitor.snapshot` is a Rust call. `state.ts`
-  polls them on one `setInterval` and writes signals. Do not read a getter inside
-  JSX — the compiler cannot see it change.
-- Every action returns `{"ok":true}` or `{"ok":false,"key":"…","args":[…]}`;
-  `act()` in `state.ts` turns the second into a toast. `key` is an English
-  source string (see §7).
-- Slow work (SRUM, a 1–2 s query) is a request: `requestHistory(range)` sets a
-  flag, the Rust thread fills the cache, the next poll renders it.
-- Process icons are PNG `data:` URLs built in Rust (`base64` + `image`), cached
-  per executable on both sides; nsh decodes a `data:` URI once and caches it by
-  digest.
+- The threads start once per process from `sys::shared()` (`OnceLock<Arc<Shared>>`);
+  `Sampler` is built inside the sampler thread because it is not `Send`.
+- Every piece of shared UI state is a per-engine global (`nsh_core::global::<T>()`)
+  created on first use, so each headless `open()` in the tests starts clean even
+  though the process is reused. `global` signals notify on every `.set`.
+- Shared state lives in small newtypes where a plain signal would collide
+  (`global::<String>` twice is one slot) or needs a non-default initial value.
+- Every action in `sys.rs` returns `rtm_types::Result<T>`; `state::act()` turns an
+  `Err(Failure)` into a toast using `tr_args(&failure.key, &failure.args)`. `key`
+  is an English source string (see §7).
+- Slow work (SRUM, 1–2 s) is a request: `state::set_history_range()` sets
+  `sys::request_history`, the thread fills the cache, the next poll renders it.
+- Process icons are PNG `data:` URLs built in `sys::icon` (`base64` + `image`),
+  cached per executable in a thread-local map plus `sys::Shared`'s own cache.
 
 ## 4. UI structure
 
 ```
 root (column, flex_1, backgroundColor = palette.page)
-├─ TitleBar      52 px, desktop={{windowDrag:true}}, padding from titleBar().left/.right
-│                app mark + name, centred search <Input>, "run new task"
+├─ TitleBar      52 px, window_drag(true), padding from title_bar().left/.right
+│                app mark + name, centred search Input, "run new task"
 ├─ row
 │  ├─ Rail       56 px, 44 px icon buttons, active = tint + subtle fill
 │  └─ page       56 px heading band (title + actions) + the page body
@@ -97,82 +111,105 @@ root (column, flex_1, backgroundColor = palette.page)
 └─ Toast
 ```
 
-- The window is a real Win32 window with `titleBar: { style: "hidden", height: 52 }`.
-  Windows keeps drawing the caption buttons: inset the bar by `titleBar().right`
-  instead of drawing your own (`desktop={{ windowControl: "close" }}` exists for
-  platforms where the app draws them).
-- Icons are Segoe Fluent Icons glyphs in `components.tsx`'s `GLYPH` map, drawn
-  with `fontFamily: "Segoe Fluent Icons"`. The codes were picked by rendering the
-  font, not guessed: E71D list, E9D9 chart, E917 clock, E74A arrow, E716 people,
-  E90F wrench, E909 globe, E713 gear, E721 search, E710 plus.
-- Tables are `<TableHead>` + `<List>`; `Column.width = 0` means "flexible".
-  Every table sits in `<TableFrame>`, one border and one radius, header band
-  capped into the top edge — the same surface on every page.
-- Resource columns are heat-washed: `wash(page, heat, amount)` with `amount`
-  scaled to the largest visible value, nothing below 4 %.
-- Charts are `<Canvas>` with a `draw` closure that reads the series signal; the
-  canvas re-records when a signal it read changes.
+- `app.rs` owns the real window: `window().attributes(WindowAttributes { title_bar:
+  { Hidden, height: 52 }, min_size: 780×520 })`. Windows keeps drawing the caption
+  buttons over the right end of a hidden bar — inset the bar by
+  `max(title_bar().right, 138) + 10`, not `title_bar().right` (Windows reports 0
+  there on this build).
+- Icons are Segoe Fluent Icons glyphs in `ui.rs`'s `glyph` module, drawn with
+  `FONT_ICON`. The codes were picked by rendering the font, not guessed.
+- Tables are `ui::table_head` + `list(...)`; `Column.width == 0` means flexible and
+  `resolve_columns` turns it into a concrete width for the current viewport. Every
+  table sits in `ui::table_frame`: one border, one radius, horizontal scroller,
+  header band and the list. Column order/widths persist in Storage under
+  `columns:<id>`.
+- `table_head` reads columns from a `Memo<Vec<Column>>`; headers are an `each` keyed
+  by column key, so a drag reorders cells in place; resize/divider/ghost are driven
+  by touch claims (`claim_touches(TouchClaim::on_move()…)`, `on_responder_*`).
+- Resource columns are heat-washed: `wash(page, heat, amount)` with `amount` scaled
+  to the largest visible value, nothing below 4 %.
+- Charts are `canvas(move || Painter::new()…)` reading the series signal and a size
+  kept from `on_layout`; the canvas re-records when a signal it read changes.
+- Text goes through `theme::ui_text(...)`: one `style_with` per text applies scaled
+  size (`fs`), tracking, chosen family (`ui_font`), body weight and palette colour —
+  all reactive. Headings use `Weight::Fixed(600)` so the body-weight setting does
+  not flatten the hierarchy.
+- Motion: `theme::transition_style` on `style_with` for `.motion(ms)` /
+  `.motion_colors(ms)` transitions (hover/state changes), and `motion()` +
+  `MotionPreset::*.spec().timing(...)` + `.bind_motion(&m)` for entrances (rail
+  flyout, dialog backdrop/panel, toast, page fade). Transitions are gated by the
+  Animations setting and `reduce_motion()`.
 
 ## 5. Traps (each one already cost time)
 
-1. **nshm functions take owned values.** `#[module]` / `#[class]` methods cannot
-   take `&str` (the macro fails with "a module function takes values"); take
-   `String` and pass `&value` to `rtm-core`. TS sees camelCase
-   (`set_efficiency` → `setEfficiency`, `history_request` → `historyRequest`).
-   The generated `.nsh/types/rtaskmanager-native.d.ts` is the contract.
-2. **`key` is not a prop.** Do not put `key={…}` on a `<View>` — TS rejects it.
-3. **`numberOfLines` is a style, not a prop**: `style={{ numberOfLines: 1 }}`.
-   `selectable` is a View prop, not a Text style.
-4. **`List` recycles cells.** Never create a signal inside a row; read the item
-   accessor inside JSX (`item().name`) and keep per-row state in shared signals
-   keyed by pid.
-5. **The rail must keep its toggle reachable**: the flyout draws the same
+1. **A component body runs once, untracked.** Signals read directly in a page /
+   component function body (`let active = page().get()` at the top) never update.
+   Read them inside bindings: closures passed to `ui_text`, `.bg(move || …)`,
+   `.style_with`, `computed(...)`, or `when(move || cond, …)` / `dynamic(move || …)`.
+   `dynamic` re-runs its whole subtree when anything it read synchronously changes,
+   so inside it keep live *values* behind closures and read only structure signals
+   (`selected`, `per_core`) directly.
+2. **`computed` needs `PartialEq`.** `ProcRow`, `ServiceItem`, `AppEntry`,
+   `StartupItem` do not derive it: wrap rows in a small newtype with a manual
+   `PartialEq` over the fields the UI shows (`ProcItem`, `ConnItem`, `ServiceRow`…)
+   or the memo will not notify (all equal) or will not compile. Use `Deref` on the
+   wrapper so `row.pid` still works.
+3. **Closures passed to `IntoReactive` / events must be `Fn` + `'static`.** Moving a
+   non-`Copy` capture (a `String`, a `Reactive`, an `Rc`) into one closure and using
+   it again does not compile: wrap in `Rc<dyn Fn() -> T>` and `.clone()` per closure,
+   or capture a `Copy` signal/memo instead.
+4. **`global::<T>()` is typed by `TypeId`.** Two `global::<String>()` are the same
+   slot; `global::<bool>()` defaults to false. Give each piece of state its own
+   newtype with `Default` (`SearchQuery(String)` etc.).
+5. **`text(...)` / `ui_text` returns `Text`, not a view**: it has no
+   `.number_of_lines`? — it does; but `flex_basis` is called `.basis(…)` and
+   `.flex_grow(…)` works. `answer` values (`set_clipboard_text`, `popup_menu_at`)
+   are `#[must_use]` `Answer`s: bind them with `let _ =`.
+6. **Non-exhaustive structs** (`AccessibilityState`, `WindowAttributes`,
+   `TitleBarOptions`, `KeyframeTiming`, `BoxShadow`, updater `Config`) cannot be
+   written as literals from this crate: start from `Default::default()` and assign,
+   or use a helper (`ui::with_duration`).
+7. **The rail must keep its toggle reachable**: the flyout draws the same
    hamburger at its top, otherwise collapsing needs a click outside.
-6. **A `<Canvas>` needs a size** from style or layout; without one it draws
-   nothing.
-6b. **The caption buttons sit on top of a hidden title bar**: pad the bar by
-   `Math.max(titleBar().right, 138) + 10`, not `titleBar().right` — Windows
-   reports 0 there on this build and an app button ends up under Close.
-6c. **A "selected row" pane is a fixed-height bar** (`DetailsBar`, 56 px, fields
+8. **A `canvas(..)` needs a size** from style or `on_layout`; without one it draws
+   nothing. Keep the size in a signal and return an empty `Painter` below 1 px.
+9. **The caption buttons sit on top of a hidden title bar**: pad the bar by
+   `max(title_bar().right, 138) + 10`, not `title_bar().right`.
+10. **A "selected row" pane is a fixed-height bar** (`ui::details_bar`, 56 px, fields
    in a horizontal `Scroll`). A wrapping card grows with its fields and eats the
    table; the page's table must keep its height.
-6d. **Anything taller than the window scrolls.** Settings wraps its cards in a
-   `<Scroll style={{flex:1}}>`; with a plain `flex: 1` View the last card is
+11. **Anything taller than the window scrolls.** Settings wraps its cards in
+   `scroll().test_id("settings-scroll")`; with a plain `flex_1` View the last card is
    clipped and unreachable.
-6f. **The rail's flyout keeps the rail's geometry**: 40 px header, 44 px rows,
-   2 px gaps, a 44 px icon column inset by 6, `top: 52` so it never covers the
-   caption buttons, plus a transparent backdrop beside it whose `onPress`
-   collapses the rail. Any other rhythm makes the icons jump when it opens.
-6e. **Layout is testable without a screenshot**: `app.layout(selector)` gives
-   `{x, y, width, height, clipped}`; the suite asserts the details bar's height,
-   the title bar clearing the caption buttons, and that settings scrolls.
-7. **Process icons come from `icon_rgba` as BGRA** (`GetDIBits`); the nshm
-   swaps to RGBA before PNG-encoding. Swapping the other way makes every icon
-   red/blue.
-8. **A null `PWSTR` is an access violation**: service descriptions and WTS
+12. **The rail's flyout keeps the rail's geometry**: 40 px header, 44 px rows, 2 px
+   gaps, a 44 px icon column inset by 6, `top: 52` so it never covers the caption
+   buttons, plus a transparent backdrop beside it whose `on_press` collapses the
+   rail. Any other rhythm makes the icons jump when it opens.
+13. **The framework owns keyed lists.** `list(count, row)` recycles cells and
+   `at.index()` is reactive: never keep per-row state in a plain variable; build a
+   `computed(move || RowItem(rows.get(at.index()).cloned()))` per cell and read it
+   in bindings, and make each row's columns reactive with `each(columns, key, …)`.
+   `key_at` supplies stable keys for reordering.
+14. **Process icons come from `icon_rgba` as BGRA** (`GetDIBits`); `sys::icon` swaps
+   to RGBA before PNG-encoding. Swapping the other way makes every icon red/blue.
+15. **A null `PWSTR` is an access violation**: service descriptions and WTS
    strings are nullable — `rtm-core` guards with `is_null()`; keep it that way.
-9. **CPU percentages**: `sysinfo::Process::cpu_usage()` is per-core; machine-wide
-   is `cpu_usage() / cpu_count`. Never multiply by 100 again.
-10. **Memory**: `Process::memory()` is the working set; Task Manager shows the
+16. **CPU percentages**: `sysinfo::Process::cpu_usage()` is per-core; machine-wide
+    is `cpu_usage() / cpu_count`. Never multiply by 100 again.
+17. **Memory**: `Process::memory()` is the working set; Task Manager shows the
     *private* working set, read from `NtQuerySystemInformation` (entry offset +8).
-11. **Only one thread may own the sampler.** `Sampler::new()` twice gives two CPU
+18. **Only one thread may own the sampler.** `Sampler::new()` twice gives two CPU
     baselines and nonsense percentages.
-12. **`Bitmap`/PS5.1 style YAML**: the CI workflow's PowerShell blocks stay plain
-    ASCII.
-13. **A component body is untracked.** `const active = page() === props.id` in a
-    component body reads the signal *once*, forever; the component never runs
-    again. Read signals inside JSX expressions (`style={{ color: page() === id
-    ? a : b }}`) or inside a `computed`, and for a page switch put the
-    conditional in the parent's JSX (`{page() === "performance" ? <P /> : …}`),
-    not inside a `<CurrentPage />` that switches in its body.
-14. **`nsh test` opens a phone-sized viewport** (390×844) unless the test says
+19. **PS5.1 style YAML**: the CI workflow's PowerShell blocks stay plain ASCII.
+20. **`nsh test` opens a phone-sized viewport** (390×844) unless the test says
     otherwise: pass `{ width: 1000, height: 700, platform: "windows" }` to
-    `open()`, or every table clips and the heading looks missing.
-15. **`Sampler` is not `Send`**: build it inside the sampler thread, and let the
-    UI poll every ~100 ms until `procs` is non-empty before settling on the
-    sampling interval — otherwise the first frame shows an empty table.
-16. **The app's `eprintln!` reaches `nsh test`'s output but not `nsh run`'s**,
-    so a diagnostic print is a debugging tool for the headless loop only.
+    `open()`, or every table clips and the heading looks missing. For a Rust app
+    the entry is `open(".")`.
+21. **`Sampler` is not `Send`**: build it inside the sampler thread, poll every
+    100 ms until `procs` is non-empty, then settle on the settings interval — or
+    the first frame shows an empty table.
+22. **The app's `eprintln!` reaches `nsh test`'s output but not `nsh run`'s**, so a
+    diagnostic print is a debugging tool for the headless loop only.
 
 ## 6. Windows data semantics (unchanged from the gpui build)
 
@@ -192,59 +229,61 @@ root (column, flex_1, backgroundColor = palette.page)
 
 ## 7. Internationalisation
 
-- `ui/locales/*.json` (nsh reads `locales/` beside `nsh.json`), one file per
-  language, keys are the **English source text**. `en.json` maps every key to
-  itself, so English is a translation like the others and no key ever falls back
-  to `<locale>.<key>`.
-- Placeholders are `%{0}`, `%{1}`… in the order the call site passes them, in the
-  locale files *and* in the Rust keys: `Failure::key` carries that same template,
-  and `Failure::english()` / the UI's `tr()` fill it. Never write `{}` in a new
-  key.
-- In TSX: `t("End task")` for a literal, `tr(key, ...args)` for a key known only
-  at run time (a `Failure` from Rust, an OS status). `t` needs an options object
-  (`t("k", { 0: value })`), which is why parameters go through `tr`.
-- Never call `t()` at module scope for a value that has to follow the language:
-  a component body is untracked and a module constant is evaluated once. Column
-  definitions are `function columns()` returning them, nav items are
-  `navItems()`, and the label is read inside JSX.
-- The language is a setting (`settings().language`, `null` = follow Windows) and
-  applies through `applyLocale()`, which calls `setLocale`.
-- Windows' own status words (`Running`, `Established`, …) are keys too, so
-  `trStatus()` translates them without a table of its own.
-- `nsh check` warns about a locale that misses a key or mismatches a `%{0}`;
-  keep the files level with `en.json`.
+- `ui/locales/*.json` (nsh reads `locales/` beside `nsh.json`, Rust apps
+  included), one file per language, keys are the **English source text**.
+  `en.json` maps every key to itself, so English is a translation like the others.
+- Placeholders are `%{0}`, `%{1}`… in the order the call site passes them; never
+  write `{}` in a new key. `crate::i18n::tr(key)` looks a key up through
+  `nsh_core::i18n::translate` (subscribes to locale and translations, so any text
+  shown through it follows a language change), falls back to the key itself when
+  the `<locale>.<key>` marker appears, then fills the placeholders. `tr_args(key,
+  &[args])` fills `Failure` / status keys known only at run time.
+- `t!` is not used: its named arguments cannot fill `%{0}` placeholders. Call
+  `tr(...)` / `tr_args(...)` instead.
+- Never call `tr()` at build time for text that must follow the language: pass
+  `move || tr("…")` to `ui_text`, column definitions, page headings, settings
+  labels/captions; rebuild only where structure changes (`dynamic`).
+- The language is a setting (`Settings.language`, `None` = follow Windows) and
+  applies through `i18n::apply_locale()` → `nsh_core::i18n::set_locale`.
+- Windows' own status words (`Running`, `Established`, …) are keys too, so the
+  `tr_status()` helper translates them without a table of its own.
 
 ## 8. Elevation and updates
 
-- `Actions.isElevated()` is the token check; the ETW session and the
+- `sys::is_elevated()` is the token check; the ETW session and the
   `Diagnostics-Performance` query both need it.
-- "Restart elevated" runs the exe through `ShellExecuteW("runas")` and the nshm
-  quits the old instance 400 ms later, so one window is left.
+- "Restart elevated" runs the exe through `ShellExecuteW("runas")` and quits the old
+  instance 400 ms later, so one window is left.
 - "Always start elevated" creates a scheduled task (`RTaskManagerElevated`,
   `ONLOGON`, `RL HIGHEST`) through `schtasks /Create`, itself run with `runas`:
-  one UAC prompt per change. `Actions.startsElevated()` queries the task, and
-  the Settings page re-reads it 1.5 s after a change.
-- Updates use nsh's own updater (`nsh/updater`): `checkForUpdate` reads the
-  manifest from `nsh.json` `updater.github`, `downloadUpdate` + `installAndRestart`
-  replace the packaged app. Signing uses the key in `keys/` — `update.pub` is in
-  `nsh.json`, `update.secret` is gitignored and belongs in the `UPDATE_KEY`
-  repository secret. A development run resolves `checkForUpdate()` to `null`.
+  one UAC prompt per change. `sys::starts_elevated()` queries the task, and the
+  Settings page re-reads it 1.5 s after a change.
+- Updates use the `nsh-updater` crate directly (the upstream docs' Rust path): the
+  shipped `nsh/assets/nsh-updater.json` (or, in a development run, the same values
+  from `ui/nsh.json`) gives the `Config`; the manifest `latest.json` and its `.sig`
+  are fetched with `nsh_core::prelude::fetch`, verified by `Config::check`, the
+  archive is downloaded and checked with `Download`, written under the app's data
+  directory, swapped in with `Installation::install`, then `desktop::restart()`.
+  Signing uses the key in `keys/`: `update.pub` is in `nsh.json`, `update.secret`
+  is gitignored and belongs in the `UPDATE_KEY` repository secret.
 - Releasing: the tag workflow stamps the version into `ui/nsh.json`, ensures
   Inno Setup 6 is present, then `nsh package ui --target windows` writes the
   directory, `RTaskManager.zip`, `RTaskManager.iss` and `RTaskManager-setup.exe`.
-  The release carries `RTaskManager-<version>-windows-x86_64.zip` (portable
-  copy, also the updater archive), `RTaskManager-<version>-setup.exe`,
-  `latest.json` + `latest.json.sig` from `nsh update-manifest` and a matching
-  `latest.yml`. Run `nsh update-manifest` from the repo root with `--entry ui
-  --key update.secret -o .nsh/out --base-url …`: its defaults are the current
-  directory and no nsh.json, so without them it fails to sign or writes nowhere.
-  nsh has no single-file exe: the portable build is the zip (exe + `nsh/`).
+  The release carries `RTaskManager-<version>-windows-x86_64.zip` (portable copy,
+  also the updater archive), `RTaskManager-<version>-setup.exe`, `latest.json` +
+  `latest.json.sig` from `nsh update-manifest` and a matching `latest.yml`. Run
+  `nsh update-manifest` from the repo root with `--entry ui --key update.secret -o
+  .nsh/out --base-url …`: its defaults are the current directory and no nsh.json,
+  so without them it fails to sign or writes nowhere. nsh has no single-file exe
+  of its own: the zip is the portable build (exe + `nsh/`), and the release
+  workflow packs `.nsh/out/RTaskManager` into `RTaskManager-<version>-single.exe`
+  with rSFX's GUI stub (`rsfx-gui.exe`, staticfile mode) for a one-file download.
 
 ## 9. Commits
 
 [Conventional Commits](https://www.conventionalcommits.org), English only:
 `<type>(<scope>): <subject>` (imperative, lowercase, ≤ 50 chars), body wrapped at
-72 explaining *why*. Scopes: `ui`, `pages`, `ext`, `core`, `types`, `docs`, `ci`.
+72 explaining *why*. Scopes: `ui`, `pages`, `sys`, `core`, `types`, `docs`, `ci`.
 One commit = one logical change; `git add <path>`, never `git add -A`; ask before
 pushing, rebasing or deleting branches.
 

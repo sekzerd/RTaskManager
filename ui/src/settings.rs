@@ -1,0 +1,130 @@
+//! The persisted app settings: appearance, accent, typography, start page,
+//! sampling interval, language and animations. Stored as JSON under the
+//! `settings` key in nsh's Storage and applied without a restart.
+
+use nsh_core::prelude::*;
+use nsh_core::storage::Storage;
+use serde::{Deserialize, Serialize};
+
+use crate::i18n;
+use crate::nav::Page;
+use crate::sys;
+use crate::theme::{self, FontWidth};
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    /// `system`, `light` or `dark`.
+    pub appearance: String,
+    /// The accent's slug (`orange`, `blue`, ...).
+    pub theme_color: String,
+    /// A system family name, or `""` for the app's own Segoe UI Variable.
+    pub font_family: String,
+    /// Base body size in points, FONT_MIN..FONT_MAX.
+    pub font_size: u32,
+    pub font_weight: u16,
+    pub font_width: String,
+    pub start_page: String,
+    pub interval: u64,
+    pub replace_task_manager: bool,
+    /// A language tag, or `None` to follow Windows.
+    pub language: Option<String>,
+    /// Fade hover and state changes, and animate movement.
+    pub animations: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            appearance: "system".to_owned(),
+            theme_color: "orange".to_owned(),
+            font_family: String::new(),
+            font_size: theme::FONT_BASE as u32,
+            font_weight: 400,
+            font_width: "standard".to_owned(),
+            start_page: "processes".to_owned(),
+            interval: 1000,
+            replace_task_manager: false,
+            language: None,
+            animations: true,
+        }
+    }
+}
+
+impl Settings {
+    fn sanitize(&mut self) {
+        if !matches!(self.appearance.as_str(), "system" | "light" | "dark") {
+            self.appearance = "system".to_owned();
+        }
+        if theme::is_theme_color(&self.theme_color).is_none() {
+            self.theme_color = "orange".to_owned();
+        }
+        self.font_size = theme::clamp_font_size(self.font_size as f32) as u32;
+        if !theme::is_font_weight(self.font_weight) {
+            self.font_weight = 400;
+        }
+        if FontWidth::from_slug(&self.font_width).is_none() {
+            self.font_width = "standard".to_owned();
+        }
+        if Page::from_id(&self.start_page).is_none() {
+            self.start_page = "processes".to_owned();
+        }
+        if self.interval < 250 {
+            self.interval = 1000;
+        }
+    }
+
+    pub fn start_page(&self) -> Page {
+        Page::from_id(&self.start_page).unwrap_or(Page::Processes)
+    }
+
+    pub fn theme_color(&self) -> theme::ThemeColor {
+        theme::is_theme_color(&self.theme_color).unwrap_or_default()
+    }
+
+    pub fn font_width(&self) -> FontWidth {
+        FontWidth::from_slug(&self.font_width).unwrap_or_default()
+    }
+
+    pub fn load() -> Settings {
+        let mut settings = Storage::get_item("settings")
+            .and_then(|raw| serde_json::from_str::<Settings>(&raw).ok())
+            .unwrap_or_default();
+        settings.sanitize();
+        settings
+    }
+
+    pub fn save(&self) {
+        if let Ok(json) = serde_json::to_string(self) {
+            let _ = Storage::set_item("settings", json);
+        }
+    }
+}
+
+pub fn settings() -> Signal<Settings> {
+    global::<Settings>()
+}
+
+/// Applies `settings` to the sampler and the whole interface, and persists it.
+pub fn update(next: Settings) {
+    settings().set(next.clone());
+    apply(&next);
+    next.save();
+}
+
+/// Applies every setting to the live app.
+pub fn apply(settings: &Settings) {
+    sys::set_interval(settings.interval);
+    nsh_core::prelude::set_color_scheme(match settings.appearance.as_str() {
+        "dark" => Appearance::Dark,
+        "light" => Appearance::Light,
+        _ => Appearance::System,
+    });
+    theme::set_theme_color(settings.theme_color());
+    theme::set_animations(settings.animations);
+    theme::set_font_family(&settings.font_family);
+    theme::set_font_size(settings.font_size as f32);
+    theme::set_font_weight(settings.font_weight);
+    theme::set_font_width(settings.font_width());
+    i18n::apply_locale(settings.language.as_deref());
+}

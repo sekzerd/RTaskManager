@@ -28,7 +28,15 @@ jobs:
         with:
           workspaces: |
             . -> target
-            ui/ext/rtaskmanager-native -> target
+            ui -> target
+
+      - name: Cache nsh build outputs
+        uses: actions/cache@v4
+        with:
+          path: ui/.nsh/rust/target
+          key: ${{ runner.os }}-nsh-${{ hashFiles('ui/Cargo.lock', 'crates/rtm-core/Cargo.toml', 'crates/rtm-types/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-nsh-
 
       - name: Install nsh
         shell: pwsh
@@ -36,16 +44,22 @@ jobs:
           irm https://nsh.dev/install.ps1 | iex
           "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
-      - name: Format check (workspace crates)
-        run: cargo fmt --all --check
+      - name: Format check (workspace and app crates)
+        run: |
+          cargo fmt --all --check
+          cargo fmt --manifest-path ui/Cargo.toml --check
 
-      - name: Unit tests (workspace crates)
-        run: cargo test --workspace
+      - name: Unit tests (workspace and app crates)
+        run: |
+          cargo test --workspace
+          cargo test --manifest-path ui/Cargo.toml
 
-      - name: Clippy (workspace crates)
-        run: cargo clippy --workspace --all-targets
+      - name: Clippy (workspace and app crates)
+        run: |
+          cargo clippy --workspace --all-targets
+          cargo clippy --manifest-path ui/Cargo.toml --all-targets
 
-      - name: nsh check (Rust nshm + TypeScript)
+      - name: nsh check (Rust app)
         run: nsh check ui
 
       - name: nsh test (headless UI tests)
@@ -68,7 +82,15 @@ jobs:
       - name: Cache cargo registry and target
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "ui/ext/rtaskmanager-native -> target"
+          workspaces: "ui -> target"
+
+      - name: Cache nsh build outputs
+        uses: actions/cache@v4
+        with:
+          path: ui/.nsh/rust/target
+          key: ${{ runner.os }}-nsh-${{ hashFiles('ui/Cargo.lock', 'crates/rtm-core/Cargo.toml', 'crates/rtm-types/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-nsh-
 
       - name: Install nsh
         shell: pwsh

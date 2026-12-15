@@ -1,0 +1,261 @@
+//! The UI's view of the sampler's caches: typed signals every page reads,
+//! polled from the sampler threads, plus toasts, actions and icon caching.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::time::Duration;
+
+use nsh_core::prelude::*;
+use rtm_types::{
+    AppEntry, ConnInfo, Hardware, HistoryRange, Result as RtmResult, ServiceItem, SessionInfo,
+    Snapshot, StartupItem,
+};
+
+use crate::i18n::tr_args;
+use crate::settings::settings;
+use crate::sys;
+
+/* ------------------------------------------------------------------ data */
+
+pub fn snapshot() -> Signal<Snapshot> {
+    global::<Snapshot>()
+}
+
+pub fn services() -> Signal<Vec<ServiceItem>> {
+    global::<Vec<ServiceItem>>()
+}
+
+pub fn startup() -> Signal<Vec<StartupItem>> {
+    global::<Vec<StartupItem>>()
+}
+
+pub fn connections() -> Signal<Vec<ConnInfo>> {
+    global::<Vec<ConnInfo>>()
+}
+
+pub fn sessions() -> Signal<Vec<SessionInfo>> {
+    global::<Vec<SessionInfo>>()
+}
+
+pub fn history() -> Signal<Vec<AppEntry>> {
+    global::<Vec<AppEntry>>()
+}
+
+pub fn hardware() -> Signal<Hardware> {
+    global::<Hardware>()
+}
+
+macro_rules! series {
+    ($name:ident, $getter:ident, $setter:ident) => {
+        #[derive(Clone, Default)]
+        struct $name(Vec<f32>);
+
+        pub fn $getter() -> Vec<f32> {
+            global::<$name>().get().0
+        }
+
+        fn $setter(value: Vec<f32>) {
+            global::<$name>().set($name(value));
+        }
+    };
+}
+
+series!(CpuSeries, cpu_series, set_cpu_series);
+series!(MemSeries, mem_series, set_mem_series);
+series!(DiskSeries, disk_series, set_disk_series);
+series!(NetSeries, net_series, set_net_series);
+series!(GpuSeries, gpu_series, set_gpu_series);
+
+fn grow(mut series: Vec<f32>, value: f32) -> Vec<f32> {
+    series.push(value);
+    if series.len() > 60 {
+        let start = series.len() - 60;
+        series.drain(0..start);
+    }
+    series
+}
+
+#[derive(Clone, Default)]
+struct CoreSeries(Vec<Vec<f32>>);
+
+/// One rolling series per logical processor, for the CPU page's per-core view.
+pub fn core_series() -> Vec<Vec<f32>> {
+    global::<CoreSeries>().get().0
+}
+
+#[derive(Clone, PartialEq, Default)]
+struct HistoryRangeTag(String);
+
+impl HistoryRangeTag {
+    fn current() -> String {
+        let tag = global::<HistoryRangeTag>().get().0;
+        if tag.is_empty() {
+            "day".to_owned()
+        } else {
+            tag
+        }
+    }
+}
+
+/// `day` | `week` | `month`: the SRUM range the App history page shows.
+pub fn history_range() -> String {
+    HistoryRangeTag::current()
+}
+
+/// Asks Rust for another SRUM range; the next poll picks it up.
+pub fn set_history_range(range: &str) {
+    global::<HistoryRangeTag>().set(HistoryRangeTag(range.to_owned()));
+    sys::request_history(match range {
+        "week" => HistoryRange::Week,
+        "month" => HistoryRange::Month,
+        _ => HistoryRange::Day,
+    });
+}
+
+/// What the title bar's search box filters the current table by.
+pub fn search_query() -> String {
+    global::<SearchQuery>().get().0
+}
+
+pub fn set_search_query(value: &str) {
+    global::<SearchQuery>().set(SearchQuery(value.to_owned()));
+}
+
+#[derive(Clone, PartialEq, Default)]
+struct SearchQuery(String);
+
+/* ----------------------------------------------------------------- toast */
+
+#[derive(Clone, PartialEq, Default)]
+struct ToastMessage {
+    text: String,
+    error: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Default)]
+struct ToastSeq(u64);
+
+/// The toast currently shown, empty when none.
+pub fn toast_text() -> String {
+    global::<ToastMessage>().get().text
+}
+
+pub fn toast_error() -> bool {
+    global::<ToastMessage>().get().error
+}
+
+pub fn toast(message: impl Into<String>, error: bool) {
+    let seq = global::<ToastSeq>();
+    let my = seq.get().0 + 1;
+    seq.set(ToastSeq(my));
+    global::<ToastMessage>().set(ToastMessage {
+        text: message.into(),
+        error,
+    });
+    set_timeout(Duration::from_millis(3200), move || {
+        if seq.get().0 == my {
+            global::<ToastMessage>().set(ToastMessage::default());
+        }
+    });
+}
+
+/// Runs an action and reports a failure as a toast; `true` when it worked.
+pub fn act(result: RtmResult<()>, ok_message: Option<String>) -> bool {
+    match result {
+        Ok(()) => {
+            if let Some(message) = ok_message {
+                toast(message, false);
+            }
+            true
+        }
+        Err(failure) => {
+            toast(tr_args(&failure.key, &failure.args), true);
+            false
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ poll */
+
+fn poll_once() {
+    let shared = sys::shared();
+    let next = shared.snapshot();
+    if !next.procs.is_empty() || next.ncpus > 0 {
+        snapshot().set(next.clone());
+        set_cpu_series(grow(cpu_series(), next.cpu_total));
+        let mem = if next.mem_total > 0 {
+            (next.mem_used as f32 / next.mem_total as f32) * 100.0
+        } else {
+            0.0
+        };
+        set_mem_series(grow(mem_series(), mem));
+        set_disk_series(grow(disk_series(), next.disk_active));
+        let net: u64 = next.nets.iter().map(|n| n.rx_rate + n.tx_rate).sum::<u64>();
+        let net_mbps = (net as f64 * 8.0 / 1_000_000.0) as f32;
+        set_net_series(grow(net_series(), net_mbps));
+        set_gpu_series(grow(gpu_series(), next.gpu_util));
+        let previous = core_series();
+        let cores: Vec<Vec<f32>> = next
+            .cores
+            .iter()
+            .enumerate()
+            .map(|(index, &usage)| {
+                let series = previous.get(index).cloned().unwrap_or_default();
+                grow(series, usage)
+            })
+            .collect();
+        global::<CoreSeries>().set(CoreSeries(cores));
+    }
+    services().set(shared.services());
+    startup().set(shared.startup());
+    connections().set(shared.connections());
+    sessions().set(shared.sessions());
+    history().set(shared.history());
+    hardware().set(shared.hardware());
+}
+
+/// Starts the poll loop: once at once, often until the sampler's first
+/// snapshot arrives, then every sampling interval. Called from the root
+/// component's body, so the tasks belong to the app.
+pub fn start_polling() {
+    poll_once();
+    spawn(async move {
+        loop {
+            timer(Duration::from_millis(100)).await;
+            poll_once();
+            if !snapshot().get().procs.is_empty() {
+                break;
+            }
+        }
+    });
+    effect(move || {
+        let interval = settings().get().interval.max(250);
+        let task = spawn(async move {
+            loop {
+                timer(Duration::from_millis(interval)).await;
+                poll_once();
+            }
+        });
+        cleanup(move || task.cancel());
+    });
+}
+
+/* ----------------------------------------------------------------- icons */
+
+thread_local! {
+    static ICONS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+}
+
+/// Icons are decoded once per executable, in Rust, as PNG data URLs.
+pub fn exe_icon(exe: &str) -> String {
+    if exe.is_empty() {
+        return String::new();
+    }
+    let key = exe.to_lowercase();
+    if let Some(hit) = ICONS.with(|cache| cache.borrow().get(&key).cloned()) {
+        return hit;
+    }
+    let url = sys::icon(exe);
+    ICONS.with(|cache| cache.borrow_mut().insert(key, url.clone()));
+    url
+}

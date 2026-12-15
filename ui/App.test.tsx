@@ -2,18 +2,17 @@
 // starts in Rust, and the rail switches pages. The viewport is a desktop
 // window's, not the phone-sized default, or the tables would clip.
 import { expect, open, test } from "nsh/test";
-import { Actions } from "rtaskmanager-native";
 
 const window = { width: 1000, height: 700, platform: "windows" as const };
 
 test("opens on the process table", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   expect(app.texts()).toContain("RTaskManager");
   expect(app.texts()).toContain("Processes");
   expect(app.texts()).toContain("Name");
   expect(app.texts()).toContain("Memory");
-  // The sampler runs in the nshm on its own thread; its first snapshot lands
-  // shortly after the module loads, so wait for the count instead of racing it.
+  // The sampler runs on its own thread; its first snapshot lands shortly
+  // after the app mounts, so wait for the count instead of racing it.
   let counted = false;
   for (let attempt = 0; attempt < 60 && !counted; attempt += 1) {
     counted = app
@@ -25,7 +24,7 @@ test("opens on the process table", async () => {
 });
 
 test("switches to the performance page", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   await app.press("label:Performance");
   expect(app.texts()).toContain("Performance");
   expect(app.texts()).toContain("CPU Utilization");
@@ -33,7 +32,7 @@ test("switches to the performance page", async () => {
 });
 
 test("shows the CPU's cores and caches on the performance page", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   await app.press("label:Performance");
   const texts = app.texts();
   expect(texts).toContain("Physical cores");
@@ -45,7 +44,7 @@ test("shows the CPU's cores and caches on the performance page", async () => {
 });
 
 test("shows the hardware inventory on the performance page", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   await app.press("label:Performance");
 
   // Memory: the module type and how many slots are used.
@@ -77,7 +76,7 @@ test("shows the hardware inventory on the performance page", async () => {
 });
 
 test("shows the administrator settings", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   await app.press("label:Settings");
   expect(app.texts()).toContain("Administrator");
   expect(app.texts()).toContain("Restart elevated");
@@ -85,19 +84,19 @@ test("shows the administrator settings", async () => {
 });
 
 test("filters the process table from the search box", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   await app.type("id:search", "zzz-no-such-process-zzz");
   expect(app.texts()).toContain("No processes match the search");
 });
 
 test("speaks the language it is opened in", async () => {
-  const app = await open("./App.tsx", { ...window, locale: "zh-CN" });
+  const app = await open(".", { ...window, locale: "zh-CN" });
   expect(app.texts()).toContain("进程");
   expect(app.texts()).toContain("结束任务");
 });
 
 test("has no details pane under the process table", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   let name = "";
   for (let attempt = 0; attempt < 40 && !name; attempt += 1) {
     name = app.texts().find((text) => /\.exe$/i.test(text)) ?? "";
@@ -109,7 +108,7 @@ test("has no details pane under the process table", async () => {
 });
 
 test("opens the sidebar without moving any icon vertically", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   const ids = [
     "processes",
     "performance",
@@ -140,14 +139,14 @@ test("opens the sidebar without moving any icon vertically", async () => {
 });
 
 test("keeps the title bar clear of the window buttons", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   const box = app.layout("id:titlebar-action");
   expect(box).not.toBe(null);
   expect(box!.x + box!.width).toBeLessThanOrEqual(window.width - 138);
 });
 
 test("scrolls the settings page", async () => {
-  const app = await open("./App.tsx", { width: 900, height: 520, platform: "windows" as const });
+  const app = await open(".", { width: 900, height: 520, platform: "windows" as const });
   await app.press("label:Settings");
   const before = app.layout("text:Download page of the project");
   expect(before === null || before.clipped).toBe(true);
@@ -158,7 +157,7 @@ test("scrolls the settings page", async () => {
 });
 
 test("lists Details under Connections on the rail", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   const connections = app.layout("id:rail-connections");
   const details = app.layout("id:rail-details");
   const settings = app.layout("id:rail-settings");
@@ -170,7 +169,7 @@ test("lists Details under Connections on the rail", async () => {
 });
 
 test("switches the theme color from the settings page", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   expect(app.viewStyle("id:app-mark")!.backgroundColor).toBe("#ca5010ff");
   await app.press("label:Settings");
   expect(app.texts()).toContain("Theme color");
@@ -189,12 +188,12 @@ test("switches the theme color from the settings page", async () => {
   expect(app.storage()["settings"]).toContain('"themeColor":"purple"');
 
   // A stored accent is applied on the next start, in either appearance.
-  const light = await open("./App.tsx", {
+  const light = await open(".", {
     ...window,
     storage: { settings: JSON.stringify({ themeColor: "green" }) },
   });
   expect(light.viewStyle("id:app-mark")!.backgroundColor).toBe("#107c10ff");
-  const dark = await open("./App.tsx", {
+  const dark = await open(".", {
     ...window,
     colorScheme: "dark",
     storage: { settings: JSON.stringify({ themeColor: "purple" }) },
@@ -202,8 +201,29 @@ test("switches the theme color from the settings page", async () => {
   expect(dark.viewStyle("id:app-mark")!.backgroundColor).toBe("#c3a6f0ff");
 });
 
+test("inverts text on highlighted controls in both appearances", async () => {
+  // A selected tab is filled with the accent: its text flips to the
+  // accent's foreground, white on the dark light-theme accents and dark ink
+  // on the light dark-theme ones.
+  const light = await open(".", window);
+  await light.press("label:App history");
+  expect(light.spanStyle("text:Last 24 hours").color).toBe("#ffffffff");
+  expect(light.spanStyle("text:Last 7 days").color).toBe("#1a1a1aff");
+
+  const dark = await open(".", {
+    ...window,
+    storage: { settings: JSON.stringify({ appearance: "dark" }) },
+  });
+  await dark.press("label:App history");
+  expect(dark.spanStyle("text:Last 24 hours").color).toBe("#1f140cff");
+  expect(dark.spanStyle("text:Last 7 days").color).toBe("#ffffffff");
+  await dark.press("label:Settings");
+  expect(dark.spanStyle("text:Dark theme >> nth=0").color).toBe("#1f140cff");
+  expect(dark.spanStyle("text:Light theme >> nth=0").color).toBe("#ffffffff");
+});
+
 test("shows header-only column dividers that take the accent on hover", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   await app.press("label:Services");
   const header = app.layout("id:colhead-pid")!;
   const divider = app.layout("id:col-divider-pid")!;
@@ -220,7 +240,7 @@ test("shows header-only column dividers that take the accent on hover", async ()
 });
 
 test("applies the font settings to every page", async () => {
-  const app = await open("./App.tsx", {
+  const app = await open(".", {
     ...window,
     storage: {
       settings: JSON.stringify({
@@ -252,21 +272,8 @@ test("applies the font settings to every page", async () => {
   expect(String(body.fontFamily ?? "")).toContain("Georgia");
 });
 
-test("offers canonical system font names", async () => {
-  const fonts = JSON.parse(Actions.systemFonts()) as string[];
-  expect(Array.isArray(fonts)).toBe(true);
-  // DirectWrite's English family names, not GDI's localized ones.
-  expect(fonts).toContain("SimSun");
-  expect(fonts).toContain("Microsoft YaHei");
-  expect(fonts).not.toContain("宋体");
-  expect(fonts).not.toContain("微软雅黑");
-  // Icons and emoji fonts are not offered as interface fonts.
-  expect(fonts).not.toContain("Segoe Fluent Icons");
-  expect(fonts).not.toContain("Segoe MDL2 Assets");
-});
-
 test("changes the font settings from the settings page", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   await app.press("label:Settings");
   expect(app.texts()).toContain("Font size");
   expect(app.texts()).toContain("Font weight");
@@ -307,7 +314,7 @@ test("changes the font settings from the settings page", async () => {
 });
 
 test("toggles animations in settings, on by default", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   await app.press("label:Settings");
   expect(app.texts()).toContain("Animations");
   expect(app.accessibility("id:animations-toggle")!.checked).toBe("true");
@@ -315,7 +322,7 @@ test("toggles animations in settings, on by default", async () => {
   expect(app.accessibility("id:animations-toggle")!.checked).toBe("false");
   expect(app.storage()["settings"]).toContain('"animations":false');
 
-  const reopened = await open("./App.tsx", {
+  const reopened = await open(".", {
     ...window,
     storage: { settings: JSON.stringify({ animations: false }) },
   });
@@ -324,7 +331,7 @@ test("toggles animations in settings, on by default", async () => {
 });
 
 test("scrolls wide tables sideways and keeps columns apart", async () => {
-  const app = await open("./App.tsx", { ...window, width: 640, height: 620 });
+  const app = await open(".", { ...window, width: 640, height: 620 });
 
   // Services: nearby headers do not touch, and the row scrolls sideways.
   await app.press("id:rail-services");
@@ -357,7 +364,7 @@ test("scrolls wide tables sideways and keeps columns apart", async () => {
 });
 
 test("moves and resizes columns by dragging, and remembers it", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   await app.press("label:Services");
 
   // Drag the PID column's edge 40 points right.
@@ -389,7 +396,7 @@ test("moves and resizes columns by dragging, and remembers it", async () => {
   const stored = app.storage()["columns:services"]!;
   expect(stored).toContain('"pid":');
   expect(stored).toContain('"status"');
-  const reopened = await open("./App.tsx", {
+  const reopened = await open(".", {
     ...window,
     storage: {
       "columns:services": JSON.stringify({
@@ -409,7 +416,7 @@ test("moves and resizes columns by dragging, and remembers it", async () => {
 });
 
 test("shows a floating column chip that follows the pointer while dragging", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   await app.press("label:Services");
   expect(app.layout("id:col-drag-ghost")).toBe(null);
   const before = app.layout("id:colhead-status")!;
@@ -429,7 +436,7 @@ test("shows a floating column chip that follows the pointer while dragging", asy
 });
 
 test("switches the language from the settings combobox", async () => {
-  const app = await open("./App.tsx", window);
+  const app = await open(".", window);
   await app.press("label:Settings");
   expect(app.texts()).toContain("Follow system · English");
   expect(app.texts()).toContain("Language");

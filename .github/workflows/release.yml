@@ -36,7 +36,15 @@ jobs:
       - name: Cache cargo registry and target
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "ui/ext/rtaskmanager-native -> target"
+          workspaces: "ui -> target"
+
+      - name: Cache nsh build outputs
+        uses: actions/cache@v4
+        with:
+          path: ui/.nsh/rust/target
+          key: ${{ runner.os }}-nsh-${{ hashFiles('ui/Cargo.lock', 'crates/rtm-core/Cargo.toml', 'crates/rtm-types/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-nsh-
 
       - name: Install nsh
         shell: pwsh
