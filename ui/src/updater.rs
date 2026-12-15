@@ -303,6 +303,18 @@ fn http_agent(settings: &Settings, timeout: Duration) -> Result<ureq::Agent, Str
     let mut config = ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .user_agent(USER_AGENT);
+    // ureq defaults to Rustls whatever features are enabled; on Windows the
+    // build carries native-tls (SChannel) only, so pick it explicitly and
+    // verify against the system certificate store.
+    #[cfg(target_os = "windows")]
+    {
+        config = config.tls_config(
+            ureq::tls::TlsConfig::builder()
+                .provider(ureq::tls::TlsProvider::NativeTls)
+                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+                .build(),
+        );
+    }
     if let Some(proxy) = proxy_url(settings) {
         let parsed = ureq::Proxy::new(&proxy).map_err(|error| format!("proxy {proxy}: {error}"))?;
         config = config.proxy(Some(parsed));
@@ -579,6 +591,18 @@ mod tests {
         assert_eq!(
             download_url(&settings, "https://api.github.com/repos/a/b"),
             "https://api.github.com/repos/a/b"
+        );
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn update_agent_uses_schannel() {
+        // The Windows build has only ureq's native-tls feature, while ureq's
+        // default provider is Rustls (which panics on the first https call).
+        let agent = http_agent(&Settings::default(), Duration::from_secs(5)).unwrap();
+        assert_eq!(
+            agent.config().tls_config().provider(),
+            ureq::tls::TlsProvider::NativeTls
         );
     }
 
