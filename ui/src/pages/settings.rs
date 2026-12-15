@@ -5,7 +5,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use nsh_base::{SelectEntry, SelectItem, input, select};
+use nsh_base::input;
 use nsh_core::prelude::*;
 
 use crate::i18n::{available_languages, current_locale, language_name, tr, tr_args};
@@ -306,8 +306,71 @@ const START_PAGES: [(&str, &str); 4] = [
 ];
 
 /// The 220 px combo trigger every picker in Settings draws.
-fn select_trigger(text_el: impl IntoElement) -> impl IntoElement {
+/* --------------------------------------------------------------- pickers */
+
+#[derive(Clone, PartialEq, Default)]
+struct PickerOpen {
+    id: String,
+    x: f32,
+    y: f32,
+    width: f32,
+}
+
+fn picker_open() -> Signal<PickerOpen> {
+    global::<PickerOpen>()
+}
+
+fn close_picker() {
+    picker_open().set(PickerOpen::default());
+}
+
+/// Measures a picker's trigger and opens the dropdown directly below it. The
+/// popup is rendered inside the zoom-scaled root (see `picker_layer`), so its
+/// coordinates are the same layout coordinates `measure` reports.
+fn open_picker(id: &'static str, anchor: ElementRef) {
+    spawn(async move {
+        let Some(m) = anchor.measure().await else {
+            return;
+        };
+        let zoom = settings::zoom_scale().max(0.1);
+        let viewport = nsh_core::prelude::window();
+        let view_w = viewport.width.0 / zoom;
+        let view_h = viewport.height.0 / zoom;
+        let width = m.frame.size.width.0;
+        let mut y = m.page.y.0 + m.frame.size.height.0 + 4.0;
+        let rows = match id {
+            "zoom" => 1 + settings::ZOOM_LEVELS.len(),
+            "language" => 1 + available_languages().len(),
+            "font-weight" => theme::FONT_WEIGHTS.len(),
+            _ => 10,
+        };
+        let popup_h = (rows as f32 * 33.0 + 8.0)
+            .min(348.0)
+            .min((view_h - 8.0).max(40.0));
+        if y + popup_h > view_h {
+            y = (m.page.y.0 - popup_h - 4.0).max(4.0);
+        }
+        let x = m.page.x.0.min((view_w - width - 4.0).max(4.0));
+        picker_open().set(PickerOpen {
+            id: id.to_owned(),
+            x,
+            y,
+            width,
+        });
+    });
+}
+
+fn picker_trigger(
+    id: &'static str,
+    test_id: &'static str,
+    label: impl IntoReactive<SharedString>,
+) -> impl IntoElement {
+    let anchor = element_ref();
     view()
+        .role(AccessibilityRole::Combobox)
+        .test_id(test_id)
+        .on_press(move || open_picker(id, anchor))
+        .element_ref(&anchor)
         .w(px(220.0))
         .h(px(32.0))
         .flex_row()
@@ -321,23 +384,282 @@ fn select_trigger(text_el: impl IntoElement) -> impl IntoElement {
         .bg(move || ui().page)
         .motion(140.0)
         .hover(|s| s.bg(move || ui().hover))
-        .child(text_el)
+        .child(
+            ui_text(label, 12.0, Weight::Body, |p| p.text)
+                .flex_1()
+                .number_of_lines(1),
+        )
         .child(icon(glyph::CHEVRON_DOWN, 10.0, |p| p.muted))
 }
 
-fn select_popup_style(s: nsh_core::element::StyleRefinement) -> nsh_core::element::StyleRefinement {
-    s.bg(move || ui().page)
-        .border_1()
-        .border_color(move || ui().border)
-        .rounded(px(6.0))
-        .pt(px(4.0))
-        .pb(px(4.0))
-        .shadow([nsh_core::BoxShadow {
-            offset_y: px(4.0),
-            blur: px(14.0),
-            color: rgba(0x00000033u32).into(),
-            ..nsh_core::BoxShadow::default()
-        }])
+fn picker_row(
+    test_id: String,
+    selected: Rc<dyn Fn() -> bool>,
+    on_press: impl Fn() + 'static,
+    content: impl IntoElement,
+) -> AnyElement {
+    let s1 = selected;
+    view()
+        .test_id(&test_id)
+        .h(px(32.0))
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .pl(px(10.0))
+        .pr(px(10.0))
+        .rounded(px(4.0))
+        .bg(move || {
+            if s1() {
+                ui().subtle
+            } else {
+                transparent_black()
+            }
+        })
+        .motion_colors(120.0)
+        .hover(|s| s.bg(move || ui().hover))
+        .on_press(on_press)
+        .child(content)
+        .into_element()
+}
+
+/// The Settings dropdown layer: a full-size click-catcher and the open list,
+/// positioned with the logical coordinates measured from its trigger. It is a
+/// child of the zoomed stage, so it scales and stays aligned at every zoom.
+pub fn picker_layer() -> AnyElement {
+    when(
+        move || !picker_open().get().id.is_empty(),
+        move || {
+            view()
+                .absolute()
+                .left_0()
+                .top_0()
+                .right_0()
+                .bottom_0()
+                .child(
+                    view()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .right_0()
+                        .bottom_0()
+                        .on_press(close_picker),
+                )
+                .child(
+                    view()
+                        .absolute()
+                        .left(move || px(picker_open().get().x))
+                        .top(move || px(picker_open().get().y))
+                        .w(move || px(picker_open().get().width))
+                        .bg(move || ui().page)
+                        .border_1()
+                        .border_color(move || ui().border)
+                        .rounded(px(6.0))
+                        .pt(px(4.0))
+                        .pb(px(4.0))
+                        .shadow([BoxShadow {
+                            offset_y: px(4.0),
+                            blur: px(14.0),
+                            color: rgba(0x00000033u32).into(),
+                            ..BoxShadow::default()
+                        }])
+                        .child(
+                            scroll().max_h(px(340.0)).child(
+                                view()
+                                    .flex_col()
+                                    .gap(px(1.0))
+                                    .pl(px(4.0))
+                                    .pr(px(4.0))
+                                    .children(picker_rows()),
+                            ),
+                        ),
+                )
+        },
+    )
+    .into_element()
+}
+
+fn picker_rows() -> Vec<AnyElement> {
+    let id = picker_open().get().id;
+    match id.as_str() {
+        "language" => language_rows(),
+        "zoom" => zoom_rows(),
+        "font" => font_rows(),
+        "font-weight" => font_weight_rows(),
+        _ => Vec::new(),
+    }
+}
+
+fn simple_row(
+    test_id: String,
+    selected_value: String,
+    current_value: impl Fn() -> String + 'static,
+    on_choose: impl Fn(String) + 'static,
+    title: String,
+) -> AnyElement {
+    let active: Rc<dyn Fn() -> bool> = {
+        let current_value = Rc::new(current_value);
+        let selected_value = selected_value.clone();
+        Rc::new(move || current_value() == selected_value)
+    };
+    let a_bg = active.clone();
+    let a_weight = active.clone();
+    let a_color = active;
+    let choose_value = selected_value;
+    picker_row(
+        test_id,
+        a_bg,
+        move || {
+            on_choose(choose_value.clone());
+            close_picker();
+        },
+        ui_text(title, 12.0, make_weight_dyn(a_weight), move |p| {
+            if a_color() { p.rail_active } else { p.text }
+        })
+        .ellipsis(),
+    )
+}
+
+fn language_rows() -> Vec<AnyElement> {
+    let mut items = vec![("system".to_owned(), tr("Follow system"))];
+    for language in available_languages() {
+        items.push((language.tag.to_owned(), language.name.to_owned()));
+    }
+    items
+        .into_iter()
+        .map(|(value, title)| {
+            simple_row(
+                format!("language-{value}"),
+                value,
+                || {
+                    current()
+                        .language
+                        .clone()
+                        .unwrap_or_else(|| "system".to_owned())
+                },
+                move |chosen| {
+                    modify(|s| {
+                        s.language = if chosen == "system" {
+                            None
+                        } else {
+                            Some(chosen)
+                        }
+                    });
+                },
+                title,
+            )
+        })
+        .collect()
+}
+
+fn zoom_rows() -> Vec<AnyElement> {
+    let mut items = vec![("system".to_owned(), tr("Follow system"))];
+    for level in settings::ZOOM_LEVELS {
+        items.push((level.to_owned(), format!("{level}%")));
+    }
+    items
+        .into_iter()
+        .map(|(value, title)| {
+            simple_row(
+                format!("zoom-{value}"),
+                value,
+                || current().zoom,
+                move |chosen| modify(|s| s.zoom = chosen),
+                title,
+            )
+        })
+        .collect()
+}
+
+fn font_weight_rows() -> Vec<AnyElement> {
+    theme::FONT_WEIGHTS
+        .iter()
+        .map(|&weight| {
+            simple_row(
+                format!("font-weight-{weight}"),
+                weight.to_string(),
+                || current().font_weight.to_string(),
+                move |chosen| {
+                    if let Ok(weight) = chosen.parse::<u16>() {
+                        modify(|s| s.font_weight = weight);
+                    }
+                },
+                tr(theme::font_weight_label(weight)),
+            )
+        })
+        .collect()
+}
+
+fn font_rows() -> Vec<AnyElement> {
+    let mut items = vec![("system".to_owned(), tr("Follow system"))];
+    for family in sys::system_fonts() {
+        items.push((family.clone(), family));
+    }
+    items
+        .into_iter()
+        .map(|(value, title)| {
+            let active: Rc<dyn Fn() -> bool> = {
+                let value = value.clone();
+                Rc::new(move || {
+                    let family = current().font_family;
+                    let chosen = if family.is_empty() {
+                        "system".to_owned()
+                    } else {
+                        family
+                    };
+                    chosen == value
+                })
+            };
+            let a_bg = active.clone();
+            let a_color = active.clone();
+            let weight = make_weight_dyn(active);
+            let family = if value == "system" {
+                None
+            } else {
+                Some(SharedString::from(value.clone()))
+            };
+            let choose = value.clone();
+            let content = text(title)
+                .style_with(move |s| {
+                    let mut s = s
+                        .text_size(px(theme::fs(12.0)))
+                        .letter_spacing(px(theme::tracking()))
+                        .text_color(if a_color() {
+                            ui().rail_active
+                        } else {
+                            ui().text
+                        })
+                        .flex_grow(1.0)
+                        .min_w(px(0.0));
+                    if let Some(family) = &family {
+                        s = s.font_family(family.clone());
+                    } else if let Some(family) = theme::ui_font() {
+                        s = s.font_family(SharedString::from(family));
+                    }
+                    let w = match &weight {
+                        Weight::Body => theme::body_weight().0,
+                        Weight::Fixed(w) => *w,
+                        Weight::Dynamic(f) => f(),
+                    };
+                    s.font_weight(FontWeight(w))
+                })
+                .number_of_lines(1);
+            picker_row(
+                format!("font-{value}"),
+                a_bg,
+                move || {
+                    modify(|s| {
+                        s.font_family = if choose == "system" {
+                            String::new()
+                        } else {
+                            choose.clone()
+                        }
+                    });
+                    close_picker();
+                },
+                content,
+            )
+        })
+        .collect()
 }
 
 fn make_weight_dyn(active: Rc<dyn Fn() -> bool>) -> Weight {
@@ -352,384 +674,6 @@ fn make_weight_dyn(active: Rc<dyn Fn() -> bool>) -> Weight {
 
 /// The language combobox: a styled trigger and a styled popup, since the app
 /// carries no Tailwind theme tokens to fall back on.
-fn language_picker() -> impl IntoElement {
-    let chosen: Rc<dyn Fn() -> String> = Rc::new(move || {
-        current()
-            .language
-            .clone()
-            .unwrap_or_else(|| "system".to_owned())
-    });
-    let c_value = chosen.clone();
-    let c_render = chosen.clone();
-    select()
-        .test_id("language-select")
-        .value(move || c_value())
-        .on_change(move |next: &Option<SharedString>| {
-            let tag = next
-                .as_ref()
-                .map(|value| value.to_string())
-                .filter(|value| value != "system");
-            modify(|s| s.language = tag);
-        })
-        .items(move || {
-            let mut items = vec![SelectItem::new("system", tr("Follow system"))];
-            for language in available_languages() {
-                items.push(SelectItem::new(language.tag, language.name));
-            }
-            items
-        })
-        .render_item(move |entry: &SelectEntry| {
-            let value = entry.value.to_string();
-            let active: Rc<dyn Fn() -> bool> = {
-                let chosen = c_render.clone();
-                let value = value.clone();
-                Rc::new(move || chosen() == value)
-            };
-            let a1 = active.clone();
-            let a2 = active.clone();
-            let title = view()
-                .flex_1()
-                .min_w(px(0.0))
-                .flex_row()
-                .items_center()
-                .gap(px(8.0))
-                .child(
-                    ui_text(
-                        entry.title.clone(),
-                        12.0,
-                        make_weight_dyn(a1.clone()),
-                        move |p| if a1() { p.rail_active } else { p.text },
-                    )
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .ellipsis(),
-                )
-                .when(value == "system", |v| {
-                    v.child(
-                        ui_text(
-                            move || language_name(&current_locale()),
-                            11.0,
-                            Weight::Body,
-                            |p| p.muted,
-                        )
-                        .number_of_lines(1),
-                    )
-                });
-            view()
-                .test_id(&format!("language-{value}"))
-                .h(px(32.0))
-                .flex_row()
-                .items_center()
-                .gap(px(8.0))
-                .pl(px(10.0))
-                .pr(px(10.0))
-                .rounded(px(4.0))
-                .bg(move || {
-                    if a2() {
-                        ui().subtle
-                    } else {
-                        transparent_black()
-                    }
-                })
-                .motion_colors(120.0)
-                .hover(move |s| s.bg(move || ui().hover))
-                .child(title)
-        })
-        .popup_style(select_popup_style)
-        .list_style(|s| s.gap(px(1.0)))
-        .trigger(select_trigger(
-            ui_text(
-                move || {
-                    let settings = current();
-                    match &settings.language {
-                        Some(tag) => language_name(tag),
-                        None => format!(
-                            "{} · {}",
-                            tr("Follow system"),
-                            language_name(&current_locale())
-                        ),
-                    }
-                },
-                12.0,
-                Weight::Body,
-                |p| p.text,
-            )
-            .flex_1()
-            .number_of_lines(1),
-        ))
-}
-
-/// What the zoom select shows: `Follow system`, or `125%`.
-fn zoom_label(value: &str) -> String {
-    if value == "system" {
-        tr("Follow system")
-    } else {
-        format!("{value}%")
-    }
-}
-
-fn zoom_picker() -> impl IntoElement {
-    let chosen: Rc<dyn Fn() -> String> = Rc::new(move || current().zoom);
-    let c_value = chosen.clone();
-    let c_render = chosen.clone();
-    select()
-        .test_id("zoom-select")
-        .value(move || c_value())
-        .on_change(move |next: &Option<SharedString>| {
-            let value = next
-                .as_ref()
-                .map(|value| value.to_string())
-                .filter(|value| {
-                    value == "system" || settings::ZOOM_LEVELS.contains(&value.as_str())
-                })
-                .unwrap_or_else(|| "system".to_owned());
-            modify(|s| s.zoom = value);
-        })
-        .items(move || {
-            let mut items = vec![SelectItem::new("system", tr("Follow system"))];
-            for level in settings::ZOOM_LEVELS {
-                items.push(SelectItem::new(level, format!("{level}%")));
-            }
-            items
-        })
-        .render_item(move |entry: &SelectEntry| {
-            let value = entry.value.to_string();
-            let active: Rc<dyn Fn() -> bool> = {
-                let chosen = c_render.clone();
-                let value = value.clone();
-                Rc::new(move || chosen() == value)
-            };
-            let a1 = active.clone();
-            let a2 = active.clone();
-            view()
-                .test_id(&format!("zoom-{value}"))
-                .h(px(32.0))
-                .flex_row()
-                .items_center()
-                .gap(px(8.0))
-                .pl(px(10.0))
-                .pr(px(10.0))
-                .rounded(px(4.0))
-                .bg(move || {
-                    if a2() {
-                        ui().subtle
-                    } else {
-                        transparent_black()
-                    }
-                })
-                .motion_colors(120.0)
-                .hover(move |s| s.bg(move || ui().hover))
-                .child(
-                    ui_text(
-                        entry.title.clone(),
-                        12.0,
-                        make_weight_dyn(a1.clone()),
-                        move |p| if a1() { p.rail_active } else { p.text },
-                    )
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .ellipsis(),
-                )
-        })
-        .popup_style(select_popup_style)
-        .list_style(|s| s.gap(px(1.0)))
-        .trigger(select_trigger(
-            ui_text(
-                move || zoom_label(&current().zoom),
-                12.0,
-                Weight::Body,
-                |p| p.text,
-            )
-            .flex_1()
-            .number_of_lines(1),
-        ))
-}
-
-/// The installed system fonts, searchable; the first row keeps the app's own.
-fn font_picker() -> impl IntoElement {
-    let chosen: Rc<dyn Fn() -> String> = Rc::new(move || {
-        let family = current().font_family;
-        if family.is_empty() {
-            "system".to_owned()
-        } else {
-            family
-        }
-    });
-    let c_value = chosen.clone();
-    let c_render = chosen;
-    select()
-        .test_id("font-select")
-        .value(move || c_value())
-        .on_change(move |next: &Option<SharedString>| {
-            let family = next
-                .as_ref()
-                .map(|value| value.to_string())
-                .filter(|value| value != "system")
-                .unwrap_or_default();
-            modify(|s| s.font_family = family);
-        })
-        .items(move || {
-            let mut items = vec![SelectItem::new("system", tr("Follow system"))];
-            for family in sys::system_fonts() {
-                items.push(SelectItem::new(family.clone(), family));
-            }
-            items
-        })
-        .render_item(move |entry: &SelectEntry| {
-            let value = entry.value.to_string();
-            let active: Rc<dyn Fn() -> bool> = {
-                let chosen = c_render.clone();
-                let value = value.clone();
-                Rc::new(move || chosen() == value)
-            };
-            let a1 = active.clone();
-            let a2 = active.clone();
-            let family: Option<SharedString> = if value == "system" {
-                None
-            } else {
-                Some(entry.title.clone())
-            };
-            let weight = make_weight_dyn(active);
-            view()
-                .h(px(32.0))
-                .flex_row()
-                .items_center()
-                .gap(px(8.0))
-                .pl(px(10.0))
-                .pr(px(10.0))
-                .rounded(px(4.0))
-                .bg(move || {
-                    if a1() {
-                        ui().subtle
-                    } else {
-                        transparent_black()
-                    }
-                })
-                .motion_colors(120.0)
-                .hover(|s| s.bg(move || ui().hover))
-                .child(
-                    text(entry.title.clone())
-                        .style_with(move |s| {
-                            let mut s = s
-                                .text_size(px(theme::fs(12.0)))
-                                .letter_spacing(px(theme::tracking()))
-                                .text_color(if a2() { ui().rail_active } else { ui().text })
-                                .flex_grow(1.0)
-                                .min_w(px(0.0));
-                            if let Some(family) = &family {
-                                s = s.font_family(family.clone());
-                            } else if let Some(family) = theme::ui_font() {
-                                s = s.font_family(SharedString::from(family));
-                            }
-                            let w = match &weight {
-                                Weight::Body => theme::body_weight().0,
-                                Weight::Fixed(w) => *w,
-                                Weight::Dynamic(f) => f(),
-                            };
-                            s.font_weight(FontWeight(w))
-                        })
-                        .number_of_lines(1),
-                )
-        })
-        .popup_style(select_popup_style)
-        .list_style(|s| s.gap(px(1.0)))
-        .trigger(select_trigger(
-            ui_text(
-                move || {
-                    let family = current().font_family;
-                    if family.is_empty() {
-                        tr("Follow system")
-                    } else {
-                        family
-                    }
-                },
-                12.0,
-                Weight::Body,
-                |p| p.text,
-            )
-            .flex_1()
-            .number_of_lines(1),
-        ))
-}
-
-/// The regular body weight; headings and emphasis keep their own weights.
-fn font_weight_picker() -> impl IntoElement {
-    let chosen: Rc<dyn Fn() -> String> = Rc::new(move || current().font_weight.to_string());
-    let c_value = chosen.clone();
-    let c_render = chosen;
-    select()
-        .test_id("font-weight-select")
-        .value(move || c_value())
-        .on_change(move |next: &Option<SharedString>| {
-            let weight = next.as_ref().and_then(|value| value.parse::<u16>().ok());
-            if let Some(weight) = weight
-                && theme::is_font_weight(weight)
-            {
-                modify(|s| s.font_weight = weight);
-            }
-        })
-        .items(|| {
-            theme::FONT_WEIGHTS
-                .iter()
-                .map(|&weight| {
-                    SelectItem::new(weight.to_string(), tr(theme::font_weight_label(weight)))
-                })
-                .collect::<Vec<_>>()
-        })
-        .render_item(move |entry: &SelectEntry| {
-            let value = entry.value.to_string();
-            let active: Rc<dyn Fn() -> bool> = {
-                let chosen = c_render.clone();
-                let value = value.clone();
-                Rc::new(move || chosen() == value)
-            };
-            let a1 = active.clone();
-            let a2 = active.clone();
-            view()
-                .test_id(&format!("font-weight-{value}"))
-                .h(px(32.0))
-                .flex_row()
-                .items_center()
-                .gap(px(8.0))
-                .pl(px(10.0))
-                .pr(px(10.0))
-                .rounded(px(4.0))
-                .bg(move || {
-                    if a1() {
-                        ui().subtle
-                    } else {
-                        transparent_black()
-                    }
-                })
-                .motion_colors(120.0)
-                .hover(|s| s.bg(move || ui().hover))
-                .child(
-                    ui_text(
-                        entry.title.clone(),
-                        12.0,
-                        make_weight_dyn(active),
-                        move |p| if a2() { p.rail_active } else { p.text },
-                    )
-                    .ellipsis(),
-                )
-        })
-        .popup_style(select_popup_style)
-        .list_style(|s| s.gap(px(1.0)))
-        .trigger(select_trigger(
-            ui_text(
-                move || {
-                    let weight = current().font_weight;
-                    theme::font_weight_label(weight).to_owned()
-                },
-                12.0,
-                Weight::Body,
-                |p| p.text,
-            )
-            .flex_1()
-            .number_of_lines(1),
-        ))
-}
-
 struct StepButton {
     id: &'static str,
     glyph_text: &'static str,
@@ -892,7 +836,14 @@ pub fn settings_page() -> impl IntoElement {
             settings_row(
                 move || tr("Zoom"),
                 move || tr("Scale the whole interface; follows the system by default"),
-                zoom_picker(),
+                picker_trigger("zoom", "zoom-select", move || {
+                    let zoom = current().zoom;
+                    if zoom == "system" {
+                        tr("Follow system")
+                    } else {
+                        format!("{zoom}%")
+                    }
+                }),
             )
             .into_element(),
             settings_row(
@@ -907,7 +858,16 @@ pub fn settings_page() -> impl IntoElement {
             settings_row(
                 move || tr("Language"),
                 move || tr("Interface display language; follows the system by default"),
-                language_picker(),
+                picker_trigger("language", "language-select", move || {
+                    match &current().language {
+                        Some(tag) => language_name(tag),
+                        None => format!(
+                            "{} · {}",
+                            tr("Follow system"),
+                            language_name(&current_locale())
+                        ),
+                    }
+                }),
             )
             .into_element(),
         ],
@@ -921,7 +881,14 @@ pub fn settings_page() -> impl IntoElement {
                 move || {
                     tr("Choose an installed system font; text without an explicit font uses it")
                 },
-                font_picker(),
+                picker_trigger("font", "font-select", move || {
+                    let family = current().font_family;
+                    if family.is_empty() {
+                        tr("Follow system")
+                    } else {
+                        family
+                    }
+                }),
             )
             .into_element(),
             settings_row(
@@ -935,7 +902,9 @@ pub fn settings_page() -> impl IntoElement {
                 move || {
                     tr("Set the regular body weight; headings and emphasis keep their hierarchy")
                 },
-                font_weight_picker(),
+                picker_trigger("font-weight", "font-weight-select", move || {
+                    theme::font_weight_label(current().font_weight).to_owned()
+                }),
             )
             .into_element(),
             settings_row(

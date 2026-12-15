@@ -66,6 +66,7 @@ pub fn App() -> impl IntoElement {
                     ),
             )
             .child(shell::rail_layer())
+            .child(crate::pages::settings::picker_layer())
             .child(shell::dialog_layer())
             .child(shell::toast_layer());
         view()

@@ -539,3 +539,20 @@ test("configures automatic updates, proxy and mirror in settings", async () => {
   expect(saved).toContain('"proxy":"http://127.0.0.1:10808"');
   expect(saved).toContain('"githubMirror":"https://ghfast.top/"');
 });
+
+test("keeps combobox popups aligned with their trigger at every zoom", async () => {
+  const app = await open(".", {
+    ...window,
+    storage: { settings: JSON.stringify({ zoom: "125" }) },
+  });
+  await app.press("label:Settings");
+  const trigger = app.layout("id:zoom-select")!;
+  await app.press("id:zoom-select");
+  const first = app.layout("id:zoom-system")!;
+  expect(first.x).toBeGreaterThan(trigger.x);
+  expect(first.x).toBeLessThan(trigger.x + 10);
+  expect(first.y).toBeGreaterThan(trigger.y + trigger.height);
+  expect(first.y).toBeLessThan(trigger.y + trigger.height + 16);
+  expect(first.width).toBeGreaterThan(trigger.width - 14);
+  expect(first.width).toBeLessThan(trigger.width);
+});
