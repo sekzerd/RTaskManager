@@ -19,6 +19,7 @@ fn boot() {
     settings::apply(&loaded);
     page().set(loaded.start_page());
     state::start_polling();
+    crate::updater::start();
 }
 
 /// The application's root component: the main window and its content.

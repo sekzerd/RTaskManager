@@ -139,6 +139,31 @@ pub fn set_interval(ms: u64) {
         .store(ms.clamp(250, 10_000), Ordering::Relaxed);
 }
 
+/// The proxy Windows is configured to use (the WinINET setting under Internet
+/// Options), or the proxy environment variables elsewhere. `None` means a
+/// direct connection.
+pub fn system_proxy() -> Option<String> {
+    #[cfg(windows)]
+    {
+        sys::win::system_proxy()
+    }
+    #[cfg(not(windows))]
+    {
+        [
+            "ALL_PROXY",
+            "all_proxy",
+            "HTTPS_PROXY",
+            "https_proxy",
+            "HTTP_PROXY",
+            "http_proxy",
+        ]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .map(|value| value.trim().to_owned())
+        .find(|value| !value.is_empty())
+    }
+}
+
 /// Asks for SRUM history of `range` on its thread.
 pub fn request_history(range: HistoryRange) {
     let shared = shared();

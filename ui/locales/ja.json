@@ -379,5 +379,13 @@
  "Scale the whole interface; follows the system by default": "インターフェース全体を拡大縮小します。既定ではシステムに従います",
  "3D": "3D",
  "Video Encode": "ビデオ エンコード",
- "Video Decode": "ビデオ デコード"
+ "Video Decode": "ビデオ デコード",
+ "Updates": "更新",
+ "Automatic updates": "自動更新",
+ "Check GitHub in the background, download and install new versions": "バックグラウンドで GitHub の新しいバージョンを確認し、自動でダウンロードして更新します",
+ "Proxy server": "プロキシサーバー",
+ "HTTP or SOCKS proxy for updates; empty follows the system proxy": "更新に使う HTTP または SOCKS プロキシ。空欄ならシステムのプロキシに従います",
+ "Follow system proxy": "システムのプロキシに従う",
+ "GitHub mirror": "GitHub ミラー",
+ "Optional prefix for GitHub download links, e.g. https://ghfast.top/": "GitHub ダウンロードリンクに付ける任意のプレフィックス (例: https://ghfast.top/)"
 }

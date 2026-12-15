@@ -379,5 +379,13 @@
  "Scale the whole interface; follows the system by default": "缩放整个界面；默认跟随系统",
  "3D": "3D",
  "Video Encode": "视频编码",
- "Video Decode": "视频解码"
+ "Video Decode": "视频解码",
+ "Updates": "更新",
+ "Automatic updates": "自动更新",
+ "Check GitHub in the background, download and install new versions": "后台检查 GitHub 新版本，自动下载并完成更新",
+ "Proxy server": "代理服务器",
+ "HTTP or SOCKS proxy for updates; empty follows the system proxy": "更新使用的 HTTP 或 SOCKS 代理；留空则跟随系统代理",
+ "Follow system proxy": "跟随系统代理",
+ "GitHub mirror": "GitHub 加速镜像",
+ "Optional prefix for GitHub download links, e.g. https://ghfast.top/": "可选的 GitHub 下载加速前缀，例如 https://ghfast.top/"
 }

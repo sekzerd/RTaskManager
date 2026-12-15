@@ -5,8 +5,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use nsh_base::{SelectEntry, SelectItem, select};
-use nsh_core::element::desktop::restart;
+use nsh_base::{SelectEntry, SelectItem, input, select};
 use nsh_core::prelude::*;
 
 use crate::i18n::{available_languages, current_locale, language_name, tr, tr_args};
@@ -17,6 +16,7 @@ use crate::theme::{
     self, Ellipsis, FontWidth, MotionStyle, THEME_COLORS, Weight, animations_enabled, ui, ui_text,
 };
 use crate::ui::{card, glyph, hint, icon, page_heading};
+use crate::updater;
 
 fn modify(f: impl FnOnce(&mut Settings)) {
     let mut next = settings::settings().get();
@@ -44,188 +44,6 @@ fn refresh_elevation() {
     global::<ElevatedState>().set(ElevatedState {
         elevated: sys::is_elevated(),
         starts: sys::starts_elevated(),
-    });
-}
-
-/* ---------------------------------------------------------------- updater */
-
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-enum UpdatePhase {
-    #[default]
-    Idle,
-    Checking,
-    Current,
-    Available,
-    Downloading,
-    Installing,
-    Error,
-}
-
-#[derive(Clone, PartialEq, Default)]
-struct UpdateState {
-    phase: UpdatePhase,
-    version: String,
-    progress: u32,
-    error: String,
-    installable: bool,
-}
-
-fn update_state() -> UpdateState {
-    global::<UpdateState>().get()
-}
-
-fn set_update(f: impl FnOnce(&mut UpdateState)) {
-    global::<UpdateState>().update(f);
-}
-
-fn updater_config() -> Option<(nsh_updater::Config, Vec<u8>)> {
-    let exe = std::env::current_exe().ok()?;
-    let shipped = exe
-        .parent()?
-        .join("nsh")
-        .join("assets")
-        .join("nsh-updater.json");
-    let bytes = match std::fs::read(&shipped) {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            // A development run has no shipped configuration: the values in
-            // nsh.json describe the same release feed.
-            let raw: serde_json::Value =
-                serde_json::from_str(include_str!("../../nsh.json")).ok()?;
-            let updater = raw.get("updater")?;
-            let info = app_info();
-            let version = info.and_then(|info| info.version).unwrap_or_else(|| {
-                raw.get("version")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("0.0.0")
-                    .to_owned()
-            });
-            let json = serde_json::json!({
-                "id": raw.get("id")?,
-                "version": version,
-                "name": raw.get("name"),
-                "github": updater.get("github"),
-                "publicKey": updater.get("publicKey"),
-            });
-            serde_json::to_vec(&json).ok()?
-        }
-    };
-    let config = nsh_updater::Config::parse(&bytes).ok()?;
-    Some((config, bytes))
-}
-
-fn manifest_url(config: &nsh_updater::Config) -> Option<String> {
-    if let Some(github) = &config.github {
-        return Some(format!(
-            "https://github.com/{github}/releases/latest/download/latest.json"
-        ));
-    }
-    config.url.clone()
-}
-
-async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
-    let response = fetch(HttpRequest::new("GET", url)).await?;
-    if !response.ok() {
-        return Err(format!("HTTP {}", response.status()));
-    }
-    Ok(response.body)
-}
-
-fn check_updates() {
-    set_update(|state| {
-        state.phase = UpdatePhase::Checking;
-        state.error.clear();
-    });
-    spawn(async move {
-        let result: Result<Option<(String, bool)>, String> = async {
-            let (config, bytes) =
-                updater_config().ok_or_else(|| "No update configuration".to_owned())?;
-            let url = manifest_url(&config).ok_or_else(|| "No update source".to_owned())?;
-            let manifest = fetch_bytes(&url).await?;
-            let signature = fetch_bytes(&format!("{url}.sig")).await.ok();
-            let platform = nsh_updater::platform();
-            let found = config
-                .check(&manifest, signature.as_deref(), &platform)
-                .map_err(|error| error.to_string())?;
-            Ok(found.map(|available| {
-                let installable =
-                    nsh_updater::install::Installation::current(&config.id, &bytes).is_some();
-                (available.version, installable)
-            }))
-        }
-        .await;
-        match result {
-            Ok(None) => set_update(|state| state.phase = UpdatePhase::Current),
-            Ok(Some((version, installable))) => set_update(|state| {
-                state.version = version;
-                state.installable = installable;
-                state.phase = UpdatePhase::Available;
-            }),
-            Err(error) => set_update(|state| {
-                state.error = error;
-                state.phase = UpdatePhase::Error;
-            }),
-        }
-    });
-}
-
-fn install_update() {
-    set_update(|state| {
-        state.phase = UpdatePhase::Downloading;
-        state.progress = 0;
-    });
-    spawn(async move {
-        let result: Result<(), String> = async {
-            let (config, bytes) =
-                updater_config().ok_or_else(|| "No update configuration".to_owned())?;
-            let url = manifest_url(&config).ok_or_else(|| "No update source".to_owned())?;
-            let manifest = fetch_bytes(&url).await?;
-            let signature = fetch_bytes(&format!("{url}.sig")).await.ok();
-            let platform = nsh_updater::platform();
-            let available = config
-                .check(&manifest, signature.as_deref(), &platform)
-                .map_err(|error| error.to_string())?
-                .ok_or_else(|| "No update available".to_owned())?;
-            let response = fetch(HttpRequest::new("GET", &available.url))
-                .await
-                .map_err(|error| error.to_string())?;
-            if !response.ok() {
-                return Err(format!("HTTP {}", response.status()));
-            }
-            let body = response.body;
-            let total = body.len() as u64;
-            let checksum = available.sha256.clone().unwrap_or_default();
-            let mut download = nsh_updater::Download::new(&checksum, available.size);
-            let chunk = 64 * 1024;
-            for piece in body.chunks(chunk) {
-                download.update(piece).map_err(|error| error.to_string())?;
-                timer(Duration::from_millis(1)).await;
-            }
-            download.finish().map_err(|error| error.to_string())?;
-            set_update(|state| state.progress = 100);
-            let dir = data_dir()
-                .ok_or_else(|| "No data directory".to_owned())?
-                .join("updates");
-            let _ = std::fs::create_dir_all(&dir);
-            let archive = dir.join("update.zip");
-            std::fs::write(&archive, &body).map_err(|error| error.to_string())?;
-            set_update(|state| state.phase = UpdatePhase::Installing);
-            let installation = nsh_updater::install::Installation::current(&config.id, &bytes)
-                .ok_or_else(|| "Not an installed app".to_owned())?;
-            installation
-                .install(&archive)
-                .map_err(|error| error.to_string())?;
-            restart();
-            let _ = total;
-            Ok(())
-        }
-        .await;
-        if let Err(error) = result {
-            set_update(|state| {
-                state.error = error;
-                state.phase = UpdatePhase::Error;
-            });
-        }
     });
 }
 
@@ -988,6 +806,54 @@ fn is_development() -> bool {
     app_info().is_some_and(|info| info.development)
 }
 
+/// A bordered single-line text setting. The input keeps its own signal so
+/// typing never re-renders the rest of Settings on every character; the value
+/// reaches `on_change` shortly after the last keystroke.
+fn text_setting(
+    test_id: &'static str,
+    value: impl Fn() -> String + 'static,
+    placeholder: impl IntoReactive<String>,
+    on_change: impl Fn(String) + 'static,
+) -> impl IntoElement {
+    let text = signal(value());
+    let revision = signal(0u64);
+    let commit: Rc<dyn Fn(String)> = Rc::new(on_change);
+    view()
+        .w_full()
+        .h(px(32.0))
+        .rounded(px(5.0))
+        .border_1()
+        .border_color(move || ui().border)
+        .bg(move || ui().page)
+        .flex_row()
+        .items_center()
+        .pl(px(8.0))
+        .pr(px(8.0))
+        .focus_within(|s| s.border_color(move || ui().accent))
+        .child(
+            input()
+                .test_id(test_id)
+                .value(move || text.get())
+                .placeholder(placeholder)
+                .placeholder_color(move || ui().muted)
+                .on_change(move |next: &str| {
+                    let next = next.to_owned();
+                    text.set(next.clone());
+                    let mark = revision.get() + 1;
+                    revision.set(mark);
+                    let commit = commit.clone();
+                    set_timeout(Duration::from_millis(300), move || {
+                        if revision.get() == mark {
+                            commit(next);
+                        }
+                    });
+                })
+                .h(px(28.0))
+                .flex_1()
+                .style_with(move |s| theme::apply_text_style(s, 12.0, &Weight::Body, |p| p.text)),
+        )
+}
+
 pub fn settings_page() -> impl IntoElement {
     refresh_elevation();
 
@@ -1197,6 +1063,45 @@ pub fn settings_page() -> impl IntoElement {
         ],
     );
 
+    let updates = card(
+        Some(move || tr("Updates")),
+        vec![
+            settings_row(
+                move || tr("Automatic updates"),
+                move || tr("Check GitHub in the background, download and install new versions"),
+                toggle(
+                    move || current().auto_update,
+                    false,
+                    Some("auto-update-toggle"),
+                    |on| settings::change_quiet(|s| s.auto_update = on),
+                ),
+            )
+            .into_element(),
+            settings_row(
+                move || tr("Proxy server"),
+                move || tr("HTTP or SOCKS proxy for updates; empty follows the system proxy"),
+                text_setting(
+                    "proxy-input",
+                    move || current().proxy,
+                    move || tr("Follow system proxy"),
+                    |next| settings::change_quiet(|s| s.proxy = next),
+                ),
+            )
+            .into_element(),
+            settings_row(
+                move || tr("GitHub mirror"),
+                move || tr("Optional prefix for GitHub download links, e.g. https://ghfast.top/"),
+                text_setting(
+                    "mirror-input",
+                    move || current().github_mirror,
+                    move || "https://github.com".to_owned(),
+                    |next| settings::change_quiet(|s| s.github_mirror = next),
+                ),
+            )
+            .into_element(),
+        ],
+    );
+
     let about = card(
         Some(move || tr("About RTaskManager")),
         vec![
@@ -1211,7 +1116,7 @@ pub fn settings_page() -> impl IntoElement {
                 },
                 settings_button(
                     move || {
-                        if update_state().phase == UpdatePhase::Checking {
+                        if updater::state().phase == updater::Phase::Checking {
                             tr("Checking for updates…")
                         } else {
                             tr("Check for updates")
@@ -1220,11 +1125,11 @@ pub fn settings_page() -> impl IntoElement {
                     false,
                     move || {
                         matches!(
-                            update_state().phase,
-                            UpdatePhase::Checking | UpdatePhase::Downloading
+                            updater::state().phase,
+                            updater::Phase::Checking | updater::Phase::Downloading
                         )
                     },
-                    check_updates,
+                    updater::check_now,
                 ),
             )
             .into_element(),
@@ -1247,7 +1152,7 @@ pub fn settings_page() -> impl IntoElement {
             )
             .into_element(),
             when(
-                move || update_state().phase == UpdatePhase::Current,
+                move || updater::state().phase == updater::Phase::Current,
                 move || {
                     ui_text(
                         move || {
@@ -1264,7 +1169,7 @@ pub fn settings_page() -> impl IntoElement {
             )
             .into_element(),
             when(
-                move || update_state().phase == UpdatePhase::Available,
+                move || updater::state().phase == updater::Phase::Available,
                 move || {
                     view()
                         .flex_row()
@@ -1274,7 +1179,7 @@ pub fn settings_page() -> impl IntoElement {
                             move || {
                                 tr_args(
                                     "A new version is available: %{0} (current %{1})",
-                                    &[update_state().version, settings_version()],
+                                    &[updater::state().version, settings_version()],
                                 )
                             },
                             12.0,
@@ -1284,18 +1189,22 @@ pub fn settings_page() -> impl IntoElement {
                         .child(settings_button(
                             move || tr("Update now"),
                             true,
-                            move || !update_state().installable,
-                            install_update,
+                            move || !updater::state().installable(),
+                            updater::install_now,
                         ))
                 },
             )
             .into_element(),
             when(
-                move || update_state().phase == UpdatePhase::Downloading,
+                move || updater::state().phase == updater::Phase::Downloading,
                 move || {
                     ui_text(
                         move || {
-                            format!("{} {}%", tr("Downloading update…"), update_state().progress)
+                            format!(
+                                "{} {}%",
+                                tr("Downloading update…"),
+                                updater::state().progress
+                            )
                         },
                         12.0,
                         Weight::Body,
@@ -1305,7 +1214,7 @@ pub fn settings_page() -> impl IntoElement {
             )
             .into_element(),
             when(
-                move || update_state().phase == UpdatePhase::Installing,
+                move || updater::state().phase == updater::Phase::Installing,
                 move || {
                     ui_text(
                         move || tr("Update installed, restarting…"),
@@ -1317,13 +1226,13 @@ pub fn settings_page() -> impl IntoElement {
             )
             .into_element(),
             when(
-                move || update_state().phase == UpdatePhase::Error,
+                move || updater::state().phase == updater::Phase::Error,
                 move || {
                     ui_text(
                         move || {
                             tr_args(
                                 "Update check failed: %{0}",
-                                std::slice::from_ref(&update_state().error),
+                                std::slice::from_ref(&updater::state().error),
                             )
                         },
                         12.0,
@@ -1356,6 +1265,7 @@ pub fn settings_page() -> impl IntoElement {
                     .child(font_card)
                     .child(behavior)
                     .child(administrator)
+                    .child(updates)
                     .child(about),
             ),
         )

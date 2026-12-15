@@ -522,3 +522,20 @@ test("shows GPU engine and memory charts on the performance page", async () => {
     expect(texts).toContain(label);
   }
 });
+
+test("configures automatic updates, proxy and mirror in settings", async () => {
+  const app = await open(".", window);
+  await app.press("label:Settings");
+  await app.scroll("id:settings-scroll", 1400);
+  expect(app.texts()).toContain("Automatic updates");
+  expect(app.accessibility("id:auto-update-toggle")!.checked).toBe("true");
+  await app.press("id:auto-update-toggle");
+  expect(app.storage()["settings"]).toContain('"autoUpdate":false');
+  await app.type("id:proxy-input", "http://127.0.0.1:10808");
+  await app.wait(450);
+  await app.type("id:mirror-input", "https://ghfast.top/");
+  await app.wait(450);
+  const saved = app.storage()["settings"]!;
+  expect(saved).toContain('"proxy":"http://127.0.0.1:10808"');
+  expect(saved).toContain('"githubMirror":"https://ghfast.top/"');
+});

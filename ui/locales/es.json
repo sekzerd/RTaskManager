@@ -379,5 +379,13 @@
  "Scale the whole interface; follows the system by default": "Escala toda la interfaz; de forma predeterminada sigue el sistema",
  "3D": "3D",
  "Video Encode": "Codificación de vídeo",
- "Video Decode": "Decodificación de vídeo"
+ "Video Decode": "Decodificación de vídeo",
+ "Updates": "Actualizaciones",
+ "Automatic updates": "Actualizaciones automáticas",
+ "Check GitHub in the background, download and install new versions": "Comprueba GitHub en segundo plano y descarga e instala nuevas versiones",
+ "Proxy server": "Servidor proxy",
+ "HTTP or SOCKS proxy for updates; empty follows the system proxy": "Proxy HTTP o SOCKS para las actualizaciones; vacío sigue el proxy del sistema",
+ "Follow system proxy": "Seguir el proxy del sistema",
+ "GitHub mirror": "Espejo de GitHub",
+ "Optional prefix for GitHub download links, e.g. https://ghfast.top/": "Prefijo opcional para los enlaces de descarga de GitHub, p. ej. https://ghfast.top/"
 }

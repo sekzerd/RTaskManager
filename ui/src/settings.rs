@@ -34,6 +34,12 @@ pub struct Settings {
     /// Interface zoom: `system` (Windows' own scale) or one of the
     /// percentages in `ZOOM_LEVELS`.
     pub zoom: String,
+    /// Check GitHub in the background and install new versions automatically.
+    pub auto_update: bool,
+    /// Explicit update proxy URL; empty follows the system proxy.
+    pub proxy: String,
+    /// Optional prefix for GitHub download links (`https://ghfast.top/`).
+    pub github_mirror: String,
 }
 
 impl Default for Settings {
@@ -51,6 +57,9 @@ impl Default for Settings {
             language: None,
             animations: true,
             zoom: "system".to_owned(),
+            auto_update: true,
+            proxy: String::new(),
+            github_mirror: String::new(),
         }
     }
 }
@@ -101,6 +110,8 @@ impl Settings {
         if self.zoom != "system" && !ZOOM_LEVELS.contains(&self.zoom.as_str()) {
             self.zoom = "system".to_owned();
         }
+        self.proxy = self.proxy.trim().to_owned();
+        self.github_mirror = self.github_mirror.trim().to_owned();
     }
 
     pub fn start_page(&self) -> Page {
@@ -139,6 +150,19 @@ pub fn update(next: Settings) {
     settings().set(next.clone());
     apply(&next);
     next.save();
+}
+
+/// Persists a setting that only the updater reads (proxy, mirror, automatic
+/// updates) without re-applying the theme and locale on every keystroke.
+pub fn update_quiet(next: Settings) {
+    settings().set(next.clone());
+    next.save();
+}
+
+pub fn change_quiet(f: impl FnOnce(&mut Settings)) {
+    let mut next = settings().get();
+    f(&mut next);
+    update_quiet(next);
 }
 
 /// Applies every setting to the live app.

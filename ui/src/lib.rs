@@ -19,6 +19,7 @@ mod state;
 mod sys;
 mod theme;
 mod ui;
+mod updater;
 
 use nsh_core::prelude::*;
 

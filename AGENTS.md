@@ -258,14 +258,16 @@ root (column, flex_1, backgroundColor = palette.page)
   `ONLOGON`, `RL HIGHEST`) through `schtasks /Create`, itself run with `runas`:
   one UAC prompt per change. `sys::starts_elevated()` queries the task, and the
   Settings page re-reads it 1.5 s after a change.
-- Updates use the `nsh-updater` crate directly (the upstream docs' Rust path): the
-  shipped `nsh/assets/nsh-updater.json` (or, in a development run, the same values
-  from `ui/nsh.json`) gives the `Config`; the manifest `latest.json` and its `.sig`
-  are fetched with `nsh_core::prelude::fetch`, verified by `Config::check`, the
-  archive is downloaded and checked with `Download`, written under the app's data
-  directory, swapped in with `Installation::install`, then `desktop::restart()`.
-  Signing uses the key in `keys/`: `update.pub` is in `nsh.json`, `update.secret`
-  is gitignored and belongs in the `UPDATE_KEY` repository secret.
+- Updates run in `ui/src/updater.rs` with blocking `ureq` on worker threads
+  (never JS `fetch`): the GitHub `releases/latest` API gives the tag and the
+  `RTaskManager-<version>.exe` asset, the exe is downloaded, checked against the
+  asset's SHA-256 digest when present, swapped in beside the running executable
+  (`<stem>.old.exe` backup, cleaned on next start) and the app restarts. This
+  works for both the standalone exe and the portable folder. Settings holds
+  `autoUpdate` (default on: checks 10 s after start and every 6 h, downloads and
+  installs without asking), `proxy` (empty: the Windows WinINET system proxy
+  from the registry) and `githubMirror` (optional prefix for GitHub download
+  links such as `https://ghfast.top/`).
 - Releasing: the tag workflow stamps the version into `ui/nsh.json`, then
   `nsh package ui --target windows` writes the portable directory and its
   archives; no installer is built. The release carries

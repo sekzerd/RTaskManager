@@ -10,6 +10,7 @@ publish = false
 nsh-core = "0.9.0"
 nsh-base = { version = "0.9.0", default-features = false }
 nsh-updater = "0.9.0"
+ureq = { version = "~3.5.2", features = ["platform-verifier", "socks-proxy"] }
 env_logger = "0.11"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rtm-types = { path = "../crates/rtm-types" }

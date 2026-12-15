@@ -11,7 +11,7 @@ pub const RELEASES_URL: &str = "https://github.com/sekzerd/RTaskManager/releases
 pub const LATEST_RELEASE_API_URL: &str =
     "https://api.github.com/repos/sekzerd/RTaskManager/releases/latest";
 
-fn system_proxy() -> Option<String> {
+pub fn system_proxy() -> Option<String> {
     use winreg::RegKey;
     use winreg::enums::HKEY_CURRENT_USER;
     let key = RegKey::predef(HKEY_CURRENT_USER)
