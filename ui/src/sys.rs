@@ -27,6 +27,13 @@ pub struct Shared {
     history_range: Mutex<HistoryRange>,
     history_request: AtomicBool,
     interval_ms: AtomicU64,
+    snapshot_gen: AtomicU64,
+    services_gen: AtomicU64,
+    startup_gen: AtomicU64,
+    connections_gen: AtomicU64,
+    sessions_gen: AtomicU64,
+    hardware_gen: AtomicU64,
+    history_gen: AtomicU64,
 }
 
 impl Shared {
@@ -42,6 +49,13 @@ impl Shared {
             history_range: Mutex::new(HistoryRange::Day),
             history_request: AtomicBool::new(true),
             interval_ms: AtomicU64::new(1000),
+            snapshot_gen: AtomicU64::new(0),
+            services_gen: AtomicU64::new(0),
+            startup_gen: AtomicU64::new(0),
+            connections_gen: AtomicU64::new(0),
+            sessions_gen: AtomicU64::new(0),
+            hardware_gen: AtomicU64::new(0),
+            history_gen: AtomicU64::new(0),
         })
     }
 
@@ -76,45 +90,76 @@ impl Shared {
         self.history.lock().map(|s| s.clone()).unwrap_or_default()
     }
 
+    pub fn gens(&self) -> (u64, u64, u64, u64, u64, u64, u64) {
+        (
+            self.snapshot_gen.load(Ordering::Relaxed),
+            self.services_gen.load(Ordering::Relaxed),
+            self.startup_gen.load(Ordering::Relaxed),
+            self.connections_gen.load(Ordering::Relaxed),
+            self.sessions_gen.load(Ordering::Relaxed),
+            self.hardware_gen.load(Ordering::Relaxed),
+            self.history_gen.load(Ordering::Relaxed),
+        )
+    }
+
     fn set_snapshot(&self, value: Snapshot) {
         if let Ok(mut guard) = self.snapshot.lock() {
             *guard = value;
+            self.snapshot_gen.fetch_add(1, Ordering::Relaxed);
         }
     }
 
     fn set_services(&self, value: Vec<ServiceItem>) {
-        if let Ok(mut guard) = self.services.lock() {
+        if let Ok(mut guard) = self.services.lock()
+            && *guard != value
+        {
             *guard = value;
+            self.services_gen.fetch_add(1, Ordering::Relaxed);
         }
     }
 
     fn set_startup(&self, value: Vec<StartupItem>) {
-        if let Ok(mut guard) = self.startup.lock() {
+        if let Ok(mut guard) = self.startup.lock()
+            && *guard != value
+        {
             *guard = value;
+            self.startup_gen.fetch_add(1, Ordering::Relaxed);
         }
     }
 
     fn set_connections(&self, value: Vec<ConnInfo>) {
-        if let Ok(mut guard) = self.connections.lock() {
+        if let Ok(mut guard) = self.connections.lock()
+            && *guard != value
+        {
             *guard = value;
+            self.connections_gen.fetch_add(1, Ordering::Relaxed);
         }
     }
 
     fn set_sessions(&self, value: Vec<SessionInfo>) {
-        if let Ok(mut guard) = self.sessions.lock() {
+        if let Ok(mut guard) = self.sessions.lock()
+            && *guard != value
+        {
             *guard = value;
+            self.sessions_gen.fetch_add(1, Ordering::Relaxed);
         }
     }
 
     fn set_hardware(&self, value: Hardware) {
-        if let Ok(mut guard) = self.hardware.lock() {
+        if let Ok(mut guard) = self.hardware.lock()
+            && *guard != value
+        {
             *guard = value;
+            self.hardware_gen.fetch_add(1, Ordering::Relaxed);
         }
     }
 
     fn set_history(&self, value: Vec<rtm_types::AppEntry>) {
-        if let Ok(mut guard) = self.history.lock() {
+        if let Ok(mut guard) = self.history.lock()
+            && *guard != value
+        {
             *guard = value;
+            self.history_gen.fetch_add(1, Ordering::Relaxed);
         }
     }
 }
@@ -225,7 +270,9 @@ fn start_sampler(shared: Arc<Shared>) {
                 connections.retain(|c| c.pid != 0);
                 shared.set_connections(connections);
                 shared.set_hardware(sys::info::hardware());
-                std::thread::sleep(Duration::from_secs(5));
+                // These lists change slowly; refreshing them every 10 s keeps
+                // the WMI queries from adding a periodic CPU spike.
+                std::thread::sleep(Duration::from_secs(10));
             }
         });
     }

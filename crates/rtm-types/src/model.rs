@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 /// One process row, already converted to the units the UI displays.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProcRow {
     pub pid: u32,
     pub parent: Option<u32>,
@@ -58,7 +58,7 @@ impl ProcRow {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DiskInfo {
     pub name: String,
     pub mount: String,
@@ -66,7 +66,7 @@ pub struct DiskInfo {
     pub available: u64,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct NetInfo {
     pub name: String,
     pub mac: String,
@@ -77,7 +77,7 @@ pub struct NetInfo {
 }
 
 /// One complete system sample. Built by the agent, rendered by the UI.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
     pub procs: Vec<ProcRow>,
     pub cpu_total: f32,
@@ -155,7 +155,7 @@ impl Snapshot {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct GpuAdapter {
     pub name: String,
     pub driver: String,
@@ -163,7 +163,7 @@ pub struct GpuAdapter {
 }
 
 /// TCP or UDP endpoint owned by a local process.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ConnInfo {
     pub protocol: String,
     pub local: String,
@@ -174,7 +174,7 @@ pub struct ConnInfo {
     pub process: String,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ServiceItem {
     pub name: String,
     pub display: String,
@@ -186,7 +186,7 @@ pub struct ServiceItem {
     pub running: bool,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 /// The CPU's hardware shape: physical cores, split into performance and
 /// efficiency classes on a hybrid part, and the caches behind them.
 pub struct CpuTopology {
@@ -209,7 +209,7 @@ pub struct CpuTopology {
     pub l3_caches: usize,
 }
 
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StartupItem {
     pub name: String,
     pub command: String,
@@ -224,7 +224,7 @@ pub struct StartupItem {
     pub approved_key: String,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SessionInfo {
     pub id: u32,
     pub user: String,
@@ -233,7 +233,7 @@ pub struct SessionInfo {
     pub state: String,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AppEntry {
     pub name: String,
     pub cpu_seconds: f64,
@@ -321,7 +321,7 @@ mod tests {
 
 /// The machine's hardware as Windows' own inventory describes it: what the
 /// Performance page shows beside the live counters.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Hardware {
     /// Installed memory modules, one per stick.
     pub memory: Vec<MemoryModule>,
@@ -339,7 +339,7 @@ pub struct Hardware {
     pub adapters: Vec<Adapter>,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MemoryModule {
     pub locator: String,
     pub manufacturer: String,
@@ -347,7 +347,7 @@ pub struct MemoryModule {
     pub speed: u32,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Volume {
     pub mount: String,
     pub label: String,
@@ -356,7 +356,7 @@ pub struct Volume {
     pub free: u64,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Adapter {
     pub name: String,
     pub mac: String,
