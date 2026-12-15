@@ -374,5 +374,7 @@
  "Adjust the spacing between characters": "Ajustar el espacio entre caracteres",
  "Narrow": "Estrecho",
  "Standard": "Estándar",
- "Wide": "Ancho"
+ "Wide": "Ancho",
+ "Zoom": "Zoom",
+ "Scale the whole interface; follows the system by default": "Escala toda la interfaz; de forma predeterminada sigue el sistema"
 }

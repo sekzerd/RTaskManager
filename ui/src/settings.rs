@@ -31,6 +31,9 @@ pub struct Settings {
     pub language: Option<String>,
     /// Fade hover and state changes, and animate movement.
     pub animations: bool,
+    /// Interface zoom: `system` (Windows' own scale) or one of the
+    /// percentages in `ZOOM_LEVELS`.
+    pub zoom: String,
 }
 
 impl Default for Settings {
@@ -47,8 +50,31 @@ impl Default for Settings {
             replace_task_manager: false,
             language: None,
             animations: true,
+            zoom: "system".to_owned(),
         }
     }
+}
+
+/// The interface zoom levels offered in Settings, in percent.
+pub const ZOOM_LEVELS: [&str; 6] = ["50", "75", "100", "125", "150", "200"];
+
+/// The scale factor for a stored zoom value; `system` and unknown values
+/// render at 100 % because nsh already follows the display's DPI scale.
+pub fn zoom_scale_for(zoom: &str) -> f32 {
+    match zoom {
+        "50" => 0.5,
+        "75" => 0.75,
+        "100" => 1.0,
+        "125" => 1.25,
+        "150" => 1.5,
+        "200" => 2.0,
+        _ => 1.0,
+    }
+}
+
+/// The live interface scale factor from the settings.
+pub fn zoom_scale() -> f32 {
+    zoom_scale_for(&settings().get().zoom)
 }
 
 impl Settings {
@@ -71,6 +97,9 @@ impl Settings {
         }
         if self.interval < 250 {
             self.interval = 1000;
+        }
+        if self.zoom != "system" && !ZOOM_LEVELS.contains(&self.zoom.as_str()) {
+            self.zoom = "system".to_owned();
         }
     }
 

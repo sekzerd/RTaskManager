@@ -374,5 +374,7 @@
  "Adjust the spacing between characters": "文字間の間隔を調整します",
  "Narrow": "狭い",
  "Standard": "標準",
- "Wide": "広い"
+ "Wide": "広い",
+ "Zoom": "ズーム",
+ "Scale the whole interface; follows the system by default": "インターフェース全体を拡大縮小します。既定ではシステムに従います"
 }

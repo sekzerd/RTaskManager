@@ -374,5 +374,7 @@
  "Adjust the spacing between characters": "문자 사이의 간격 조정",
  "Narrow": "좁게",
  "Standard": "표준",
- "Wide": "넓게"
+ "Wide": "넓게",
+ "Zoom": "확대/축소",
+ "Scale the whole interface; follows the system by default": "전체 인터페이스 크기를 조정합니다. 기본값은 시스템 설정을 따릅니다"
 }

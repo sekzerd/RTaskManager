@@ -452,3 +452,41 @@ test("switches the language from the settings combobox", async () => {
   expect(app.texts()).toContain("设置");
   expect(app.texts()).toContain("简体中文");
 });
+
+test("keeps the process name column flexible after it is dragged", async () => {
+  const app = await open(".", window);
+  await app.waitFor("id:processes-scroll");
+  const before = app.layout("id:colhead-name")!;
+  await app.drag("id:colresize-name", { x: 40, y: 0 });
+  const after = app.layout("id:colhead-name")!;
+  expect(Math.round(after.width)).toBe(Math.round(before.width) + 40);
+  expect(app.storage()["columns:processes"]).toContain('"name"');
+  // The row spans the table, not a frozen width left behind by the drag.
+  const row = app.layout("id:colhead-gpu")!;
+  expect(row.y).toBeGreaterThan(0);
+});
+
+test("scales the interface from settings, following the system by default", async () => {
+  const app = await open(".", window);
+  await app.press("label:Settings");
+  expect(app.texts()).toContain("Zoom");
+  expect(app.texts()).toContain("Follow system");
+  await app.press("id:zoom-select");
+  for (const level of ["50", "75", "100", "125", "150", "200"]) {
+    expect(app.layout(`id:zoom-${level}`)).not.toBe(null);
+  }
+  await app.press("id:zoom-150");
+  await app.wait(50);
+  expect(app.storage()["settings"]).toContain('"zoom":"150"');
+  expect(app.texts()).toContain("150%");
+  // Controls still take clicks after the root is scaled.
+  await app.press("label:Processes");
+  expect(app.texts()).toContain("Name");
+
+  const reopened = await open(".", {
+    ...window,
+    storage: { settings: JSON.stringify({ zoom: "75" }) },
+  });
+  await reopened.press("label:Settings");
+  expect(reopened.texts()).toContain("75%");
+});

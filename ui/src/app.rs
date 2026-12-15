@@ -27,6 +27,7 @@ pub fn App() -> impl IntoElement {
     boot();
     let fade = motion();
     let last_page = stored(None::<crate::nav::Page>);
+    let viewport = signal((0.0_f32, 0.0_f32));
     effect(move || {
         let current = page().get();
         let previous = last_page.with(|p| p.replace(current));
@@ -42,8 +43,7 @@ pub fn App() -> impl IntoElement {
         }
     });
     let content = move || {
-        view()
-            .flex_1()
+        let children = view()
             .flex_col()
             .bg(move || ui().page)
             .child(shell::title_bar_view())
@@ -64,7 +64,49 @@ pub fn App() -> impl IntoElement {
             )
             .child(shell::rail_layer())
             .child(shell::dialog_layer())
-            .child(shell::toast_layer())
+            .child(shell::toast_layer());
+        view()
+            .flex_1()
+            .relative()
+            .overflow_hidden()
+            .bg(move || ui().page)
+            .on_layout(move |bounds: &Bounds<Points>| {
+                let next = (bounds.size.width.0, bounds.size.height.0);
+                let current = viewport.get();
+                if (current.0 - next.0).abs() > 0.1 || (current.1 - next.1).abs() > 0.1 {
+                    viewport.set(next);
+                }
+            })
+            .child(
+                // The interface is laid out at window size divided by the zoom
+                // factor and then scaled back up, so every page, the rail and
+                // the dialogs zoom together without touching their own sizes.
+                view()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .w(move || {
+                        let zoom = settings::zoom_scale();
+                        let (width, _) = viewport.get();
+                        let width = if width > 0.0 { width } else {
+                            nsh_core::prelude::window().width.0
+                        };
+                        px((width / zoom).max(1.0))
+                    })
+                    .h(move || {
+                        let zoom = settings::zoom_scale();
+                        let (_, height) = viewport.get();
+                        let height = if height > 0.0 {
+                            height
+                        } else {
+                            nsh_core::prelude::window().height.0
+                        };
+                        px((height / zoom).max(1.0))
+                    })
+                    .origin_top_left()
+                    .scale(move || settings::zoom_scale())
+                    .child(children),
+            )
     };
     let mut bar = TitleBarOptions::default();
     bar.style = TitleBarStyle::Hidden;

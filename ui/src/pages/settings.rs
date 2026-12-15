@@ -641,6 +641,92 @@ fn language_picker() -> impl IntoElement {
         ))
 }
 
+/// What the zoom select shows: `Follow system`, or `125%`.
+fn zoom_label(value: &str) -> String {
+    if value == "system" {
+        tr("Follow system")
+    } else {
+        format!("{value}%")
+    }
+}
+
+fn zoom_picker() -> impl IntoElement {
+    let chosen: Rc<dyn Fn() -> String> = Rc::new(move || current().zoom);
+    let c_value = chosen.clone();
+    let c_render = chosen.clone();
+    select()
+        .test_id("zoom-select")
+        .value(move || c_value())
+        .on_change(move |next: &Option<SharedString>| {
+            let value = next
+                .as_ref()
+                .map(|value| value.to_string())
+                .filter(|value| {
+                    value == "system" || settings::ZOOM_LEVELS.contains(&value.as_str())
+                })
+                .unwrap_or_else(|| "system".to_owned());
+            modify(|s| s.zoom = value);
+        })
+        .items(move || {
+            let mut items = vec![SelectItem::new("system", tr("Follow system"))];
+            for level in settings::ZOOM_LEVELS {
+                items.push(SelectItem::new(level, format!("{level}%")));
+            }
+            items
+        })
+        .render_item(move |entry: &SelectEntry| {
+            let value = entry.value.to_string();
+            let active: Rc<dyn Fn() -> bool> = {
+                let chosen = c_render.clone();
+                let value = value.clone();
+                Rc::new(move || chosen() == value)
+            };
+            let a1 = active.clone();
+            let a2 = active.clone();
+            view()
+                .test_id(&format!("zoom-{value}"))
+                .h(px(32.0))
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .pl(px(10.0))
+                .pr(px(10.0))
+                .rounded(px(4.0))
+                .bg(move || {
+                    if a2() {
+                        ui().subtle
+                    } else {
+                        transparent_black()
+                    }
+                })
+                .motion_colors(120.0)
+                .hover(move |s| s.bg(move || ui().hover))
+                .child(
+                    ui_text(
+                        entry.title.clone(),
+                        12.0,
+                        make_weight_dyn(a1.clone()),
+                        move |p| if a1() { p.rail_active } else { p.text },
+                    )
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .ellipsis(),
+                )
+        })
+        .popup_style(select_popup_style)
+        .list_style(|s| s.gap(px(1.0)))
+        .trigger(select_trigger(
+            ui_text(
+                move || zoom_label(&current().zoom),
+                12.0,
+                Weight::Body,
+                |p| p.text,
+            )
+            .flex_1()
+            .number_of_lines(1),
+        ))
+}
+
 /// The installed system fonts, searchable; the first row keeps the app's own.
 fn font_picker() -> impl IntoElement {
     let chosen: Rc<dyn Fn() -> String> = Rc::new(move || {
@@ -935,6 +1021,12 @@ pub fn settings_page() -> impl IntoElement {
                 move || tr("Theme color"),
                 move || tr("Apply a color to the whole interface"),
                 theme_color_picker(),
+            )
+            .into_element(),
+            settings_row(
+                move || tr("Zoom"),
+                move || tr("Scale the whole interface; follows the system by default"),
+                zoom_picker(),
             )
             .into_element(),
             settings_row(

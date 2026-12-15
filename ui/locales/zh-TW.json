@@ -374,5 +374,7 @@
  "Adjust the spacing between characters": "調整字元之間的間距",
  "Narrow": "窄",
  "Standard": "標準",
- "Wide": "寬"
+ "Wide": "寬",
+ "Zoom": "縮放",
+ "Scale the whole interface; follows the system by default": "縮放整個介面；預設跟隨系統"
 }
