@@ -270,7 +270,8 @@ root (column, flex_1, backgroundColor = palette.page)
   `nsh package ui --target windows` writes the portable directory and its
   archives; no installer is built. The release carries
   `RTaskManager-<version>-windows-x86_64.zip` (portable copy, also the updater
-  archive), `RTaskManager-<version>.exe` (the zip's exe published standalone),
+  archive), `RTaskManager-<version>.exe` (the zip's exe published standalone and
+  compressed with UPX),
   `latest.json` + `latest.json.sig` from `nsh update-manifest` and a matching
   `latest.yml`. Run
   `nsh update-manifest` from the repo root with `--entry ui --key update.secret -o
