@@ -360,9 +360,18 @@ impl ColumnLayout {
             .into_iter()
             .map(|mut column| {
                 if let Some(width) = overrides.get(&column.key) {
-                    column.width = *width;
-                    column.min_width = None;
-                    column.max_width = None;
+                    if column.width <= 0.0 {
+                        // A dragged flexible column keeps absorbing the
+                        // window's spare width: the drag sets its minimum,
+                        // not a fixed size.
+                        let min = *width;
+                        column.min_width = Some(min);
+                        column.max_width = Some(column.max_width.unwrap_or(420.0).max(min));
+                    } else {
+                        column.width = *width;
+                        column.min_width = None;
+                        column.max_width = None;
+                    }
                 }
                 column
             })
