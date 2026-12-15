@@ -337,7 +337,7 @@ fn gpu_chart(
 fn model_of(resource: Resource) -> String {
     let snap = snapshot().get();
     match resource {
-        Resource::Cpu => snap.cpu_brand,
+        Resource::Cpu => snap.cpu_brand.clone(),
         Resource::Memory => {
             let hw = hardware().get();
             if hw.memory_type.is_empty() {
@@ -475,10 +475,10 @@ fn volumes() -> Vec<VolumeView> {
             })
             .collect()
     } else {
-        snapshot()
-            .get()
-            .disks
-            .into_iter()
+        let snap = snapshot().get();
+        snap.disks
+            .iter()
+            .cloned()
             .map(|disk: DiskInfo| VolumeView {
                 mount: disk.mount,
                 label: disk.name,
@@ -697,7 +697,7 @@ fn memory_details() -> Vec<AnyElement> {
         .into_element(),
     );
 
-    // The modules table: manufacturer, capacity, speed.
+    // Memory modules: one full-width row each, like the disk volumes below.
     let modules = computed(move || {
         hardware()
             .get()
@@ -706,35 +706,16 @@ fn memory_details() -> Vec<AnyElement> {
             .map(MemModule)
             .collect::<Vec<_>>()
     });
-    let header = view()
-        .flex_row()
-        .gap(px(8.0))
-        .pt(px(6.0))
-        .pb(px(6.0))
-        .border_b_1()
-        .border_color(move || ui().border)
-        .child(
-            ui_text(move || tr("Manufacturer"), 11.0, Weight::Body, |p| p.muted)
-                .flex_grow(2.0)
-                .min_w(px(0.0)),
-        )
-        .child(
-            ui_text(move || tr("Capacity"), 11.0, Weight::Body, |p| p.muted)
-                .w(px(84.0))
-                .text_right(),
-        )
-        .child(ui_text(move || tr("Speed"), 11.0, Weight::Body, |p| p.muted).w(px(84.0)));
     let rows = each(
         modules,
         |module: &MemModule| format!("{}:{}", module.0.locator, module.0.manufacturer),
         move |module, _| {
             view()
+                .min_w(px(280.0))
+                .flex_grow(1.0)
                 .flex_row()
                 .items_center()
                 .gap(px(8.0))
-                .h(px(30.0))
-                .border_b_1()
-                .border_color(move || ui().border)
                 .child(
                     ui_text(
                         move || {
@@ -745,40 +726,28 @@ fn memory_details() -> Vec<AnyElement> {
                                 maker
                             }
                         },
-                        12.0,
-                        Weight::Body,
+                        13.0,
+                        Weight::Fixed(600),
                         |p| p.text,
                     )
-                    .flex_grow(2.0)
-                    .min_w(px(0.0))
-                    .ellipsis(),
-                )
-                .child(
-                    ui_text(
-                        move || bytes(module.with(|m| m.0.capacity)),
-                        12.0,
-                        Weight::Body,
-                        |p| p.text,
-                    )
-                    .w(px(84.0))
-                    .text_right()
                     .number_of_lines(1),
                 )
+                .child(view().flex_1())
                 .child(
                     ui_text(
                         move || {
-                            let speed = module.with(|m| m.0.speed);
+                            let (capacity, speed) = module.with(|m| (m.0.capacity, m.0.speed));
+                            let capacity = bytes(capacity);
                             if speed > 0 {
-                                format!("{speed} MT/s")
+                                format!("{capacity} · {speed} MT/s")
                             } else {
-                                "—".to_owned()
+                                capacity
                             }
                         },
-                        12.0,
+                        11.0,
                         Weight::Body,
-                        |p| p.text,
+                        |p| p.muted,
                     )
-                    .w(px(84.0))
                     .number_of_lines(1),
                 )
         },
@@ -787,7 +756,7 @@ fn memory_details() -> Vec<AnyElement> {
         view()
             .min_w(px(320.0))
             .flex_grow(1.0)
-            .child(header)
+            .gap(px(8.0))
             .child(rows)
             .into_element(),
     );
@@ -1043,7 +1012,7 @@ fn gpu_details() -> Vec<AnyElement> {
         field(
             move || tr("Adapter"),
             move || {
-                let name = snapshot().get().gpu_name;
+                let name = snapshot().get().gpu_name.clone();
                 if name.is_empty() {
                     "—".to_owned()
                 } else {
@@ -1067,7 +1036,7 @@ fn gpu_details() -> Vec<AnyElement> {
         field(
             move || tr("Driver version"),
             move || {
-                let driver = snapshot().get().gpu_driver;
+                let driver = snapshot().get().gpu_driver.clone();
                 if driver.is_empty() {
                     "—".to_owned()
                 } else {
