@@ -2469,7 +2469,7 @@ dependencies = [
 
 [[package]]
 name = "rtaskmanager"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2490,7 +2490,7 @@ dependencies = [
 
 [[package]]
 name = "rtm-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "chrono",
  "image",
@@ -2503,7 +2503,7 @@ dependencies = [
 
 [[package]]
 name = "rtm-types"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "serde",
  "serde_json",
