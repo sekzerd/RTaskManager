@@ -485,8 +485,23 @@ test("scales the interface from settings, following the system by default", asyn
 
   const reopened = await open(".", {
     ...window,
-    storage: { settings: JSON.stringify({ zoom: "75" }) },
+    storage: { settings: JSON.stringify({ zoom: "125" }) },
   });
   await reopened.press("label:Settings");
-  expect(reopened.texts()).toContain("75%");
+  expect(reopened.texts()).toContain("125%");
+});
+
+test("fills the window and keeps the settings icon at the bottom of the rail", async () => {
+  const app = await open(".", window);
+  const settings = app.layout("id:rail-settings")!;
+  // The rail stretches to the bottom edge, with its 8 px padding below.
+  expect(settings.y + settings.height).toBeGreaterThan(window.height - 24);
+  expect(settings.y + settings.height).toBeLessThanOrEqual(window.height);
+
+  // Leaving for another page keeps the rail's layout and the icon on screen.
+  await app.press("label:Performance");
+  const after = app.layout("id:rail-settings");
+  expect(after).not.toBe(null);
+  expect(Math.round(after!.y)).toBe(Math.round(settings.y));
+  expect(after!.height).toBe(44);
 });

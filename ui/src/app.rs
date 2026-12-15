@@ -45,6 +45,8 @@ pub fn App() -> impl IntoElement {
     let content = move || {
         let children = view()
             .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
             .bg(move || ui().page)
             .child(shell::title_bar_view())
             .child(
@@ -67,6 +69,7 @@ pub fn App() -> impl IntoElement {
             .child(shell::toast_layer());
         view()
             .flex_1()
+            .flex_col()
             .relative()
             .overflow_hidden()
             .bg(move || ui().page)
@@ -85,6 +88,7 @@ pub fn App() -> impl IntoElement {
                     .absolute()
                     .left_0()
                     .top_0()
+                    .flex_col()
                     .w(move || {
                         let zoom = settings::zoom_scale();
                         let (width, _) = viewport.get();
