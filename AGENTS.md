@@ -269,19 +269,12 @@ root (column, flex_1, backgroundColor = palette.page)
   from the registry) and `githubMirror` (optional prefix for GitHub download
   links such as `https://ghfast.top/`).
 - Releasing: the tag workflow stamps the version into `ui/nsh.json`, then
-  `nsh package ui --target windows` writes the portable directory and its
-  archives; no installer is built. The release carries
-  `RTaskManager-<version>-windows-x86_64.zip` (portable copy, also the updater
-  archive), `RTaskManager-<version>.exe` (the zip's exe published standalone and
-  compressed with UPX),
-  `latest.json` + `latest.json.sig` from `nsh update-manifest` and a matching
-  `latest.yml`. Run
-  `nsh update-manifest` from the repo root with `--entry ui --key update.secret -o
-  .nsh/out --base-url …`: its defaults are the current directory and no nsh.json,
-  so without them it fails to sign or writes nowhere. nsh has no single-file exe
-  of its own: the zip is the portable build (exe + `nsh/`), and the release
-  workflow extracts that zip's `RTaskManager.exe` and publishes it as
-  `RTaskManager-<version>.exe` for a one-file download.
+  `nsh package ui --target windows` builds the app. The workflow copies
+  `.nsh/out/RTaskManager/RTaskManager.exe` to `RTaskManager-<version>.exe`,
+  compresses it with UPX 5.3.1 `-9`, and publishes that as the only release
+  asset. No zip, installer, `latest.json`, `latest.yml` or signature is
+  produced: update checks read the GitHub `releases/latest` API and download
+  only the standalone `RTaskManager-<version>.exe`.
 
 ## 9. Commits
 

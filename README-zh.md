@@ -21,10 +21,9 @@
 
 ## 运行方式
 
-在 GitHub Release 页面下载最新版本，有两种方式：
+在 GitHub Release 页面下载最新版本：
 
-- **单文件版**：`RTaskManager-<version>.exe`，即免安装包里的 `RTaskManager.exe`，单独下载即可。
-- **免安装版**：`RTaskManager-<version>-windows-x86_64.zip`，解压到任意位置并保持目录结构完整，运行 `RTaskManager.exe`。
+- **单文件版**：`RTaskManager-<version>.exe`，单个 UPX 压缩后的可执行文件，不提供 zip 或安装包。
 
 如果想自己构建，需要 Windows 10/11 (x64) 与 Rust stable，构建命令见 [AGENTS.md](AGENTS.md)。
 

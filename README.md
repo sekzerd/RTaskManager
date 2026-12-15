@@ -24,10 +24,9 @@ labelled sidebar, and the rail keeps Settings one click away.
 
 ## Running it
 
-Download the latest release and pick one:
+Download the latest release:
 
-- **Standalone** — `RTaskManager-<version>.exe`: the app executable on its own, the same file that sits in the portable zip.
-- **Portable** — `RTaskManager-<version>-windows-x86_64.zip`: unpack it anywhere and start `RTaskManager.exe`, keeping the bundled folder next to the executable.
+- **Standalone** — `RTaskManager-<version>.exe`: one UPX-compressed executable; there is no zip or installer.
 
 To build it yourself you need Windows 10/11 (x64) and Rust stable; the build
 commands live in [AGENTS.md](AGENTS.md).

@@ -17,16 +17,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check the update signing key
-        shell: pwsh
-        env:
-          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
-        run: |
-          if (-not $env:UPDATE_KEY) {
-            Write-Error "UPDATE_KEY secret is not set. Add the update.secret that matches updater.publicKey in ui/nsh.json under Settings -> Secrets and variables -> Actions."
-            exit 1
-          }
-
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -67,50 +57,27 @@ jobs:
           $json | ConvertTo-Json -Depth 10 | Set-Content $path -Encoding utf8
           Get-Content $path
 
-      - name: Package the app (portable zip)
+      - name: Build and compress the standalone exe
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}".TrimStart('v')
           nsh package ui --target windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path ".nsh/out/RTaskManager/RTaskManager.exe")) {
+          $built = ".nsh/out/RTaskManager/RTaskManager.exe"
+          if (-not (Test-Path $built)) {
             Get-ChildItem ".nsh/out" -Recurse | Format-Table FullName
             Write-Error "nsh package produced no executable"
             exit 1
           }
 
-          $archive = Get-ChildItem ".nsh/out/RTaskManager-*-windows-x86_64.zip" | Select-Object -First 1
-          if (-not $archive) {
-            Write-Error "nsh package wrote no updater archive"
-            exit 1
-          }
-          Copy-Item $archive.FullName "RTaskManager-$version-windows-x86_64.zip" -Force
-          Get-ChildItem "RTaskManager-$version*" | Format-Table Name, Length
-
-      - name: Publish the standalone exe
-        shell: pwsh
-        run: |
-          $version = "${{ github.ref_name }}".TrimStart('v')
-          $archive = "RTaskManager-$version-windows-x86_64.zip"
-          if (-not (Test-Path $archive)) {
-            Write-Error "missing $archive"
-            exit 1
-          }
-          $stage = Join-Path $env:RUNNER_TEMP "standalone"
-          Expand-Archive -Path $archive -DestinationPath $stage -Force
-          $exe = Get-ChildItem $stage -Recurse -Filter "RTaskManager.exe" | Select-Object -First 1
-          if (-not $exe) {
-            Write-Error "$archive contains no RTaskManager.exe"
-            exit 1
-          }
           $single = "RTaskManager-$version.exe"
-          Copy-Item $exe.FullName $single -Force
+          Copy-Item $built $single -Force
           if (-not (Test-Path $single)) {
             Write-Error "did not write $single"
             exit 1
           }
 
-          # Compress the standalone download with UPX.
+          # Compress the single-file download with UPX.
           $upxDir = Join-Path $env:RUNNER_TEMP "upx"
           $upxZip = Join-Path $env:RUNNER_TEMP "upx-win64.zip"
           Invoke-WebRequest -Uri "https://github.com/upx/upx/releases/download/v5.3.1/upx-5.3.1-win64.zip" -OutFile $upxZip
@@ -124,76 +91,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item $single | Format-Table Name, Length
 
-      - name: Write update manifests (latest.json + latest.yml)
-        shell: pwsh
-        env:
-          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
-        run: |
-          $tag = "${{ github.ref_name }}"
-          $version = $tag.TrimStart('v')
-          $archive = "RTaskManager-$version-windows-x86_64.zip"
-          if (-not (Test-Path $archive)) {
-            Write-Error "missing $archive"
-            exit 1
-          }
-
-          if (-not $env:UPDATE_KEY) {
-            Write-Error "UPDATE_KEY secret is not set: latest.json cannot be signed, so the app would never see this release"
-            exit 1
-          }
-
-          # latest.yml: electron-updater style manifest describing the same zip.
-          $size = (Get-Item $archive).Length
-          $hash = (Get-FileHash $archive -Algorithm SHA512).Hash.ToLower()
-          $sha512 = [Convert]::ToBase64String([Convert]::FromHexString($hash))
-          $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-          $lines = @(
-            "version: $version",
-            "files:",
-            "  - url: $archive",
-            "    sha512: $sha512",
-            "    size: $size",
-            "path: $archive",
-            "sha512: $sha512",
-            "releaseDate: '$date'"
-          )
-          Set-Content -Path latest.yml -Value ($lines -join "`n") -Encoding utf8
-          Get-Content latest.yml
-
-          # latest.json + latest.json.sig: what nsh/updater actually reads,
-          # verifies and compares versions against.
-          Set-Content -Path update.secret -Value $env:UPDATE_KEY -NoNewline -Encoding utf8
-          $code = 0
-          try {
-            nsh update-manifest $archive --entry ui --key update.secret -o .nsh/out --base-url "https://github.com/${{ github.repository }}/releases/download/$tag"
-            $code = $LASTEXITCODE
-          } finally {
-            Remove-Item update.secret -Force -ErrorAction SilentlyContinue
-          }
-          if ($code -ne 0) { exit $code }
-          if (-not (Test-Path ".nsh/out/latest.json") -or -not (Test-Path ".nsh/out/latest.json.sig")) {
-            Write-Error "nsh update-manifest wrote no latest.json / latest.json.sig"
-            exit 1
-          }
-          Copy-Item ".nsh/out/latest.json" "latest.json" -Force
-          Copy-Item ".nsh/out/latest.json.sig" "latest.json.sig" -Force
-          $remote = Get-Content latest.json -Raw | ConvertFrom-Json
-          if ($remote.version -ne $version) {
-            Write-Error "latest.json version '$($remote.version)' does not match tag '$tag'"
-            exit 1
-          }
-          Get-ChildItem latest.json* | Format-Table Name, Length
-
       - name: Collect the release files
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}".TrimStart('v')
           $files = @(
-            "RTaskManager-$version-windows-x86_64.zip",
-            "RTaskManager-$version.exe",
-            "latest.json",
-            "latest.json.sig",
-            "latest.yml"
+            "RTaskManager-$version.exe"
           )
           foreach ($file in $files) {
             if (-not (Test-Path $file)) {
@@ -207,11 +110,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: RTaskManager-${{ github.ref_name }}
-          path: |
-            RTaskManager-*
-            latest.json
-            latest.json.sig
-            latest.yml
+          path: RTaskManager-*.exe
           if-no-files-found: error
 
       - name: Publish GitHub release
