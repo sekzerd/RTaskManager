@@ -289,7 +289,7 @@ fn resource_row(resource: Resource) -> impl IntoElement {
             state
         })
         .on_press(move || perf_ui().update(|state| state.selected = resource))
-        .h(px(56.0))
+        .h(px(72.0))
         .flex_row()
         .items_center()
         .gap(px(10.0))
@@ -320,47 +320,40 @@ fn resource_row(resource: Resource) -> impl IntoElement {
             view()
                 .flex_1()
                 .min_w(px(0.0))
-                .gap(px(1.0))
+                .gap(px(2.0))
                 .child(ui_text(resource.key(), 13.0, Weight::Body, |p| p.text))
                 .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(5.0))
-                        .child(
-                            ui_text(
-                                move || percent(current(resource).value as f32, 1),
-                                11.0,
-                                Weight::Body,
-                                |p| p.muted,
-                            )
-                            .number_of_lines(1),
+                    ui_text(move || model_of(resource), 10.0, Weight::Body, |p| p.muted)
+                        .ellipsis()
+                        .number_of_lines(1),
+                )
+                .child(
+                    ui_text(
+                        move || percent(current(resource).value as f32, 1),
+                        11.0,
+                        Weight::Body,
+                        |p| p.muted,
+                    )
+                    .number_of_lines(1),
+                )
+                .when(resource == Resource::Gpu, |row| {
+                    row.child(
+                        ui_text(
+                            move || {
+                                let temp = snapshot().with(|s| s.gpu_temperature);
+                                if temp > 0.0 {
+                                    format!("{temp:.0} °C")
+                                } else {
+                                    String::new()
+                                }
+                            },
+                            11.0,
+                            Weight::Fixed(600),
+                            |p| p.muted,
                         )
-                        .when(resource == Resource::Gpu, |row| {
-                            row.child(ui_text(
-                                move || {
-                                    let temp = snapshot().with(|s| s.gpu_temperature);
-                                    if temp > 0.0 {
-                                        format!("{temp:.0} °C")
-                                    } else {
-                                        String::new()
-                                    }
-                                },
-                                11.0,
-                                Weight::Fixed(600),
-                                |p| p.muted,
-                            ))
-                        })
-                        .child(
-                            ui_text(
-                                move || model_of(resource),
-                                10.0,
-                                Weight::Body,
-                                |p| p.muted,
-                            )
-                            .ellipsis(),
-                        ),
-                ),
+                        .number_of_lines(1),
+                    )
+                }),
         )
 }
 
