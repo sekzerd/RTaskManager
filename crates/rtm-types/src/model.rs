@@ -102,6 +102,8 @@ pub struct Snapshot {
     pub gpu_name: String,
     pub gpu_driver: String,
     pub gpu_memory: u64,
+    /// GPU core temperature in Celsius; 0 when the adapter reports none.
+    pub gpu_temperature: f32,
     pub disk_active: f32,
     pub disk_latency_ms: f32,
     pub pool_paged: u64,

@@ -34,7 +34,7 @@ pub use cpu::cpu_topology;
 pub use elevate::{is_elevated, restart_elevated, set_starts_elevated, starts_elevated};
 pub use fileinfo::file_publisher;
 pub use fonts::system_fonts;
-pub use gpu::gpu_adapters;
+pub use gpu::{gpu_adapters, gpu_temperature};
 pub use icon::icon_rgba;
 pub use process::{
     create_dump, efficiency_mode, is_host_process, process_extras, set_efficiency,

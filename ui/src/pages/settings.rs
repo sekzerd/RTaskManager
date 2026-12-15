@@ -16,7 +16,7 @@ use crate::sys;
 use crate::theme::{
     self, Ellipsis, FontWidth, MotionStyle, THEME_COLORS, Weight, animations_enabled, ui, ui_text,
 };
-use crate::ui::{card, glyph, icon, page_heading};
+use crate::ui::{card, glyph, hint, icon, page_heading};
 
 fn modify(f: impl FnOnce(&mut Settings)) {
     let mut next = settings::settings().get();
@@ -447,7 +447,7 @@ fn theme_color_picker() -> impl IntoElement {
                 .role(AccessibilityRole::Radio)
                 .test_id(&format!("theme-color-{}", option.slug))
                 .label(tr(option.name))
-                .tooltip(text(tr(option.name)))
+                .tooltip(hint(tr(option.name)))
                 .accessibility_state(move || {
                     let mut state = AccessibilityState::default();
                     state.checked = Some(if active() {

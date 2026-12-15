@@ -239,6 +239,46 @@ fn chart(
     })
 }
 
+/// The short model label shown beside a resource's percentage in the list:
+/// CPU brand, memory type and speed, drive model, adapter name or GPU name.
+fn model_of(resource: Resource) -> String {
+    let snap = snapshot().get();
+    match resource {
+        Resource::Cpu => snap.cpu_brand,
+        Resource::Memory => {
+            let hw = hardware().get();
+            if hw.memory_type.is_empty() {
+                if snap.mem_total > 0 {
+                    bytes(snap.mem_total)
+                } else {
+                    String::new()
+                }
+            } else if hw.memory_speed > 0 {
+                format!("{} · {} MT/s", hw.memory_type, hw.memory_speed)
+            } else {
+                hw.memory_type
+            }
+        }
+        Resource::Disk => {
+            let disks = hardware().get().physical_disks;
+            disks
+                .first()
+                .cloned()
+                .or_else(|| snap.disks.first().map(|disk| disk.name.clone()))
+                .unwrap_or_default()
+        }
+        Resource::Network => hardware()
+            .get()
+            .adapters
+            .into_iter()
+            .map(|adapter| adapter.name)
+            .find(|name| !name.is_empty())
+            .or_else(|| snap.nets.first().map(|net| net.name.clone()))
+            .unwrap_or_default(),
+        Resource::Gpu => snap.gpu_name.clone(),
+    }
+}
+
 fn resource_row(resource: Resource) -> impl IntoElement {
     let selected = move || perf_ui().get().selected == resource;
     view()
@@ -279,16 +319,47 @@ fn resource_row(resource: Resource) -> impl IntoElement {
         .child(
             view()
                 .flex_1()
+                .min_w(px(0.0))
                 .gap(px(1.0))
                 .child(ui_text(resource.key(), 13.0, Weight::Body, |p| p.text))
                 .child(
-                    ui_text(
-                        move || percent(current(resource).value as f32, 1),
-                        11.0,
-                        Weight::Body,
-                        |p| p.muted,
-                    )
-                    .number_of_lines(1),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(5.0))
+                        .child(
+                            ui_text(
+                                move || percent(current(resource).value as f32, 1),
+                                11.0,
+                                Weight::Body,
+                                |p| p.muted,
+                            )
+                            .number_of_lines(1),
+                        )
+                        .when(resource == Resource::Gpu, |row| {
+                            row.child(ui_text(
+                                move || {
+                                    let temp = snapshot().with(|s| s.gpu_temperature);
+                                    if temp > 0.0 {
+                                        format!("{temp:.0} °C")
+                                    } else {
+                                        String::new()
+                                    }
+                                },
+                                11.0,
+                                Weight::Fixed(600),
+                                |p| p.muted,
+                            ))
+                        })
+                        .child(
+                            ui_text(
+                                move || model_of(resource),
+                                10.0,
+                                Weight::Body,
+                                |p| p.muted,
+                            )
+                            .ellipsis(),
+                        ),
                 ),
         )
 }
@@ -540,7 +611,7 @@ fn memory_details() -> Vec<AnyElement> {
         .into_element(),
     );
 
-    // The modules table: locator, capacity, speed, manufacturer.
+    // The modules table: manufacturer, capacity, speed.
     let modules = computed(move || {
         hardware()
             .get()
@@ -557,7 +628,7 @@ fn memory_details() -> Vec<AnyElement> {
         .border_b_1()
         .border_color(move || ui().border)
         .child(
-            ui_text(move || tr("Modules"), 11.0, Weight::Body, |p| p.muted)
+            ui_text(move || tr("Manufacturer"), 11.0, Weight::Body, |p| p.muted)
                 .flex_grow(2.0)
                 .min_w(px(0.0)),
         )
@@ -566,12 +637,7 @@ fn memory_details() -> Vec<AnyElement> {
                 .w(px(84.0))
                 .text_right(),
         )
-        .child(ui_text(move || tr("Speed"), 11.0, Weight::Body, |p| p.muted).w(px(84.0)))
-        .child(
-            ui_text(move || tr("Manufacturer"), 11.0, Weight::Body, |p| p.muted)
-                .flex_grow(1.0)
-                .min_w(px(0.0)),
-        );
+        .child(ui_text(move || tr("Speed"), 11.0, Weight::Body, |p| p.muted).w(px(84.0)));
     let rows = each(
         modules,
         |module: &MemModule| format!("{}:{}", module.0.locator, module.0.manufacturer),
@@ -586,11 +652,11 @@ fn memory_details() -> Vec<AnyElement> {
                 .child(
                     ui_text(
                         move || {
-                            let locator = module.with(|m| m.0.locator.clone());
-                            if locator.is_empty() {
+                            let maker = module.with(|m| m.0.manufacturer.clone());
+                            if maker.is_empty() {
                                 "—".to_owned()
                             } else {
-                                locator
+                                maker
                             }
                         },
                         12.0,
@@ -628,24 +694,6 @@ fn memory_details() -> Vec<AnyElement> {
                     )
                     .w(px(84.0))
                     .number_of_lines(1),
-                )
-                .child(
-                    ui_text(
-                        move || {
-                            let maker = module.with(|m| m.0.manufacturer.clone());
-                            if maker.is_empty() {
-                                "—".to_owned()
-                            } else {
-                                maker
-                            }
-                        },
-                        12.0,
-                        Weight::Body,
-                        |p| p.muted,
-                    )
-                    .flex_grow(1.0)
-                    .min_w(px(0.0))
-                    .ellipsis(),
                 )
         },
     );
@@ -919,6 +967,18 @@ fn gpu_details() -> Vec<AnyElement> {
         )
         .into_element(),
         field(
+            move || tr("Temperature"),
+            move || {
+                let temp = snapshot().get().gpu_temperature;
+                if temp > 0.0 {
+                    format!("{temp:.0} °C")
+                } else {
+                    "—".to_owned()
+                }
+            },
+        )
+        .into_element(),
+        field(
             move || tr("Driver version"),
             move || {
                 let driver = snapshot().get().gpu_driver;
@@ -1092,7 +1152,7 @@ fn detail_column(res: Resource) -> AnyElement {
 
 pub fn performance_page() -> impl IntoElement {
     let list = view()
-        .w(px(200.0))
+        .w(px(248.0))
         .flex_shrink_0()
         .border_1()
         .border_color(move || ui().border)

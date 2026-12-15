@@ -219,6 +219,7 @@ impl Sampler {
             gpu_name: self.gpu.name.clone(),
             gpu_driver: self.gpu.driver.clone(),
             gpu_memory: self.gpu.memory,
+            gpu_temperature: crate::win::gpu_temperature().unwrap_or(0.0),
             disk_active: pdh.disk_active,
             disk_latency_ms: pdh.disk_latency_ms,
             pool_paged: pdh.pool_paged,

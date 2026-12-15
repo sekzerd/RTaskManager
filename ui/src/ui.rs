@@ -1138,6 +1138,39 @@ pub fn empty(text: impl IntoReactive<SharedString>) -> impl IntoElement {
         .child(ui_text(text, 13.0, Weight::Body, |p| p.muted))
 }
 
+/// The hint bubble icon buttons show on hover: a real tooltip surface with
+/// its own fill, border and shadow. A bare `text(..)` tooltip is drawn as
+/// loose text over the page with no chrome at all.
+pub fn hint(content: impl IntoReactive<SharedString>) -> AnyElement {
+    let content = content.into_reactive();
+    view()
+        .px(px(8.0))
+        .py(px(4.0))
+        .rounded(px(5.0))
+        .bg(move || {
+            if ui().dark {
+                col(0x3A3A3A)
+            } else {
+                col(0x2B2B2B)
+            }
+        })
+        .border_1()
+        .border_color(move || ui().border)
+        .shadow([BoxShadow {
+            offset_y: px(2.0),
+            blur: px(8.0),
+            color: col(0x000000).opacity(0.28).into(),
+            ..BoxShadow::default()
+        }])
+        .child(ui_text(
+            move || content.get(),
+            12.0,
+            Weight::Body,
+            |_| col(0xFFFFFF),
+        ))
+        .into_element()
+}
+
 /// A toast pinned to the bottom of the window.
 pub fn toast_bubble(
     text: impl IntoReactive<SharedString>,

@@ -11,7 +11,7 @@ use crate::nav::{Page, page};
 use crate::state::{act, search_query, set_search_query, toast_error, toast_text};
 use crate::sys;
 use crate::theme::*;
-use crate::ui::{glyph, icon, toast_bubble, with_duration};
+use crate::ui::{glyph, hint, icon, toast_bubble, with_duration};
 
 fn col(hex: u32) -> Hsla {
     rgb(hex).into()
@@ -59,7 +59,7 @@ fn rail_item(
             state.selected = page().get() == target;
             state
         })
-        .tooltip(text(tr(label_key)))
+        .tooltip(hint(move || tr(label_key)))
         .on_press(move || page().set(target))
         .w(px(44.0))
         .h(px(44.0))
@@ -309,7 +309,7 @@ pub fn title_bar_view() -> impl IntoElement {
             view()
                 .role(AccessibilityRole::Button)
                 .test_id("titlebar-action")
-                .tooltip(text(move || tr("Run new task")))
+                .tooltip(hint(move || tr("Run new task")))
                 .on_press(open_run_task_dialog)
                 .w(px(32.0))
                 .h(px(32.0))
