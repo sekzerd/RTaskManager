@@ -23,7 +23,7 @@ A search box in the title bar filters every table, the hamburger button opens th
 
 Download the latest version from the GitHub Release page:
 
-- **Standalone** — `RTaskManager-<version>.exe`, a single executable; no zip or installer.
+- **Standalone** — `RTaskManager-v<version>.exe`, a single executable; no zip or installer.
 
 ## How to build
 
@@ -42,4 +42,4 @@ nsh run ui
 nsh package ui --target windows
 ```
 
-The release workflow copies `.nsh/out/RTaskManager/RTaskManager.exe` to `RTaskManager-<version>.exe` and publishes it uncompressed. See [AGENTS.md](AGENTS.md) for more build details.
+The release workflow copies `.nsh/out/RTaskManager/RTaskManager.exe` to `RTaskManager-v<version>.exe` and publishes it uncompressed. See [AGENTS.md](AGENTS.md) for more build details.

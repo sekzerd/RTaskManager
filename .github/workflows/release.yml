@@ -60,7 +60,7 @@ jobs:
       - name: Build the standalone exe
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart('v')
+          $tag = "${{ github.ref_name }}"
           nsh package ui --target windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $built = ".nsh/out/RTaskManager/RTaskManager.exe"
@@ -70,7 +70,7 @@ jobs:
             exit 1
           }
 
-          $single = "RTaskManager-$version.exe"
+          $single = "RTaskManager-$tag.exe"
           Copy-Item $built $single -Force
           if (-not (Test-Path $single)) {
             Write-Error "did not write $single"
@@ -82,9 +82,9 @@ jobs:
       - name: Collect the release files
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart('v')
+          $tag = "${{ github.ref_name }}"
           $files = @(
-            "RTaskManager-$version.exe"
+            "RTaskManager-$tag.exe"
           )
           foreach ($file in $files) {
             if (-not (Test-Path $file)) {

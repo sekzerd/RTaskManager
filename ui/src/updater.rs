@@ -4,7 +4,7 @@
 //! fetch) so a slow proxy never blocks a frame; events come back to the UI
 //! thread over a channel polled by the app's timer loop. Manual checks show
 //! the new version in Settings, while automatic updates download the new
-//! `RTaskManager-<version>.exe`, swap it in place of the running executable
+//! `RTaskManager-v<version>.exe`, swap it in place of the running executable
 //! and restart. An explicit proxy can be set in Settings; an empty proxy
 //! follows the system (WinINET) proxy.
 
@@ -369,10 +369,18 @@ fn available_from_release(json: &Value, current: &str) -> Result<Option<Availabl
         .get("assets")
         .and_then(|v| v.as_array())
         .ok_or_else(|| "Release response has no assets".to_owned())?;
-    let wanted = format!("RTaskManager-{version}.exe");
+    let wanted = [
+        format!("RTaskManager-v{version}.exe"),
+        format!("RTaskManager-{version}.exe"),
+    ];
     let asset = assets
         .iter()
-        .find(|asset| asset.get("name").and_then(|v| v.as_str()) == Some(wanted.as_str()))
+        .find(|asset| {
+            asset
+                .get("name")
+                .and_then(|v| v.as_str())
+                .is_some_and(|name| wanted.iter().any(|want| want == name))
+        })
         .or_else(|| {
             assets.iter().find(|asset| {
                 asset
@@ -604,6 +612,24 @@ mod tests {
             agent.config().tls_config().provider(),
             ureq::tls::TlsProvider::NativeTls
         );
+    }
+
+    #[test]
+    fn reads_the_v_prefixed_asset() {
+        let json: Value = serde_json::from_str(
+            r#"{
+              "tag_name": "v0.3.4",
+              "assets": [
+                {"name": "RTaskManager-v0.3.4.exe", "browser_download_url": "https://example/v", "size": 9, "digest": "sha256:def"}
+              ]
+            }"#,
+        )
+        .unwrap();
+        let available = available_from_release(&json, "0.3.3").unwrap().unwrap();
+        assert_eq!(available.version, "0.3.4");
+        assert_eq!(available.url, "https://example/v");
+        assert_eq!(available.digest, "def");
+        assert_eq!(available.size, 9);
     }
 
     #[test]

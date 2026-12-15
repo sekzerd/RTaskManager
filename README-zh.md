@@ -23,7 +23,7 @@ Windows 11 风格的任务管理器, 全部由Rust实现，支持应用与后台
 
 在 GitHub Release 页面下载最新版本：
 
-- **单文件版**：`RTaskManager-<version>.exe`，单个可执行文件，不提供 zip 或安装包。
+- **单文件版**：`RTaskManager-v<version>.exe`，单个可执行文件，不提供 zip 或安装包。
 
 ## 编译
 
@@ -42,4 +42,4 @@ nsh run ui
 nsh package ui --target windows
 ```
 
-发布流程会把 `.nsh/out/RTaskManager/RTaskManager.exe` 复制为 `RTaskManager-<version>.exe` 并直接发布（不再压缩）。更多构建细节见 [AGENTS.md](AGENTS.md)。
+发布流程会把 `.nsh/out/RTaskManager/RTaskManager.exe` 复制为 `RTaskManager-v<version>.exe` 并直接发布（不再压缩）。更多构建细节见 [AGENTS.md](AGENTS.md)。

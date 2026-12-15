@@ -261,7 +261,7 @@ root (column, flex_1, backgroundColor = palette.page)
   Settings page re-reads it 1.5 s after a change.
 - Updates run in `ui/src/updater.rs` with blocking `ureq` on worker threads
   (never JS `fetch`): the GitHub `releases/latest` API gives the tag and the
-  `RTaskManager-<version>.exe` asset, the exe is downloaded, checked against the
+  `RTaskManager-v<version>.exe` asset, the exe is downloaded, checked against the
   asset's SHA-256 digest when present, swapped in beside the running executable
   (`<stem>.old.exe` backup, cleaned on next start) and the app restarts. This
   works for both the standalone exe and the portable folder. Settings holds
@@ -271,12 +271,12 @@ root (column, flex_1, backgroundColor = palette.page)
   links such as `https://ghfast.top/`).
 - Releasing: the tag workflow stamps the version into `ui/nsh.json`, then
   `nsh package ui --target windows` builds the app. The workflow copies
-  `.nsh/out/RTaskManager/RTaskManager.exe` to `RTaskManager-<version>.exe` and
+  `.nsh/out/RTaskManager/RTaskManager.exe` to `RTaskManager-v<version>.exe` and
   publishes that as the only release asset, uncompressed (the size profile in
   `.cargo/config.toml` keeps it small enough without UPX). No zip, installer,
   `latest.json`, `latest.yml` or signature is produced: update checks read the
   GitHub `releases/latest` API and download only the standalone
-  `RTaskManager-<version>.exe`.
+  `RTaskManager-v<version>.exe`.
 
 ## 9. Commits
 
