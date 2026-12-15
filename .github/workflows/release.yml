@@ -85,13 +85,25 @@ jobs:
           Copy-Item $single $legacy -Force
           Get-Item $legacy | Format-Table Name, Length
 
+          # The update index the app reads from releases/latest/download/latest.json.
+          $manifest = [ordered]@{
+            version = $tag.TrimStart('v')
+            file = $single
+            sha256 = (Get-FileHash $single -Algorithm SHA256).Hash.ToLowerInvariant()
+            size = (Get-Item $single).Length
+            url = "https://github.com/sekzerd/RTaskManager/releases/download/$tag/$single"
+          } | ConvertTo-Json
+          Set-Content -Path "latest.json" -Value $manifest -Encoding utf8
+          Get-Content latest.json
+
       - name: Collect the release files
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
           $files = @(
             "RTaskManager-$tag.exe",
-            "RTaskManager-$($tag.TrimStart('v')).exe"
+            "RTaskManager-$($tag.TrimStart('v')).exe",
+            "latest.json"
           )
           foreach ($file in $files) {
             if (-not (Test-Path $file)) {

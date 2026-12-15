@@ -260,23 +260,25 @@ root (column, flex_1, backgroundColor = palette.page)
   one UAC prompt per change. `sys::starts_elevated()` queries the task, and the
   Settings page re-reads it 1.5 s after a change.
 - Updates run in `ui/src/updater.rs` with blocking `ureq` on worker threads
-  (never JS `fetch`): the GitHub `releases/latest` API gives the tag and the
-  `RTaskManager-v<version>.exe` asset, the exe is downloaded, checked against the
-  asset's SHA-256 digest when present, swapped in beside the running executable
-  (`<stem>.old.exe` backup, cleaned on next start) and the app restarts. This
-  works for both the standalone exe and the portable folder. Settings holds
-  `autoUpdate` (default on: checks 10 s after start and every 6 h, downloads and
-  installs without asking), `proxy` (empty: the Windows WinINET system proxy
-  from the registry) and `githubMirror` (optional prefix for GitHub download
-  links such as `https://ghfast.top/`).
+  (never JS `fetch`): the newest release's `latest.json` index
+  (`https://github.com/sekzerd/RTaskManager/releases/latest/download/latest.json`)
+  names the version, exe file, SHA-256 and size; releases published before the
+  index existed fall back to the GitHub `releases/latest` API. The exe is
+  downloaded, checked against the index digest, swapped in beside the running
+  executable (`<stem>.old.exe` backup, cleaned on next start) and the app
+  restarts. This works for both the standalone exe and the portable folder.
+  Settings holds `autoUpdate` (default on: checks 10 s after start and every
+  6 h, downloads and installs without asking), `proxy` (empty: the Windows
+  WinINET system proxy from the registry) and `githubMirror` (optional prefix
+  for GitHub download links such as `https://ghfast.top/`).
 - Releasing: the tag workflow stamps the version into `ui/nsh.json`, then
   `nsh package ui --target windows` builds the app. The workflow copies
   `.nsh/out/RTaskManager/RTaskManager.exe` to `RTaskManager-v<version>.exe` and
-  publishes that as the release asset, uncompressed (the size profile in
-  `.cargo/config.toml` keeps it small enough without UPX), alongside the legacy
-  `RTaskManager-<version>.exe` name builds up to 0.3.3 look for. No zip, installer,
-  `latest.json`, `latest.yml` or signature is produced: update checks read the
-  GitHub `releases/latest` API and download only the standalone
+  writes `latest.json` (version, file, SHA-256, size, url) beside it, publishing
+  both uncompressed (the size profile in `.cargo/config.toml` keeps the exe
+  small enough without UPX), alongside the legacy `RTaskManager-<version>.exe`
+  name builds up to 0.3.3 look for. No zip, installer, `latest.yml` or signature
+  is produced: update checks read the index and download only the standalone
   `RTaskManager-v<version>.exe`.
 
 ## 9. Commits

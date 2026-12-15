@@ -1,6 +1,9 @@
 //! Self-update against GitHub releases.
 //!
-//! The network work runs on worker threads with `ureq` (blocking HTTP, no JS
+//! A check reads the newest release's `latest.json` index
+//! (`releases/latest/download/latest.json`), which names the exe, its SHA-256
+//! and size; releases published before the index existed fall back to the
+//! GitHub API. The network work runs on worker threads with `ureq` (blocking HTTP, no JS
 //! fetch) so a slow proxy never blocks a frame; events come back to the UI
 //! thread over a channel polled by the app's timer loop. Manual checks show
 //! the new version in Settings, while automatic updates download the new
@@ -23,6 +26,11 @@ use crate::sys;
 
 const LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/sekzerd/RTaskManager/releases/latest";
+/// The update index published with every release; GitHub redirects this to the
+/// newest release's asset.
+const LATEST_MANIFEST: &str =
+    "https://github.com/sekzerd/RTaskManager/releases/latest/download/latest.json";
+const LATEST_DOWNLOAD: &str = "https://github.com/sekzerd/RTaskManager/releases/latest/download";
 const USER_AGENT: &str = concat!("RTaskManager/", env!("CARGO_PKG_VERSION"));
 /// How often the background updater checks once automatic updates are on.
 const AUTO_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
@@ -342,18 +350,63 @@ fn get_text(agent: &ureq::Agent, url: &str) -> Result<String, String> {
 
 fn check_latest(settings: &Settings, current: &str) -> Result<Option<Available>, String> {
     let agent = http_agent(settings, Duration::from_secs(20))?;
-    let body = match get_text(&agent, LATEST_RELEASE_API) {
-        Ok(body) => body,
+    // Preferred: the release index `latest.json`, which names the exe and its
+    // SHA-256 and costs no GitHub API quota.
+    if let Ok(body) = fetch_text(&agent, settings, LATEST_MANIFEST)
+        && let Ok(json) = serde_json::from_str::<Value>(&body)
+        && let Ok(available) = available_from_manifest(&json, current)
+    {
+        return Ok(available);
+    }
+    // Releases before the index existed only have the API.
+    let body = fetch_text(&agent, settings, LATEST_RELEASE_API)?;
+    let json: Value = serde_json::from_str(&body).map_err(|error| error.to_string())?;
+    available_from_release(&json, current)
+}
+
+fn fetch_text(agent: &ureq::Agent, settings: &Settings, url: &str) -> Result<String, String> {
+    match get_text(agent, url) {
+        Ok(body) => Ok(body),
         Err(direct_error) => {
             let mirror = settings.github_mirror.trim().trim_end_matches('/');
             if mirror.is_empty() {
                 return Err(direct_error);
             }
-            get_text(&agent, &format!("{mirror}/{LATEST_RELEASE_API}")).map_err(|_| direct_error)?
+            get_text(agent, &format!("{mirror}/{url}")).map_err(|_| direct_error)
         }
-    };
-    let json: Value = serde_json::from_str(&body).map_err(|error| error.to_string())?;
-    available_from_release(&json, current)
+    }
+}
+
+fn available_from_manifest(json: &Value, current: &str) -> Result<Option<Available>, String> {
+    let version = json
+        .get("version")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "Update index has no version".to_owned())?
+        .trim_start_matches(['v', 'V'])
+        .to_owned();
+    if !version_is_newer(&version, current) {
+        return Ok(None);
+    }
+    let file = json.get("file").and_then(|v| v.as_str()).unwrap_or("");
+    let url = json
+        .get("url")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned)
+        .or_else(|| (!file.is_empty()).then(|| format!("{LATEST_DOWNLOAD}/{file}")))
+        .ok_or_else(|| "Update index names no file".to_owned())?;
+    let digest = json
+        .get("sha256")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim_start_matches("sha256:")
+        .to_owned();
+    let size = json.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+    Ok(Some(Available {
+        version,
+        url,
+        digest,
+        size,
+    }))
 }
 
 fn available_from_release(json: &Value, current: &str) -> Result<Option<Available>, String> {
@@ -611,6 +664,45 @@ mod tests {
         assert_eq!(
             agent.config().tls_config().provider(),
             ureq::tls::TlsProvider::NativeTls
+        );
+    }
+
+    #[test]
+    fn reads_the_update_index() {
+        let json: Value = serde_json::from_str(
+            r#"{
+              "version": "0.3.4",
+              "file": "RTaskManager-v0.3.4.exe",
+              "sha256": "sha256:abc123",
+              "size": 42
+            }"#,
+        )
+        .unwrap();
+        let available = available_from_manifest(&json, "0.3.3").unwrap().unwrap();
+        assert_eq!(available.version, "0.3.4");
+        assert_eq!(
+            available.url,
+            "https://github.com/sekzerd/RTaskManager/releases/latest/download/RTaskManager-v0.3.4.exe"
+        );
+        assert_eq!(available.digest, "abc123");
+        assert_eq!(available.size, 42);
+        assert!(available_from_manifest(&json, "0.3.4").unwrap().is_none());
+    }
+
+    #[test]
+    fn manifest_url_wins_over_the_file_name() {
+        let json: Value = serde_json::from_str(
+            r#"{
+              "version": "0.3.4",
+              "file": "ignored.exe",
+              "url": "https://mirror.example/RTaskManager-v0.3.4.exe"
+            }"#,
+        )
+        .unwrap();
+        let available = available_from_manifest(&json, "0.3.3").unwrap().unwrap();
+        assert_eq!(
+            available.url,
+            "https://mirror.example/RTaskManager-v0.3.4.exe"
         );
     }
 
