@@ -42,4 +42,4 @@ nsh run ui
 nsh package ui --target windows
 ```
 
-The release workflow copies `.nsh/out/RTaskManager/RTaskManager.exe` to `RTaskManager-<version>.exe` and compresses it with UPX. See [AGENTS.md](AGENTS.md) for more build details.
+The release workflow copies `.nsh/out/RTaskManager/RTaskManager.exe` to `RTaskManager-<version>.exe` and publishes it uncompressed. See [AGENTS.md](AGENTS.md) for more build details.

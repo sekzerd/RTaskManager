@@ -42,4 +42,4 @@ nsh run ui
 nsh package ui --target windows
 ```
 
-发布流程会把 `.nsh/out/RTaskManager/RTaskManager.exe` 复制为 `RTaskManager-<version>.exe` 并用 UPX 压缩。更多构建细节见 [AGENTS.md](AGENTS.md)。
+发布流程会把 `.nsh/out/RTaskManager/RTaskManager.exe` 复制为 `RTaskManager-<version>.exe` 并直接发布（不再压缩）。更多构建细节见 [AGENTS.md](AGENTS.md)。

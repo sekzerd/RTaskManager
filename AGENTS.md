@@ -58,8 +58,9 @@ nsh package ui --target windows   # .nsh/out/RTaskManager/ + .zip (+ .iss)
 - `nsh` builds the crate with the `cargo` on `PATH`. On this machine that is the
   huacnlee wrapper, which nsh itself recommends — fine for nsh builds; for a
   direct `cargo check`/`cargo test` pin the rustup toolchain
-  (`D:/SDK/rust/rustup/toolchains/.../bin/cargo.exe`) and use the `rustc` pinned
-  in `.cargo/config.toml`.
+  (`D:/SDK/rust/rustup/toolchains/.../bin/cargo.exe`); on this machine the
+  `rustc` pin lives in `%CARGO_HOME%/config.toml` (the repo's
+  `.cargo/config.toml` only carries the release size profile and is tracked).
 - `nsh check` (or `cargo check` in `ui/`) is the fast loop; `cargo check` takes
   seconds once `ui/target` is warm and catches everything the UI needs.
 - `failed to remove ...\rtaskmanager.exe`: the previous window is still running;
@@ -270,11 +271,12 @@ root (column, flex_1, backgroundColor = palette.page)
   links such as `https://ghfast.top/`).
 - Releasing: the tag workflow stamps the version into `ui/nsh.json`, then
   `nsh package ui --target windows` builds the app. The workflow copies
-  `.nsh/out/RTaskManager/RTaskManager.exe` to `RTaskManager-<version>.exe`,
-  compresses it with UPX 5.3.1 `-9`, and publishes that as the only release
-  asset. No zip, installer, `latest.json`, `latest.yml` or signature is
-  produced: update checks read the GitHub `releases/latest` API and download
-  only the standalone `RTaskManager-<version>.exe`.
+  `.nsh/out/RTaskManager/RTaskManager.exe` to `RTaskManager-<version>.exe` and
+  publishes that as the only release asset, uncompressed (the size profile in
+  `.cargo/config.toml` keeps it small enough without UPX). No zip, installer,
+  `latest.json`, `latest.yml` or signature is produced: update checks read the
+  GitHub `releases/latest` API and download only the standalone
+  `RTaskManager-<version>.exe`.
 
 ## 9. Commits
 

@@ -57,7 +57,7 @@ jobs:
           $json | ConvertTo-Json -Depth 10 | Set-Content $path -Encoding utf8
           Get-Content $path
 
-      - name: Build and compress the standalone exe
+      - name: Build the standalone exe
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}".TrimStart('v')
@@ -77,18 +77,6 @@ jobs:
             exit 1
           }
 
-          # Compress the single-file download with UPX.
-          $upxDir = Join-Path $env:RUNNER_TEMP "upx"
-          $upxZip = Join-Path $env:RUNNER_TEMP "upx-win64.zip"
-          Invoke-WebRequest -Uri "https://github.com/upx/upx/releases/download/v5.3.1/upx-5.3.1-win64.zip" -OutFile $upxZip
-          Expand-Archive -Path $upxZip -DestinationPath $upxDir -Force
-          $upx = Get-ChildItem $upxDir -Recurse -Filter "upx.exe" | Select-Object -First 1
-          if (-not $upx) {
-            Write-Error "UPX package did not contain upx.exe"
-            exit 1
-          }
-          & $upx.FullName -9 $single
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item $single | Format-Table Name, Length
 
       - name: Collect the release files
