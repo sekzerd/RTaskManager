@@ -9,9 +9,8 @@ publish = false
 [dependencies]
 nsh-core = "0.9.0"
 nsh-base = { version = "0.9.0", default-features = false }
-nsh-updater = "0.9.0"
-ureq = { version = "~3.5.2", features = ["platform-verifier", "socks-proxy"] }
-env_logger = "0.11"
+sha2 = "0.11"
+env_logger = { version = "0.11", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rtm-types = { path = "../crates/rtm-types" }
 serde = { version = "1", features = ["derive"] }
@@ -28,5 +27,11 @@ nsh-platform-linux = { version = "0.9.0", default-features = false, features = [
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = { version = "0.9.0", default-features = false, features = ["svg"] }
 
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+ureq = { version = "~3.5.2", features = ["platform-verifier", "socks-proxy"] }
+
 [target.'cfg(target_os = "windows")'.dependencies]
-nsh-platform-windows = { version = "0.9.0", default-features = false, features = ["svg", "net"] }
+nsh-platform-windows = { version = "0.9.0", default-features = false }
+# Windows' own TLS (SChannel) instead of rustls + ring: one fewer crypto stack
+# in the release binary.
+ureq = { version = "~3.5.2", default-features = false, features = ["native-tls", "socks-proxy", "gzip"] }

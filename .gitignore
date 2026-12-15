@@ -1,7 +1,5 @@
 /target
 
-/.cargo/
-
 # `nsh package ui` run from the repo root writes its output here.
 /.nsh/
 

@@ -453,7 +453,7 @@ fn download_and_install(
     }
     if !available.digest.is_empty() {
         let bytes = std::fs::read(&temp).map_err(|error| error.to_string())?;
-        let actual = nsh_updater::sha256(&bytes);
+        let actual = sha256_hex(&bytes);
         if !actual.eq_ignore_ascii_case(&available.digest) {
             let _ = std::fs::remove_file(&temp);
             return Err("Downloaded file failed its SHA-256 check".to_owned());
@@ -464,6 +464,15 @@ fn download_and_install(
     replace_running_exe(&temp)?;
     send(Event::Installed);
     Ok(())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn backup_path(current: &Path) -> PathBuf {

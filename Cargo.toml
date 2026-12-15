@@ -14,6 +14,5 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 2
 
-[profile.release]
-opt-level = 3
-lto = "thin"
+# The size-focused release profile lives in `.cargo/config.toml`, where the
+# generated workspace `nsh package` builds in also reads it.

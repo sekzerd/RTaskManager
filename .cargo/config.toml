@@ -1,0 +1,11 @@
+# Release build profile for the app. `nsh package` builds the Rust root inside
+# a generated workspace under `ui/.nsh/` that never reads a profile table from
+# `ui/Cargo.toml`; a cargo config profile reaches that build (and every other
+# release build in the repo), so this file is the single place the settings
+# live. Tracked in git on purpose.
+[profile.release]
+opt-level = "z"      # size over speed: no loop unrolling / vectorisation
+lto = "fat"          # cross-crate inlining and dead-code elimination
+codegen-units = 1    # one unit so LTO sees the whole crate graph
+panic = "abort"      # no unwind tables, no landing pads
+strip = true         # no symbol table in the executable
