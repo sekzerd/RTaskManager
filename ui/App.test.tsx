@@ -523,6 +523,21 @@ test("shows GPU engine and memory charts on the performance page", async () => {
   }
 });
 
+// The GPU engine names are the counters' own names: they stay English in every
+// language instead of going through the translation tables.
+test("keeps the GPU engine names in English in every language", async () => {
+  const app = await open(".", { ...window, locale: "zh-CN" });
+  await app.press("id:rail-performance");
+  await app.press("text:GPU >> nth=0");
+  const texts = app.texts();
+  expect(texts).toContain("Copy");
+  expect(texts).toContain("Video Encode");
+  expect(texts).toContain("Video Decode");
+  expect(texts).not.toContain("复制");
+  expect(texts).not.toContain("视频编码");
+  expect(texts).not.toContain("视频解码");
+});
+
 test("configures automatic updates, proxy and mirror in settings", async () => {
   const app = await open(".", window);
   await app.press("label:Settings");

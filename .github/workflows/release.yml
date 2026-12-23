@@ -102,7 +102,6 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $files = @(
             "RTaskManager-$tag.exe",
-            "RTaskManager-$($tag.TrimStart('v')).exe",
             "latest.json"
           )
           foreach ($file in $files) {

@@ -378,8 +378,6 @@
  "Zoom": "缩放",
  "Scale the whole interface; follows the system by default": "缩放整个界面；默认跟随系统",
  "3D": "3D",
- "Video Encode": "视频编码",
- "Video Decode": "视频解码",
  "Updates": "更新",
  "Automatic updates": "自动更新",
  "Check GitHub in the background, download and install new versions": "后台检查 GitHub 新版本，自动下载并完成更新",

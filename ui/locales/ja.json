@@ -378,8 +378,6 @@
  "Zoom": "ズーム",
  "Scale the whole interface; follows the system by default": "インターフェース全体を拡大縮小します。既定ではシステムに従います",
  "3D": "3D",
- "Video Encode": "ビデオ エンコード",
- "Video Decode": "ビデオ デコード",
  "Updates": "更新",
  "Automatic updates": "自動更新",
  "Check GitHub in the background, download and install new versions": "バックグラウンドで GitHub の新しいバージョンを確認し、自動でダウンロードして更新します",

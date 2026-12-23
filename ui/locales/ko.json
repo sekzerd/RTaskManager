@@ -378,8 +378,6 @@
  "Zoom": "확대/축소",
  "Scale the whole interface; follows the system by default": "전체 인터페이스 크기를 조정합니다. 기본값은 시스템 설정을 따릅니다",
  "3D": "3D",
- "Video Encode": "비디오 인코딩",
- "Video Decode": "비디오 디코딩",
  "Updates": "업데이트",
  "Automatic updates": "자동 업데이트",
  "Check GitHub in the background, download and install new versions": "백그라운드에서 GitHub의 새 버전을 확인하고 자동으로 다운로드하여 업데이트합니다",

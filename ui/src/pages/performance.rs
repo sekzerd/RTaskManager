@@ -264,22 +264,24 @@ fn gpu_charts(color: impl Fn(&Palette) -> Hsla + Copy + 'static) -> impl IntoEle
             || 100.0,
             color,
         ))
+        // The GPU engine names stay English in every language: they are the
+        // counters' own names rather than prose to translate.
         .child(gpu_chart(
-            move || tr("Copy"),
+            "Copy",
             move || format!("{:.0}%", snapshot().get().gpu_copy),
             gpu_copy_series,
             || 100.0,
             color,
         ))
         .child(gpu_chart(
-            move || tr("Video Encode"),
+            "Video Encode",
             move || format!("{:.0}%", snapshot().get().gpu_video_encode),
             gpu_video_encode_series,
             || 100.0,
             color,
         ))
         .child(gpu_chart(
-            move || tr("Video Decode"),
+            "Video Decode",
             move || format!("{:.0}%", snapshot().get().gpu_video_decode),
             gpu_video_decode_series,
             || 100.0,
