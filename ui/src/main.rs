@@ -12,6 +12,10 @@ use nsh_platform_windows as platform;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn main() -> impl std::process::Termination {
     env_logger::init();
+    // An elevated copy of this app restores a service and leaves no window.
+    if let Some(code) = rtaskmanager::service_helper() {
+        std::process::exit(code);
+    }
     platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<rtaskmanager::App>()),
         platform::AppOptions {

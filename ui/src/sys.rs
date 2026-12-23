@@ -479,11 +479,26 @@ pub fn delete_service(name: &str, display: &str, backup_dir: &Path) -> RtmResult
     }
 }
 
-/// Puts a deleted service back from its exported configuration.
+/// Puts a deleted service back from its exported configuration. Starts an
+/// elevated copy of the app when this one has no elevated token.
 pub fn restore_service(name: &str, backup: &Path) -> RtmResult<()> {
     #[cfg(windows)]
     {
         sys::win::restore_service(name, backup)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (name, backup);
+        Err(Failure::key("Windows is required"))
+    }
+}
+
+/// The restore the elevated helper process runs; the caller must already hold
+/// an elevated token.
+pub fn restore_service_now(name: &str, backup: &Path) -> RtmResult<()> {
+    #[cfg(windows)]
+    {
+        sys::win::restore_service_now(name, backup)
     }
     #[cfg(not(windows))]
     {

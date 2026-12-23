@@ -412,5 +412,7 @@
  "The service configuration could not be exported": "Die Dienstkonfiguration konnte nicht exportiert werden",
  "The elevated command failed with code %{0}": "Der Befehl mit erhöhten Rechten ist mit Code %{0} fehlgeschlagen",
  "The elevated command timed out": "Zeitüberschreitung beim Befehl mit erhöhten Rechten",
- "Elevation was cancelled": "Rechteerhöhung wurde abgebrochen"
+ "Elevation was cancelled": "Rechteerhöhung wurde abgebrochen",
+ "Failed to create the service: %{0}": "Der Dienst konnte nicht erstellt werden: %{0}",
+ "Failed to read the service configuration: %{0}": "Die Dienstkonfiguration konnte nicht gelesen werden: %{0}"
 }

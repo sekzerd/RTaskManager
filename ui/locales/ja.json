@@ -412,5 +412,7 @@
  "The service configuration could not be exported": "サービスの構成をエクスポートできませんでした",
  "The elevated command failed with code %{0}": "管理者として実行したコマンドがコード %{0} で失敗しました",
  "The elevated command timed out": "管理者として実行したコマンドがタイムアウトしました",
- "Elevation was cancelled": "管理者への昇格が取り消されました"
+ "Elevation was cancelled": "管理者への昇格が取り消されました",
+ "Failed to create the service: %{0}": "サービスを作成できませんでした: %{0}",
+ "Failed to read the service configuration: %{0}": "サービスの構成を読み取れませんでした: %{0}"
 }

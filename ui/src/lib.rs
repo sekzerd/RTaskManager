@@ -32,3 +32,24 @@ fn native(registry: &mut Registry) {
 }
 
 pub use app::App;
+
+/// The helper the services recycle bin starts elevated:
+/// `--restore-service <name> <backup> <result>`. It opens no window and
+/// prints nothing; a failure is written to `<result>` as JSON so the window
+/// that is waiting can translate it.
+pub fn service_helper() -> Option<i32> {
+    let args: Vec<String> = std::env::args().collect();
+    let start = args.iter().position(|arg| arg == "--restore-service")?;
+    let name = args.get(start + 1)?;
+    let backup = args.get(start + 2)?;
+    let result = args.get(start + 3)?;
+    match sys::restore_service_now(name, std::path::Path::new(backup)) {
+        Ok(()) => Some(0),
+        Err(failure) => {
+            if let Ok(json) = serde_json::to_string(&failure) {
+                let _ = std::fs::write(result, json);
+            }
+            Some(1)
+        }
+    }
+}

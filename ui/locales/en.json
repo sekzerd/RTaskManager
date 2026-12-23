@@ -412,5 +412,7 @@
  "The service configuration could not be exported": "The service configuration could not be exported",
  "The elevated command failed with code %{0}": "The elevated command failed with code %{0}",
  "The elevated command timed out": "The elevated command timed out",
- "Elevation was cancelled": "Elevation was cancelled"
+ "Elevation was cancelled": "Elevation was cancelled",
+ "Failed to create the service: %{0}": "Failed to create the service: %{0}",
+ "Failed to read the service configuration: %{0}": "Failed to read the service configuration: %{0}"
 }

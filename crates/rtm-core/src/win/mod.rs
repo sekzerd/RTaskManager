@@ -41,8 +41,8 @@ pub use process::{
     terminate_process, terminate_process_tree, thread_counts,
 };
 pub use services::{
-    delete_service, list_services, purge_service_backup, restore_service, service_control,
-    service_exists,
+    delete_service, list_services, purge_service_backup, restore_service, restore_service_now,
+    service_control, service_exists,
 };
 pub use sessions::{current_session_id, disconnect_session, list_sessions, logoff_session};
 pub use shell::{open_file_location, open_url, run_new_task, search_online, show_properties};

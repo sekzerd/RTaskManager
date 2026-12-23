@@ -412,5 +412,7 @@
  "The service configuration could not be exported": "无法导出服务配置",
  "The elevated command failed with code %{0}": "提升权限的命令失败，代码 %{0}",
  "The elevated command timed out": "提升权限的命令超时",
- "Elevation was cancelled": "已取消提权"
+ "Elevation was cancelled": "已取消提权",
+ "Failed to create the service: %{0}": "创建服务失败: %{0}",
+ "Failed to read the service configuration: %{0}": "读取服务配置失败: %{0}"
 }

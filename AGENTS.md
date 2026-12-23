@@ -270,9 +270,15 @@ root (column, flex_1, backgroundColor = palette.page)
   through one UAC prompt). Before the service is removed, `reg.exe export`
   writes its `HKLM\SYSTEM\CurrentControlSet\Services\<name>` key to
   `<data dir>/services/<name>-<unix>.reg`; the recycle bin (`ui/src/recycle.rs`)
-  puts it back with an elevated `reg import` or drops the file. The list itself
-  is persisted in Storage (`deletedServices`), and `sys::refresh_lists()` wakes
-  the lists thread so the table updates without waiting for its 10 s tick.
+  puts it back or drops the file. The SCM ignores registry keys written behind
+  its back until the next boot, so restoring *recreates* the service through
+  `CreateService` (values read back from the export) and then re-imports the
+  key for the parts that API cannot set (security descriptor, failure actions,
+  `Parameters`). A non-elevated app starts itself as the elevated helper
+  (`--restore-service`, see `rtaskmanager::service_helper`), which reports its
+  failure back through a JSON result file. The list itself is persisted in
+  Storage (`deletedServices`), and `sys::refresh_lists()` wakes the lists
+  thread so the table updates without waiting for its 10 s tick.
 - Updates run in `ui/src/updater.rs` with blocking `ureq` on worker threads
   (never JS `fetch`): the newest release's `latest.json` index
   (`https://github.com/sekzerd/RTaskManager/releases/latest/download/latest.json`)
