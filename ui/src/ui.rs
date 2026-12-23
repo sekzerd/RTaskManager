@@ -47,6 +47,7 @@ pub mod glyph {
     pub const DISPLAY: &str = "\u{E7F4}";
     pub const UP: &str = "\u{E74A}";
     pub const DOWN: &str = "\u{E74B}";
+    pub const TRASH: &str = "\u{E74D}";
 }
 
 pub fn icon(glyph: &'static str, size: f32, color: impl Fn(&Palette) -> Hsla + 'static) -> Text {

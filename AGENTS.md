@@ -33,6 +33,7 @@ ui/                     the nsh Rust app: what `nsh run` builds and packages
    ├─ sys.rs            sampler/lists threads, cached lists, every system action
    ├─ format.rs         bytes, rates, durations, dates, tile colours
    ├─ nav.rs            page + details-pid globals (shared so menus can navigate)
+   ├─ recycle.rs        services recycle bin: deleted-service store, worker, dialogs
    ├─ i18n.rs           tr()/tr_args() over nsh's translations, language table
    └─ pages/            one module per page: processes, performance, apphistory,
                         startup, services, users, connections, details, settings
@@ -53,6 +54,10 @@ nsh run ui            # a real Win32 window, hot reload on save
 nsh package ui --target windows   # .nsh/out/RTaskManager/ + .zip (+ .iss)
 ```
 
+- The app targets nsh 0.10: `nsh update` (run in `ui/`) raises `nsh-core`,
+  `nsh-base` and the platform crates in `ui/Cargo.toml`, and `ui/Cargo.lock`
+  pins the exact 0.10 patch. An nsh CLI from another series refuses to build
+  the app until the requirements are raised the same way.
 - The first `nsh test` / `nsh run` compiles nsh's core and the runner; it takes
   minutes. Later runs are seconds.
 - `nsh` builds the crate with the `cargo` on `PATH`. On this machine that is the
@@ -259,6 +264,15 @@ root (column, flex_1, backgroundColor = palette.page)
   `ONLOGON`, `RL HIGHEST`) through `schtasks /Create`, itself run with `runas`:
   one UAC prompt per change. `sys::starts_elevated()` queries the task, and the
   Settings page re-reads it 1.5 s after a change.
+- Deleting a service (services page context menu) needs an elevated token: the
+  native `DeleteService` path is used when the app already runs elevated, and
+  `elevate::run_elevated_wait` otherwise (an elevated `sc.exe stop & delete`
+  through one UAC prompt). Before the service is removed, `reg.exe export`
+  writes its `HKLM\SYSTEM\CurrentControlSet\Services\<name>` key to
+  `<data dir>/services/<name>-<unix>.reg`; the recycle bin (`ui/src/recycle.rs`)
+  puts it back with an elevated `reg import` or drops the file. The list itself
+  is persisted in Storage (`deletedServices`), and `sys::refresh_lists()` wakes
+  the lists thread so the table updates without waiting for its 10 s tick.
 - Updates run in `ui/src/updater.rs` with blocking `ureq` on worker threads
   (never JS `fetch`): the newest release's `latest.json` index
   (`https://github.com/sekzerd/RTaskManager/releases/latest/download/latest.json`)

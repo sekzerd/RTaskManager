@@ -40,7 +40,10 @@ pub use process::{
     create_dump, efficiency_mode, is_host_process, process_extras, set_efficiency,
     terminate_process, terminate_process_tree, thread_counts,
 };
-pub use services::{list_services, service_control};
+pub use services::{
+    delete_service, list_services, purge_service_backup, restore_service, service_control,
+    service_exists,
+};
 pub use sessions::{current_session_id, disconnect_session, list_sessions, logoff_session};
 pub use shell::{open_file_location, open_url, run_new_task, search_online, show_properties};
 pub use startup::{list_startup, set_startup_enabled};

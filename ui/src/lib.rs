@@ -13,6 +13,7 @@ mod format;
 mod i18n;
 mod nav;
 mod pages;
+mod recycle;
 mod settings;
 mod shell;
 mod state;

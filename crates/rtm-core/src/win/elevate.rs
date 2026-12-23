@@ -7,9 +7,11 @@ use std::os::windows::process::CommandExt;
 use rtm_types::{Failure, Result, failure};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
-use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, WaitForSingleObject,
+};
 use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 use windows::core::PCWSTR;
 
 /// The logon task that starts this app elevated.
@@ -20,6 +22,10 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const SHELL_SUCCESS: isize = 32;
 /// `ERROR_CANCELLED`: the user said no to the UAC prompt.
 const ERROR_CANCELLED: isize = 1223;
+/// The same refusal as an `HRESULT`, which is what `ShellExecuteExW` reports.
+const E_ACCESS_CANCELLED: u32 = 0x8007_04C7;
+/// How long a waited-for elevated command may take before it is abandoned.
+const ELEVATED_TIMEOUT_MS: u32 = 120_000;
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -79,6 +85,64 @@ fn run_elevated(program: &str, arguments: &str) -> Result<()> {
 pub fn restart_elevated() -> Result<()> {
     let exe = std::env::current_exe().map_err(|e| Failure::plain(e.to_string()))?;
     run_elevated(&exe.to_string_lossy(), "")
+}
+
+/// Runs a program through the UAC prompt and waits for it to finish, so the
+/// caller can tell whether an operation that only works elevated (a service
+/// removal, a registry import) actually happened. This blocks the calling
+/// thread, which is why callers run it on a worker thread; `ShellExecuteW`
+/// alone cannot report the command's exit code.
+pub fn run_elevated_wait(program: &str, arguments: &str) -> Result<()> {
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    use windows::Win32::UI::Shell::{
+        SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
+    };
+
+    let verb = wide("runas");
+    let file = wide(program);
+    let args = wide(arguments);
+    // The shell may load extensions that expect COM on the calling thread.
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let mut info = SHELLEXECUTEINFOW::default();
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
+    info.lpVerb = PCWSTR(verb.as_ptr());
+    info.lpFile = PCWSTR(file.as_ptr());
+    info.lpParameters = PCWSTR(args.as_ptr());
+    info.nShow = SW_HIDE.0;
+    let result = unsafe {
+        let started = ShellExecuteExW(&mut info).map_err(|error| {
+            if error.code().0 as u32 == E_ACCESS_CANCELLED {
+                Failure::key("Elevation was cancelled")
+            } else {
+                failure!("Elevation failed: %{0}", error)
+            }
+        });
+        match started {
+            Ok(()) if !info.hProcess.is_invalid() => {
+                let waited = WaitForSingleObject(info.hProcess, ELEVATED_TIMEOUT_MS);
+                let mut code = 1u32;
+                let read = GetExitCodeProcess(info.hProcess, &mut code);
+                let _ = CloseHandle(info.hProcess);
+                if waited == windows::Win32::Foundation::WAIT_TIMEOUT {
+                    Err(Failure::key("The elevated command timed out"))
+                } else if let Err(error) = read {
+                    Err(failure!("Elevation failed: %{0}", error))
+                } else if code == 0 {
+                    Ok(())
+                } else {
+                    Err(failure!("The elevated command failed with code %{0}", code))
+                }
+            }
+            // The shell closes the process handle when it cannot hand it over.
+            Ok(()) => Err(Failure::key("Elevation was cancelled")),
+            Err(error) => Err(error),
+        }
+    };
+    if com.is_ok() {
+        unsafe { CoUninitialize() };
+    }
+    result
 }
 
 /// Whether the "always start elevated" task exists.

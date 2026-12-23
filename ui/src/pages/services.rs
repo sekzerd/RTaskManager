@@ -8,12 +8,13 @@ use nsh_core::prelude::*;
 use rtm_types::ServiceItem;
 
 use crate::i18n::{tr, tr_args};
+use crate::recycle;
 use crate::state::{act, search_query, services};
 use crate::sys;
 use crate::theme::{MotionStyle, ui};
 use crate::ui::{
-    Column, ColumnLayout, ROW_PADDING, cell, empty, page_heading, table_frame, table_row_width,
-    tool_button,
+    Column, ColumnLayout, ROW_PADDING, cell, empty, glyph, page_heading, table_frame,
+    table_row_width, tool_button,
 };
 
 #[derive(Clone, PartialEq)]
@@ -170,6 +171,15 @@ fn menu_for(service: &ServiceItem) -> Vec<MenuItem> {
     items.push(MenuItem::new(tr("Copy name")).on_select(move || {
         drop(set_clipboard_text(copy_display.clone()));
     }));
+    items.push(MenuItem::separator());
+    // Deleting asks first: the configuration is exported to the recycle bin,
+    // but the service leaves the system right away.
+    let (delete_name, delete_display) = (name, display);
+    items.push(
+        MenuItem::new(tr("Delete service"))
+            .destructive(true)
+            .on_select(move || recycle::ask_delete(&delete_name, &delete_display)),
+    );
     items
 }
 
@@ -340,6 +350,14 @@ pub fn services_page() -> impl IntoElement {
                 tr_args("%{0} services", &[services().with(Vec::len).to_string()])
             })),
             vec![
+                tool_button(
+                    move || tr("Recycle bin"),
+                    Some(glyph::TRASH),
+                    false,
+                    false,
+                    recycle::open,
+                )
+                .into_element(),
                 tool_button(
                     move || tr("Open Services"),
                     None,

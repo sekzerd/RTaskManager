@@ -4,12 +4,13 @@
 //! every context-menu action runs here because only a native process can
 //! end one.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rtm_types::{
-    ConnInfo, CpuTopology, Failure, Hardware, HistoryRange, Result as RtmResult, ServiceItem,
-    SessionInfo, Snapshot, StartupItem,
+    ConnInfo, CpuTopology, DeletedService, Failure, Hardware, HistoryRange, Result as RtmResult,
+    ServiceItem, SessionInfo, Snapshot, StartupItem,
 };
 
 #[cfg(windows)]
@@ -26,6 +27,9 @@ pub struct Shared {
     history: Mutex<Vec<rtm_types::AppEntry>>,
     history_range: Mutex<HistoryRange>,
     history_request: AtomicBool,
+    /// Set when an action changed a list (a service was deleted or restored),
+    /// so the lists thread refreshes now instead of at its next tick.
+    lists_request: AtomicBool,
     interval_ms: AtomicU64,
     snapshot_gen: AtomicU64,
     services_gen: AtomicU64,
@@ -48,6 +52,7 @@ impl Shared {
             history: Mutex::new(Vec::new()),
             history_range: Mutex::new(HistoryRange::Day),
             history_request: AtomicBool::new(true),
+            lists_request: AtomicBool::new(false),
             interval_ms: AtomicU64::new(1000),
             snapshot_gen: AtomicU64::new(0),
             services_gen: AtomicU64::new(0),
@@ -162,6 +167,11 @@ impl Shared {
             self.history_gen.fetch_add(1, Ordering::Relaxed);
         }
     }
+
+    /// Asks the lists thread to refresh on its next wake-up.
+    fn request_lists(&self) {
+        self.lists_request.store(true, Ordering::Relaxed);
+    }
 }
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
@@ -271,8 +281,16 @@ fn start_sampler(shared: Arc<Shared>) {
                 shared.set_connections(connections);
                 shared.set_hardware(sys::info::hardware());
                 // These lists change slowly; refreshing them every 10 s keeps
-                // the WMI queries from adding a periodic CPU spike.
-                std::thread::sleep(Duration::from_secs(10));
+                // the WMI queries from adding a periodic CPU spike. An action
+                // that changed one (`refresh_lists`) wakes the wait early.
+                let mut waited = 0u64;
+                while waited < 10_000 {
+                    std::thread::sleep(Duration::from_millis(200));
+                    waited += 200;
+                    if shared.lists_request.swap(false, Ordering::Relaxed) {
+                        break;
+                    }
+                }
             }
         });
     }
@@ -438,6 +456,52 @@ pub fn service_control(name: &str, start: bool) -> RtmResult<()> {
     {
         let _ = (name, start);
         Ok(())
+    }
+}
+
+/// The machine changed a list behind the sampler's back (a service was
+/// deleted or restored): refresh it now instead of within 10 s.
+pub fn refresh_lists() {
+    shared().request_lists();
+}
+
+/// Exports a service's configuration and removes it; the returned entry is
+/// what the recycle bin keeps.
+pub fn delete_service(name: &str, display: &str, backup_dir: &Path) -> RtmResult<DeletedService> {
+    #[cfg(windows)]
+    {
+        sys::win::delete_service(name, display, backup_dir)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (name, display, backup_dir);
+        Err(Failure::key("Windows is required"))
+    }
+}
+
+/// Puts a deleted service back from its exported configuration.
+pub fn restore_service(name: &str, backup: &Path) -> RtmResult<()> {
+    #[cfg(windows)]
+    {
+        sys::win::restore_service(name, backup)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (name, backup);
+        Err(Failure::key("Windows is required"))
+    }
+}
+
+/// Drops a deleted service's exported configuration for good.
+pub fn purge_service_backup(backup: &Path) -> RtmResult<()> {
+    #[cfg(windows)]
+    {
+        sys::win::purge_service_backup(backup)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = backup;
+        Err(Failure::key("Windows is required"))
     }
 }
 

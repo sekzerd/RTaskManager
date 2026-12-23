@@ -186,6 +186,20 @@ pub struct ServiceItem {
     pub running: bool,
 }
 
+/// A service this app removed, kept out of the system as a registry export so
+/// the recycle bin can put it back exactly as it was configured.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DeletedService {
+    /// The service's own name, the one the SCM knows it by.
+    pub name: String,
+    /// Its display name, for the list.
+    pub display: String,
+    /// Unix seconds when it was deleted.
+    pub deleted_at: u64,
+    /// The `.reg` export of its configuration key.
+    pub backup: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 /// The CPU's hardware shape: physical cores, split into performance and
 /// efficiency classes on a hybrid part, and the caches behind them.

@@ -19,6 +19,7 @@ fn boot() {
     settings::apply(&loaded);
     page().set(loaded.start_page());
     state::start_polling();
+    crate::recycle::start();
     crate::updater::start();
 }
 
@@ -67,6 +68,8 @@ pub fn App() -> impl IntoElement {
             )
             .child(shell::rail_layer())
             .child(crate::pages::settings::picker_layer())
+            .child(crate::recycle::recycle_layer())
+            .child(crate::recycle::confirm_layer())
             .child(shell::dialog_layer())
             .child(shell::toast_layer());
         view()
